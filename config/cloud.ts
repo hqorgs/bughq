@@ -738,25 +738,14 @@ export const tsCloud: TsCloudConfig = {
       // `./buddy serve` resolves the framework CLI from node_modules
       // (@stacksjs/buddy) — no vendored storage/framework/core needed. Port
       // 3022 is bughq's slot on the shared box (localhost-only; rpx fronts it).
-      start: 'bun node_modules/@stacksjs/buddy/dist/cli.js serve',
+      start: 'bun --smol node_modules/@stacksjs/buddy/dist/cli.js serve',
       port: 3022,
-      // Explicit, because `auto` is one eighth of the box and this box is
-      // shared three ways: 7751M/8 = 968M, and bughq's boot peak sits right on
-      // it. 6547e69 deployed at a 898M peak, 51M under the line; 8bd09d0
-      // peaked 1018M, 51M over, and MemoryHigh throttles rather than kills, so
-      // the new release crawled through startup and never joined :3022 before
-      // its health gate expired. The gate then kept the old release serving,
-      // which is why nothing went down and the only symptom was a red deploy.
-      //
-      // 1536M is ~50% over the peak that failed. Steady state is 260M, so this
-      // is headroom for the boot spike rather than a real reservation -- the
-      // box runs at 2.7G of 7.6G used.
-      //
-      // The api site needs none of this: it peaks at 173M against the same
-      // 968M. The scheduler is the opposite problem, declaring ts-cloud's 2G
-      // default for a 143M process, which is most of why the box reads 171%
-      // committed on paper.
-      memoryHigh: '1536M',
+      // Keep `--smol` heap compact and skip auto-attaching a dedicated
+      // scheduler daemon (app/Scheduler.ts has no active jobs), saving ~143 MB
+      // steady RSS and 2 GB of paper MemoryHigh commitment on the shared host.
+      memoryHigh: '768M',
+      memoryMax: '1280M',
+      scheduler: false,
       // Migrations run in the deploy workflow's "Provision .env.keys + migrate"
       // step (after .env.keys is on the box, so it can decrypt) — not here in
       // preStart, which runs before decryption is possible.
@@ -783,8 +772,10 @@ export const tsCloud: TsCloudConfig = {
     // No domain ⇒ rpx skips it; the firewall keeps :3023 off the public net.
     'bughq-api': {
       root: '.',
-      start: 'bun node_modules/@stacksjs/actions/dist/serve/api.js',
+      start: 'bun --smol node_modules/@stacksjs/actions/dist/serve/api.js',
       port: 3023,
+      memoryHigh: '384M',
+      memoryMax: '768M',
       preStart: ['bun install'],
       env: {
         HOST: '127.0.0.1',

@@ -10,17 +10,9 @@ import { schedule } from '@stacksjs/scheduler'
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function () {
-  // Run the Inspire job every hour
-  schedule
-    .job('Inspire')
-    .hourly()
-    .setTimeZone('America/Los_Angeles')
-
-  // Run a custom action every five minutes
-  // schedule.action('CleanupTempFiles').everyFiveMinutes()
-
-  // Run a shell command daily at midnight
-  // schedule.command('echo "Daily maintenance complete"').daily()
+  // No recurring jobs currently scheduled; config/cloud.ts sets
+  // `scheduler: false` so production does not keep an idle Bun scheduler
+  // process (~143 MB RSS) resident for boilerplate jobs.
 }
 
 process.on('SIGINT', () => {
