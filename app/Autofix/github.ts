@@ -36,10 +36,11 @@ function repositoryPath(target: RepositoryTarget): string {
 async function githubJson<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetchWithRetry(`${GITHUB_API}${path}`, {
     ...init,
+    signal: init.signal ?? AbortSignal.timeout(15_000),
     headers: { ...ghHeaders(), 'Content-Type': 'application/json', ...init.headers },
   })
   if (!response.ok) {
-    const payload = await response.text()
+    const payload = (await response.text()).slice(0, 2048)
     let message = payload
     try { message = (JSON.parse(payload) as { message?: string }).message || payload }
     catch {}

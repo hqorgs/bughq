@@ -51,10 +51,10 @@ describe('bughq dashboard date picker: server wiring', () => {
     expect(dashboard).toContain('const isCustom = isDay(qFrom) && isDay(qTo)')
   })
   test('both queries bound last_seen by parameters, never interpolating from/to', () => {
-    // list query: aliased column, parameterized
-    expect(dashboard).toContain('conds.push(`i.last_seen::timestamptz >= $${params.length}`)')
+    // list query: aliased column, parameterized (ISO-8601 string comparison keeps the B-tree index usable)
+    expect(dashboard).toContain('conds.push(`i.last_seen >= $${params.length}`)')
     // count query: unaliased column (FROM issues has no alias) + its own params
-    expect(dashboard).toContain('cconds.push(`last_seen::timestamptz >= $${cparams.length}`)')
+    expect(dashboard).toContain('cconds.push(`last_seen >= $${cparams.length}`)')
     expect(dashboard).toContain('cparams,')
     // the customFrom/customTo never appear inside a template-literal SQL fragment
     expect(dashboard).not.toMatch(/INTERVAL '\$\{customFrom/)

@@ -119,17 +119,31 @@ async function loadData(): Promise<IssueData> {
   // never updates, so reading the column had this page reporting "Users 0"
   // for an issue the dashboard row said had hit three people. Same expression
   // on both surfaces, so the two cannot drift apart again.
-  row.users_affected = Number((await db.unsafe(
-    `SELECT COUNT(DISTINCT CASE WHEN user_context ~ '^\\s*\\{'
-       THEN COALESCE(user_context::jsonb ->> 'id', user_context::jsonb ->> 'email', user_context::jsonb ->> 'username', user_context)
-     END) AS n FROM error_events WHERE issue_id = $1`,
-    [issueId],
-  ))?.[0]?.n ?? 0)
-
-  const rows: ErrorEvent[] = ((await db.unsafe(
-    'SELECT * FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 25',
-    [issueId],
-  )) as unknown as ErrorEvent[]) ?? []
+  // Run affected-user count, latest full event, and summary history in parallel.
+  // Only the latest event renders stack/metadata/breadcrumbs; projecting light
+  // summary columns for the other 24 rows avoids pulling up to ~3 MB of JSON
+  // and stack blobs on every issue view.
+  const [usersRes, latestRows, historyRows] = await Promise.all([
+    db.unsafe(
+      `SELECT COUNT(DISTINCT CASE WHEN user_context ~ '^\\s*\\{'
+         THEN COALESCE(user_context::jsonb ->> 'id', user_context::jsonb ->> 'email', user_context::jsonb ->> 'username', user_context)
+       END) AS n FROM error_events WHERE issue_id = $1`,
+      [issueId],
+    ),
+    db.unsafe(
+      'SELECT * FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 1',
+      [issueId],
+    ),
+    db.unsafe(
+      'SELECT id, url, environment, release, timestamp, user_context, browser, os, severity FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 24 OFFSET 1',
+      [issueId],
+    ),
+  ])
+  row.users_affected = Number(usersRes?.[0]?.n ?? 0)
+  const rows: ErrorEvent[] = [
+    ...((latestRows as unknown as ErrorEvent[]) ?? []),
+    ...((historyRows as unknown as ErrorEvent[]) ?? []),
+  ]
 
   // Opening the issue marks it read for THIS viewer, at the count they are
   // actually looking at. Watermarking on the count rather than a timestamp is
@@ -150,16 +164,24 @@ async function loadData(): Promise<IssueData> {
   return { issue: row, events: rows }
 }
 
+let __issueTimer: ReturnType<typeof setTimeout> | undefined
 try {
   // `never` because the timeout only ever rejects — it has no value to race
   // with, and left un-annotated it widened the race's result to `unknown`.
-  const data = await Promise.race([loadData(), new Promise<never>((_, r) => setTimeout(() => r(new Error('timeout')), 5000))])
+  const data = await Promise.race([
+    loadData(),
+    new Promise<never>((_, r) => { __issueTimer = setTimeout(() => r(new Error('timeout')), 5000) }),
+  ])
   issue = data.issue
   events = data.events
   live = true
 }
 catch {
   live = false
+}
+finally {
+  if (__issueTimer)
+    clearTimeout(__issueTimer)
 }
 
 const projectId = issue?.project_id || 'demo'

@@ -34,11 +34,11 @@ const cookieProject = (typeof requestContext !== 'undefined' && requestContext.c
 // Date ranges are a whitelist: the key comes from the URL, but only the mapped
 // interval string (never the raw param) is ever interpolated into SQL.
 const RANGES = [
-  { key: '24h', label: '24h', interval: '24 hours' },
-  { key: '7d', label: '7d', interval: '7 days' },
-  { key: '30d', label: '30d', interval: '30 days' },
-  { key: '90d', label: '90d', interval: '90 days' },
-  { key: 'all', label: 'All time', interval: null },
+  { key: '24h', label: '24h', interval: '24 hours', ms: 24 * 3600_000 },
+  { key: '7d', label: '7d', interval: '7 days', ms: 7 * 86400_000 },
+  { key: '30d', label: '30d', interval: '30 days', ms: 30 * 86400_000 },
+  { key: '90d', label: '90d', interval: '90 days', ms: 90 * 86400_000 },
+  { key: 'all', label: 'All time', interval: null, ms: null },
 ]
 const rangeParam = query.get('range')
 const rangeFilter: string = RANGES.some(r => r.key === rangeParam) && rangeParam ? rangeParam : 'all'
@@ -354,16 +354,20 @@ async function loadData() {
       conds.push(`i.status = $${params.length}`)
     }
   }
-  // last_seen is stored as an ISO-8601 varchar (the ingest writes
-  // toISOString()), so cast before comparing against a real timestamp.
+  // last_seen is stored as an ISO-8601 UTC string (from Date#toISOString), so
+  // lexicographical comparison matches chronological order and allows Postgres
+  // to use the B-tree index on (project_id, status, last_seen) instead of
+  // defeating it with a ::timestamptz cast.
+  const rangeCutoffIso = activeRange.ms ? new Date(Date.now() - activeRange.ms).toISOString() : null
   if (isCustom) {
     params.push(`${customFrom}T00:00:00.000Z`)
-    conds.push(`i.last_seen::timestamptz >= $${params.length}`)
+    conds.push(`i.last_seen >= $${params.length}`)
     params.push(`${customTo}T23:59:59.999Z`)
-    conds.push(`i.last_seen::timestamptz <= $${params.length}`)
+    conds.push(`i.last_seen <= $${params.length}`)
   }
-  else if (activeRange.interval) {
-    conds.push(`i.last_seen::timestamptz >= NOW() - INTERVAL '${activeRange.interval}'`)
+  else if (rangeCutoffIso) {
+    params.push(rangeCutoffIso)
+    conds.push(`i.last_seen >= $${params.length}`)
   }
   const where = conds.join(' AND ')
 
@@ -418,12 +422,13 @@ async function loadData() {
   const cparams: unknown[] = [projectId]
   if (isCustom) {
     cparams.push(`${customFrom}T00:00:00.000Z`)
-    cconds.push(`last_seen::timestamptz >= $${cparams.length}`)
+    cconds.push(`last_seen >= $${cparams.length}`)
     cparams.push(`${customTo}T23:59:59.999Z`)
-    cconds.push(`last_seen::timestamptz <= $${cparams.length}`)
+    cconds.push(`last_seen <= $${cparams.length}`)
   }
-  else if (activeRange.interval) {
-    cconds.push(`last_seen::timestamptz >= NOW() - INTERVAL '${activeRange.interval}'`)
+  else if (rangeCutoffIso) {
+    cparams.push(rangeCutoffIso)
+    cconds.push(`last_seen >= $${cparams.length}`)
   }
   const c = (await db.unsafe(
     `SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'unresolved') AS unresolved, COALESCE(SUM(count),0) AS events FROM issues WHERE ${cconds.join(' AND ')}`,
@@ -433,12 +438,21 @@ async function loadData() {
   live = true
 }
 
+let __dashboardTimer: ReturnType<typeof setTimeout> | undefined
 try {
-  if (projectId)
-    await Promise.race([loadData(), new Promise((_, r) => setTimeout(() => r(new Error('timeout')), 5000))])
+  if (projectId) {
+    await Promise.race([
+      loadData(),
+      new Promise<never>((_, r) => { __dashboardTimer = setTimeout(() => r(new Error('timeout')), 5000) }),
+    ])
+  }
 }
 catch {
   live = false
+}
+finally {
+  if (__dashboardTimer)
+    clearTimeout(__dashboardTimer)
 }
 
 
