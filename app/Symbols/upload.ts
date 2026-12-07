@@ -1,4 +1,5 @@
 import type { Sql } from './store'
+import { createGunzip } from 'node:zlib'
 import { rateLimit as defaultRateLimit } from '../Errors/limits'
 import { tokenFromAuthorization } from '../Errors/uploadTokens'
 import { uploadTarget } from '../Support/access'
@@ -28,20 +29,53 @@ function json(data: unknown, status = 200): Response {
  * stolen token cannot fill the database with one request.
  */
 export const MAX_UPLOAD_BYTES = 64 * 1024 * 1024
-const MAX_UNCOMPRESSED_BYTES = 512 * 1024 * 1024
+const MAX_UNCOMPRESSED_BYTES = 128 * 1024 * 1024
 
 async function requestBytes(request: any): Promise<Uint8Array<ArrayBuffer> | null> {
-  // The router has usually not consumed a non-JSON body; read it raw. A
-  // clone keeps this working if a middleware already looked at it.
-  const source = typeof request.clone === 'function' ? request.clone() : request
+  // Avoid doubling memory with request.clone() when the stream has not been read yet.
+  const source = request.bodyUsed && typeof request.clone === 'function' ? request.clone() : request
   if (typeof source.arrayBuffer !== 'function')
     return null
   return new Uint8Array(await source.arrayBuffer())
 }
 
-function decodeUpload(bytes: Uint8Array<ArrayBuffer>): string {
+function gunzipBounded(bytes: Uint8Array, maxBytes: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const gunzip = createGunzip({ maxOutputLength: maxBytes + 1 })
+    const chunks: Buffer[] = []
+    let total = 0
+    let done = false
+    const fail = (err: Error) => {
+      if (done)
+        return
+      done = true
+      gunzip.destroy()
+      reject(err)
+    }
+    gunzip.on('data', (chunk: Buffer) => {
+      total += chunk.length
+      if (total > maxBytes) {
+        fail(new Error('upload too large once decompressed'))
+        return
+      }
+      chunks.push(chunk)
+    })
+    gunzip.on('end', () => {
+      if (done)
+        return
+      done = true
+      resolve(Buffer.concat(chunks, total))
+    })
+    gunzip.on('error', (err) => {
+      fail(total > maxBytes ? new Error('upload too large once decompressed') : err)
+    })
+    gunzip.end(bytes)
+  })
+}
+
+async function decodeUpload(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const gz = bytes.length > 2 && bytes[0] === 0x1F && bytes[1] === 0x8B
-  const raw = gz ? Bun.gunzipSync(bytes) : bytes
+  const raw = gz ? await gunzipBounded(bytes, MAX_UNCOMPRESSED_BYTES) : bytes
   if (raw.byteLength > MAX_UNCOMPRESSED_BYTES)
     throw new Error('upload too large once decompressed')
   return new TextDecoder().decode(raw)
@@ -95,7 +129,7 @@ export async function handleDebugFileUpload(request: any, deps: DebugFileUploadD
 
   let text: string
   try {
-    text = decodeUpload(bytes)
+    text = await decodeUpload(bytes)
   }
   catch (err) {
     return json({ error: err instanceof Error ? err.message : 'unreadable upload' }, 400)

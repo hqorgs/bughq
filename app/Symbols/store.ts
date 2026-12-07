@@ -27,7 +27,8 @@ import { jsStackFiles, matchScript, parseSourceMap, symbolicateJsStack } from '.
 export type Sql = (query: string, params?: unknown[]) => Promise<any[] | undefined>
 export const database: Sql = (query, params) => db.unsafe(query, params as any[]) as unknown as Promise<any[] | undefined>
 
-const MAX_CACHED = 24
+const MAX_CACHED = 8
+const HIT_TTL_MS = 15 * 60_000
 const MISS_TTL_MS = 60_000
 
 type Entry<T> = { value: T | null, at: number }
@@ -36,6 +37,18 @@ const proguardCache = new Map<string, Entry<ProguardMapping>>()
 const sourceMapCache = new Map<string, Entry<SourceMapIndex>>()
 /** Which scripts a release has maps for: script name to the map's `debug_id`. */
 const sourceMapListCache = new Map<string, Entry<Map<string, string>>>()
+const inFlightLoads = new Map<string, Promise<unknown>>()
+
+function singleflight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const existing = inFlightLoads.get(key) as Promise<T> | undefined
+  if (existing)
+    return existing
+  const promise = fn().finally(() => {
+    inFlightLoads.delete(key)
+  })
+  inFlightLoads.set(key, promise)
+  return promise
+}
 
 function remember<T>(cache: Map<string, Entry<T>>, key: string, value: T | null): void {
   cache.delete(key)
@@ -48,11 +61,13 @@ function recall<T>(cache: Map<string, Entry<T>>, key: string): Entry<T> | undefi
   const hit = cache.get(key)
   if (!hit)
     return undefined
-  if (hit.value === null && Date.now() - hit.at > MISS_TTL_MS) {
+  const age = Date.now() - hit.at
+  if (hit.value === null ? age > MISS_TTL_MS : age > HIT_TTL_MS) {
     cache.delete(key)
     return undefined
   }
-  // Refresh recency.
+  // Refresh recency and idle TTL on hit.
+  hit.at = Date.now()
   cache.delete(key)
   cache.set(key, hit)
   return hit
@@ -73,19 +88,21 @@ async function loadApple(projectId: string, uuid: string): Promise<AppleSymbolMa
   const cached = recall(appleCache, key)
   if (cached)
     return cached.value
-  const row = (await db.unsafe(
-    `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'apple' AND debug_id = $2 LIMIT 1`,
-    [projectId, uuid],
-  ))?.[0]
-  let map: AppleSymbolMap | null = null
-  try {
-    map = row?.content ? unpackSymbolMap(String(row.content)) : null
-  }
-  catch (err) {
-    console.error('[symbols] unreadable apple map', uuid, err instanceof Error ? err.message : err)
-  }
-  remember(appleCache, key, map)
-  return map
+  return singleflight(`apple:${key}`, async () => {
+    const row = (await db.unsafe(
+      `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'apple' AND debug_id = $2 LIMIT 1`,
+      [projectId, uuid],
+    ))?.[0]
+    let map: AppleSymbolMap | null = null
+    try {
+      map = row?.content ? unpackSymbolMap(String(row.content)) : null
+    }
+    catch (err) {
+      console.error('[symbols] unreadable apple map', uuid, err instanceof Error ? err.message : err)
+    }
+    remember(appleCache, key, map)
+    return map
+  })
 }
 
 async function loadProguard(projectId: string, release: string): Promise<ProguardMapping | null> {
@@ -93,19 +110,21 @@ async function loadProguard(projectId: string, release: string): Promise<Proguar
   const cached = recall(proguardCache, key)
   if (cached)
     return cached.value
-  const row = (await db.unsafe(
-    `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'proguard' AND debug_id = $2 LIMIT 1`,
-    [projectId, release],
-  ))?.[0]
-  let mapping: ProguardMapping | null = null
-  try {
-    mapping = row?.content ? parseMapping(Buffer.from(Bun.gunzipSync(Buffer.from(String(row.content), 'base64'))).toString('utf8')) : null
-  }
-  catch (err) {
-    console.error('[symbols] unreadable proguard mapping', release, err instanceof Error ? err.message : err)
-  }
-  remember(proguardCache, key, mapping)
-  return mapping
+  return singleflight(`proguard:${key}`, async () => {
+    const row = (await db.unsafe(
+      `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'proguard' AND debug_id = $2 LIMIT 1`,
+      [projectId, release],
+    ))?.[0]
+    let mapping: ProguardMapping | null = null
+    try {
+      mapping = row?.content ? parseMapping(Buffer.from(Bun.gunzipSync(Buffer.from(String(row.content), 'base64'))).toString('utf8')) : null
+    }
+    catch (err) {
+      console.error('[symbols] unreadable proguard mapping', release, err instanceof Error ? err.message : err)
+    }
+    remember(proguardCache, key, mapping)
+    return mapping
+  })
 }
 
 export interface SymbolicationResult {
@@ -363,19 +382,21 @@ async function loadSourceMap(projectId: string, debugId: string, sql: Sql): Prom
   const cached = recall(sourceMapCache, key)
   if (cached)
     return cached.value
-  const row = (await sql(
-    `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'sourcemap' AND debug_id = $2 LIMIT 1`,
-    [projectId, debugId],
-  ))?.[0]
-  let map: SourceMapIndex | null = null
-  try {
-    map = row?.content ? parseSourceMap(Buffer.from(Bun.gunzipSync(Buffer.from(String(row.content), 'base64'))).toString('utf8')) : null
-  }
-  catch (err) {
-    console.error('[symbols] unreadable sourcemap', debugId, err instanceof Error ? err.message : err)
-  }
-  remember(sourceMapCache, key, map)
-  return map
+  return singleflight(`sourcemap:${key}`, async () => {
+    const row = (await sql(
+      `SELECT content FROM debug_files WHERE project_id = $1 AND kind = 'sourcemap' AND debug_id = $2 LIMIT 1`,
+      [projectId, debugId],
+    ))?.[0]
+    let map: SourceMapIndex | null = null
+    try {
+      map = row?.content ? parseSourceMap(Buffer.from(Bun.gunzipSync(Buffer.from(String(row.content), 'base64'))).toString('utf8')) : null
+    }
+    catch (err) {
+      console.error('[symbols] unreadable sourcemap', debugId, err instanceof Error ? err.message : err)
+    }
+    remember(sourceMapCache, key, map)
+    return map
+  })
 }
 
 /**
