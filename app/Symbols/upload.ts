@@ -1,4 +1,5 @@
 import type { Sql } from './store'
+import { assertClean, MalwareDetectedError, MalwareScanError } from '@stacksjs/malware'
 import { createGunzip } from 'node:zlib'
 import { rateLimit as defaultRateLimit } from '../Errors/limits'
 import { tokenFromAuthorization } from '../Errors/uploadTokens'
@@ -73,12 +74,12 @@ function gunzipBounded(bytes: Uint8Array, maxBytes: number): Promise<Buffer> {
   })
 }
 
-async function decodeUpload(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+async function decodeUploadBytes(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
   const gz = bytes.length > 2 && bytes[0] === 0x1F && bytes[1] === 0x8B
   const raw = gz ? await gunzipBounded(bytes, MAX_UNCOMPRESSED_BYTES) : bytes
   if (raw.byteLength > MAX_UNCOMPRESSED_BYTES)
     throw new Error('upload too large once decompressed')
-  return new TextDecoder().decode(raw)
+  return raw
 }
 
 /** Where a presented upload token may upload, and which token it is. */
@@ -92,6 +93,8 @@ export interface DebugFileUploadDeps {
   rateLimit?: typeof defaultRateLimit
   /** Resolve a bearer to its upload target. Defaults to the framework's tokens. */
   authorize?: (token: string) => Promise<UploadTarget | null>
+  /** Optional override for malware scanning of uploaded bytes (defaults to @stacksjs/malware assertClean). */
+  scan?: (bytes: Uint8Array, originalName?: string) => Promise<void>
 }
 
 /** A bucket for the rate limiter that is not the token: only its digest. */
@@ -127,15 +130,40 @@ export async function handleDebugFileUpload(request: any, deps: DebugFileUploadD
   if (bytes.byteLength > MAX_UPLOAD_BYTES)
     return json({ error: 'upload too large' }, 413)
 
-  let text: string
+  let raw: Uint8Array
   try {
-    text = await decodeUpload(bytes)
+    raw = await decodeUploadBytes(bytes)
   }
   catch (err) {
     return json({ error: err instanceof Error ? err.message : 'unreadable upload' }, 400)
   }
 
   const url = new URL(request.url)
+  const originalName = url.searchParams.get('file') ?? url.searchParams.get('name') ?? url.searchParams.get('kind') ?? 'debug-file'
+  const scanUpload = deps.scan ?? (async (payload: Uint8Array, name?: string) => {
+    await assertClean(payload, { surface: 'upload', originalName: name })
+  })
+  try {
+    await scanUpload(raw, originalName)
+  }
+  catch (err) {
+    if (err instanceof MalwareDetectedError) {
+      return json({
+        error: 'malware detected in uploaded debug file',
+        code: 'MALWARE_DETECTED',
+        signature: err.result.signature ?? 'malware',
+      }, 422)
+    }
+    if (err instanceof MalwareScanError) {
+      return json({
+        error: 'malware scanner unavailable',
+        code: 'MALWARE_SCAN_UNAVAILABLE',
+      }, 503)
+    }
+    throw err
+  }
+
+  const text = new TextDecoder().decode(raw)
   const kind = url.searchParams.get('kind') ?? detectDebugFileKind(text)
   const projectId = owner.projectId
   // Recorded on each stored file as which token uploaded it.

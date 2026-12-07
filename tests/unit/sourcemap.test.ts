@@ -1,4 +1,5 @@
 import type { Sql } from '../../app/Symbols/store'
+import { configureMalware, EICAR, resetMalwareConfig } from '@stacksjs/malware'
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -458,5 +459,56 @@ describe('sourcemap upload', () => {
     expect(sourceMapFileName('./dist/app.js.map')).toBe('dist/app.js')
     expect(sourceMapFileName('/assets/app.js?v=3')).toBe('assets/app.js')
     expect(sourceMapFileName('out\\agent.js')).toBe('out/agent.js')
+  })
+
+  test('refuses EICAR symbol uploads (plain and gzipped) without writing to storage', async () => {
+    configureMalware({ driver: 'eicar', failClosed: true, quarantine: { enabled: false } })
+    try {
+      const { deps, token, files } = setup()
+
+      const plain = await handleDebugFileUpload(upload(query, EICAR, token), deps)
+      expect(plain.status).toBe(422)
+      expect(await plain.json()).toMatchObject({
+        code: 'MALWARE_DETECTED',
+      })
+      expect(files).toHaveLength(0)
+
+      const gzipped = await handleDebugFileUpload(
+        upload(query, Bun.gzipSync(Buffer.from(EICAR)), token),
+        deps,
+      )
+      expect(gzipped.status).toBe(422)
+      expect(await gzipped.json()).toMatchObject({
+        code: 'MALWARE_DETECTED',
+      })
+      expect(files).toHaveLength(0)
+
+      // Clean sourcemap upload still succeeds under the active malware scanner.
+      const clean = await handleDebugFileUpload(
+        upload(query, Bun.gzipSync(Buffer.from(mapText)), token),
+        deps,
+      )
+      expect(clean.status).toBe(201)
+      expect(files).toHaveLength(1)
+    }
+    finally {
+      resetMalwareConfig()
+    }
+  })
+
+  test('fails closed with 503 when malware scanner is unavailable', async () => {
+    configureMalware({ driver: 'guardian', guardian: { socket: '/nonexistent/zavd.sock' }, failClosed: true })
+    try {
+      const { deps, token, files } = setup()
+      const res = await handleDebugFileUpload(upload(query, mapText, token), deps)
+      expect(res.status).toBe(503)
+      expect(await res.json()).toMatchObject({
+        code: 'MALWARE_SCAN_UNAVAILABLE',
+      })
+      expect(files).toHaveLength(0)
+    }
+    finally {
+      resetMalwareConfig()
+    }
   })
 })
