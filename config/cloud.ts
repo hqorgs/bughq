@@ -62,8 +62,13 @@ export const tsCloud: TsCloudConfig = {
   // Ports do not collide: 3022/3023 here against statushq 3000/3008 and loghq
   // 3042/3043.
   cloud: {
-    provider: 'hetzner',
-    attachTo: 'uptime-status',
+    provider: 'ssh',
+    attachTo: 'hq',
+  },
+
+  ssh: {
+    hosts: [{ host: '184.197.11.148', user: 'ubuntu', sudo: true }],
+    hostKey: 'accept-new',
   },
 
   /**
@@ -423,10 +428,8 @@ export const tsCloud: TsCloudConfig = {
      * DNS Configuration
      */
     dns: {
-      // bughq.org is registered + DNS-managed at Porkbun (provider auto-detected
-      // by ts-cloud from the domain's nameservers + PORKBUN_* creds above).
       domain: env.APP_DOMAIN || 'bughq.org',
-      hostedZoneId: env.AWS_HOSTED_ZONE_ID, // only used if the domain is on Route53
+      provider: 'cloudflare',
     },
 
     /**
