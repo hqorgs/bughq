@@ -24,12 +24,25 @@ interface Window {
   count: number
   resetAt: number
 }
+const MAX_KEYS = 20_000
 const windows = new Map<string, Window>()
 
 function memRateLimit(key: string, limit: number, windowMs: number): { ok: boolean, retryAfter: number } {
   const nowMs = Date.now()
   const w = windows.get(key)
   if (!w || nowMs >= w.resetAt) {
+    if (!w && windows.size >= MAX_KEYS) {
+      for (const [k, entry] of windows) {
+        if (nowMs >= entry.resetAt)
+          windows.delete(k)
+      }
+      if (windows.size >= MAX_KEYS) {
+        const oldest = windows.keys().next().value
+        if (oldest !== undefined)
+          windows.delete(oldest)
+      }
+    }
+    windows.delete(key)
     windows.set(key, { count: 1, resetAt: nowMs + windowMs })
     return { ok: true, retryAfter: 0 }
   }

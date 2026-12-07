@@ -139,13 +139,20 @@ async function lookupIngestProject(requestedProject: string | null, providedKey:
   return null
 }
 
+interface BatchMeta {
+  issue?: string
+  sampled?: boolean
+  usageHeader?: string
+}
+
 async function storeIngestEvent(
-  project: any,
+  project: Record<string, any>,
   projectId: string,
   ownerPro: boolean,
   body: Record<string, any>,
   parsedValue: { errorType: string, message: string, stack?: string, fingerprintParts: string[] | null },
   request: any,
+  batchOut?: BatchMeta,
 ): Promise<Response> {
   const now = new Date().toISOString()
 
@@ -156,6 +163,12 @@ async function storeIngestEvent(
   // Meter this event against the owning account, and decide whether to keep it.
   const ownerId = project?.owner_id == null ? null : Number(project.owner_id)
   const quota = admitError(usageCounter, ownerId, ownerPro)
+  if (batchOut && quota.headers[USAGE_HEADER])
+    batchOut.usageHeader = quota.headers[USAGE_HEADER]
+  if (batchOut && !quota.accept) {
+    batchOut.sampled = true
+    return new Response(null, { status: 200 })
+  }
   if (!quota.accept)
     return json({ ok: true, sampled: true }, 200, quota.headers)
 
@@ -289,6 +302,10 @@ async function storeIngestEvent(
   if (sessionUpdate)
     await recordSessions(projectId, [sessionUpdate]).catch(err => console.error('[sessions] could not mark session:', err instanceof Error ? err.message : err))
 
+  if (batchOut) {
+    batchOut.issue = issueId
+    return new Response(null, { status: 201 })
+  }
   return json({ ok: true, issue: issueId }, 201, quota.headers)
 }
 
@@ -370,16 +387,15 @@ async function errorBatchIngest(request: any): Promise<Response> {
   let lastUsageHeader: string | null = null
 
   for (const item of events) {
-    const res = await storeIngestEvent(project, projectId, ownerPro, item.body, item.envelope, request)
-    const usageHeader = res.headers.get(USAGE_HEADER)
-    if (usageHeader)
-      lastUsageHeader = usageHeader
-    const payload = await res.json().catch(() => ({})) as Record<string, unknown>
-    if (res.status === 201 && typeof payload.issue === 'string') {
+    const meta: BatchMeta = {}
+    await storeIngestEvent(project, projectId, ownerPro, item.body, item.envelope, request, meta)
+    if (meta.usageHeader)
+      lastUsageHeader = meta.usageHeader
+    if (meta.issue) {
       accepted++
-      issues.push(payload.issue)
+      issues.push(meta.issue)
     }
-    else if (payload.sampled) {
+    else if (meta.sampled) {
       sampled++
     }
   }
@@ -711,6 +727,10 @@ route.get('/api/desktop-sdk.js', desktopSdkScript)
  * every case including an unknown key: a heartbeat that told a caller whether a
  * key was valid would be a free oracle for guessing keys.
  */
+const HELLO_DEBOUNCE_MS = 5 * 60_000
+const HELLO_CACHE_MAX = 4096
+const helloWrittenAt = new Map<string, number>()
+
 async function sdkHello(request: any): Promise<Response> {
   const body = request.jsonBody ?? {}
   const key = request.headers?.get('x-bughq-key') ?? body.key ?? null
@@ -723,23 +743,35 @@ async function sdkHello(request: any): Promise<Response> {
     return new Response(null, { status: 204, headers: CORS })
 
   if (key) {
-    try {
-      await db.unsafe(
-        `UPDATE projects SET last_sdk_at = NOW(), last_sdk_name = $2, last_sdk_version = $3,
-                             last_environment = $4, last_release = $5
-          WHERE ingest_key = $1`,
-        [
-          String(key),
-          col255(String(body.sdk?.name ?? '')).slice(0, 64) || null,
-          col255(String(body.sdk?.version ?? '')).slice(0, 32) || null,
-          col255(String(body.environment ?? '')).slice(0, 64) || null,
-          col255(String(body.release ?? '')).slice(0, 128) || null,
-        ],
-      )
-    }
-    catch (err) {
-      // Bookkeeping must never fail a client's boot path.
-      console.error('[hello] could not record heartbeat:', err instanceof Error ? err.message : err)
+    const sdkName = col255(String(body.sdk?.name ?? '')).slice(0, 64) || null
+    const sdkVersion = col255(String(body.sdk?.version ?? '')).slice(0, 32) || null
+    const environment = col255(String(body.environment ?? '')).slice(0, 64) || null
+    const release = col255(String(body.release ?? '')).slice(0, 128) || null
+    const helloSig = `${key}|${sdkName ?? ''}|${sdkVersion ?? ''}|${environment ?? ''}|${release ?? ''}`
+    const nowMs = Date.now()
+    const lastWrite = helloWrittenAt.get(helloSig)
+    if (!lastWrite || nowMs - lastWrite >= HELLO_DEBOUNCE_MS) {
+      if (helloWrittenAt.size >= HELLO_CACHE_MAX) {
+        const oldest = helloWrittenAt.keys().next().value
+        if (oldest !== undefined)
+          helloWrittenAt.delete(oldest)
+      }
+      helloWrittenAt.set(helloSig, nowMs)
+      try {
+        await db.unsafe(
+          `UPDATE projects SET last_sdk_at = NOW(), last_sdk_name = $2, last_sdk_version = $3,
+                               last_environment = $4, last_release = $5
+            WHERE ingest_key = $1
+              AND (last_sdk_at IS NULL OR last_sdk_at < NOW() - INTERVAL '5 minutes'
+                   OR last_release IS DISTINCT FROM $5 OR last_sdk_version IS DISTINCT FROM $3)`,
+          [String(key), sdkName, sdkVersion, environment, release],
+        )
+      }
+      catch (err) {
+        helloWrittenAt.delete(helloSig)
+        // Bookkeeping must never fail a client's boot path.
+        console.error('[hello] could not record heartbeat:', err instanceof Error ? err.message : err)
+      }
     }
   }
   // 204 regardless — see the note above about not confirming keys.
