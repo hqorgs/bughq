@@ -1,4 +1,5 @@
 import { Action } from '@stacksjs/actions/runtime'
+import { log } from '@stacksjs/logging'
 import { rateLimit } from '../../Errors/limits'
 import { ConnectRefusedError } from '../../Hq/adapter'
 import { hq } from '../../Hq/service'
@@ -60,7 +61,7 @@ export default new Action({
           ...(error.reason === 'project_limit' ? { upgrade: '/pricing' } : {}),
         }, error.reason === 'project_limit' ? 402 : 409)
       }
-      console.error('[hq] could not approve connect:', error instanceof Error ? error.message : error)
+      log.error(`[hq] could not approve connect: ${error instanceof Error ? error.message : String(error)}`)
       return json({ error: 'Could not approve the connection. Please try again.' }, 500)
     }
   },

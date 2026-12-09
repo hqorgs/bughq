@@ -3,20 +3,20 @@
   "type": "module",
   "version": "0.1.0",
   "private": true,
-  "description": "Your project description",
-  "author": "your-name <your-email>",
+  "description": "BugHQ — error tracking and AI-assisted triage built with Stacks",
+  "author": "Chris Breuer <chris@stacksjs.com>",
   "contributors": [
-    "Chris Breuer <chris@stacksjs.org>"
+    "Chris Breuer <chris@stacksjs.com>"
   ],
   "license": "MIT",
   "funding": "https://github.com/sponsors/chrisbbreuer",
-  "homepage": "https://github.com/stacksjs/stacks#readme",
+  "homepage": "https://bughq.org",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/stacksjs/stacks.git"
+    "url": "git+https://github.com/hqorgs/bughq.git"
   },
   "bugs": {
-    "url": "https://github.com/stacksjs/stacks/issues"
+    "url": "https://github.com/hqorgs/bughq/issues"
   },
   "scripts": {
     "build:reset": "rm -rf node_modules pantry.lock && pantry install && ./buddy generate:types && ./buddy lint:fix",
