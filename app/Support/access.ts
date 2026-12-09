@@ -1,4 +1,5 @@
 import { Auth, findToken } from '@stacksjs/auth'
+import { authCookieToken } from '@stacksjs/auth/cookie'
 import { db } from '@stacksjs/database'
 import { PROJECT_SCOPES, projectForToken } from './project-tokens'
 
@@ -103,6 +104,14 @@ export async function currentUser(request: any): Promise<any | null> {
   return sessionUser(bearerFrom(request))
 }
 
+/**
+ * The signed-in user from the session cookie alone, for a browser navigation
+ * (a link from an email, a plain form post) that carries no bearer header.
+ */
+export async function cookieUser(request: any): Promise<any | null> {
+  return sessionUser(cookieToken(request))
+}
+
 /** Owner-only: credentials, deletion, members. */
 export async function ownsProject(user: any, projectId: string): Promise<boolean> {
   const row = (await db.unsafe(
@@ -131,15 +140,22 @@ export type ProjectReadAccess =
   | { ok: true, as: 'key' }
   | { ok: false, status: 401 | 403 | 404, error: string }
 
-/** The bearer a request presents, before anything decides what kind it is. */
-function bearerFrom(request: any): string {
+/**
+ * The token in the session cookie, read under the name the framework's sign-in
+ * writes it with (`authCookieName()`, config.auth.cookie.name), or ''.
+ */
+function cookieToken(request: any): string {
+  return typeof request?.headers?.get === 'function' ? authCookieToken(request) ?? '' : ''
+}
+
+/**
+ * The bearer a request presents, before anything decides what kind it is: the
+ * Authorization header, else the session cookie.
+ */
+export function bearerFrom(request: any): string {
   const authHeader = request.headers?.get?.('authorization') ?? ''
   const header = request.bearerToken?.() ?? authHeader.replace(/^Bearer\s+/i, '')
-  if (header)
-    return header
-  const cookie = request.headers?.get?.('cookie') ?? ''
-  const m = cookie.match(/(?:^|;)\s*auth-token=([^;]+)/)
-  return m ? decodeURIComponent(m[1]) : ''
+  return header || cookieToken(request)
 }
 
 /**

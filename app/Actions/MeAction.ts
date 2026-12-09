@@ -1,4 +1,4 @@
-import { sessionUser } from '../Support/access'
+import { bearerFrom, sessionUser } from '../Support/access'
 import type { RequestInstance } from '@stacksjs/types'
 import { Action } from '@stacksjs/actions'
 import { getTwoFactorState } from '@stacksjs/auth'
@@ -21,14 +21,7 @@ export default new Action({
     // bearer (external API-token callers) OR the HttpOnly `auth-token` cookie
     // the dashboard/account client sends (credentials:'same-origin', no
     // Authorization header). request.user() is the last resort.
-    const authHeader = ((request as any).headers?.get?.('authorization') ?? '')
-    let token = (request as any).bearerToken?.() ?? authHeader.replace(/^Bearer\s+/i, '')
-    if (!token) {
-      const cookie = ((request as any).headers?.get?.('cookie') ?? '')
-      const m = cookie.match(/(?:^|;)\s*auth-token=([^;]+)/)
-      if (m)
-        token = decodeURIComponent(m[1])
-    }
+    const token = bearerFrom(request)
     // A full session only (app/Support/access.ts): an API token is not its owner.
     const user = token ? await sessionUser(token) : await request.user()
     if (!user)

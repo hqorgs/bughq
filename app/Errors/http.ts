@@ -7,7 +7,7 @@
  * Storage is Postgres, queried through bun-query-builder's `db`.
  */
 
-import { projectReadAccess, projectTriageAccess, sessionUser } from '../Support/access'
+import { currentUser, projectReadAccess, projectTriageAccess } from '../Support/access'
 import { db } from '@stacksjs/database'
 import { sameOrigin } from '../Support/origin'
 import { USAGE_HEADER } from '@stacksjs/hq/meter'
@@ -57,19 +57,8 @@ function json(data: unknown, status = 200, extraHeaders: Record<string, string> 
 // form POST carries only the cookie). Used to owner-scope the issue endpoints
 // so no tenant can read/mutate another tenant's issues.
 async function userFromRequest(request: any): Promise<any | null> {
-  const authHeader = request.headers?.get?.('authorization') ?? ''
-  let token = request.bearerToken?.() ?? authHeader.replace(/^Bearer\s+/i, '')
-  if (!token) {
-    // `auth-token` is the single HttpOnly session cookie every auth entry point
-    // sets (app/Support/authCookie.ts). Browser navigations and the plain
-    // HTML resolve form (/issue/{id}/status) carry only this cookie, no bearer.
-    const cookie = request.headers?.get?.('cookie') ?? ''
-    const m = cookie.match(/(?:^|;)\s*auth-token=([^;]+)/)
-    if (m)
-      token = decodeURIComponent(m[1])
-  }
   // A full session only: an API token acts through the triage endpoints below.
-  return sessionUser(token)
+  return currentUser(request)
 }
 
 /** The user's email, lowercased, for case-insensitive membership matching. */

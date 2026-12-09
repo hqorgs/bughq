@@ -15,7 +15,7 @@ import { isPro } from '../Billing/pro'
 import { newIngestKey, newProjectId } from '../Support/project-keys'
 import { SETTINGS_READ_KEY_NAME } from '../Support/read-key'
 import { mintProjectToken, PROJECT_SCOPES, revokeProjectTokens } from '../Support/project-tokens'
-import { sessionUser } from '../Support/access'
+import { cookieUser, currentUser } from '../Support/access'
 import { deliverInvite, joinUrl, newInviteToken } from '../Invites/invites'
 
 function json(data: unknown, status = 200): Response {
@@ -59,39 +59,6 @@ function maskWebhook(url: string): string {
 
 function newChannelId(): string {
   return `ch_${globalThis.crypto.randomUUID().replace(/-/g, '').slice(0, 20)}`
-}
-
-// Resolve the authenticated user. The dashboard/settings client sends only the
-// HttpOnly `auth-token` cookie (credentials:'same-origin', no Authorization
-// header), while external API-token callers still send a bearer — accept BOTH.
-// The `auth` middleware alias does not reliably populate `request.user()` on
-// route handlers (see CreateCheckoutAction), so we resolve the token directly.
-async function currentUser(request: any): Promise<any | null> {
-  const authHeader = request.headers?.get?.('authorization') ?? ''
-  let token = request.bearerToken?.() ?? authHeader.replace(/^Bearer\s+/i, '')
-  if (!token) {
-    const cookie = request.headers?.get?.('cookie') ?? ''
-    const m = cookie.match(/(?:^|;)\s*auth-token=([^;]+)/)
-    if (m)
-      token = decodeURIComponent(m[1])
-  }
-  // A full session only: an API token cannot manage a project.
-  return sessionUser(token)
-}
-
-// Resolve the user from the `auth-token` cookie (browser navigations like the
-// /join link carry no bearer header, only the HttpOnly session cookie).
-async function userFromCookie(request: any): Promise<any | null> {
-  const cookie = request.headers?.get?.('cookie') ?? ''
-  const m = cookie.match(/(?:^|;)\s*auth-token=([^;]+)/)
-  if (!m)
-    return null
-  try {
-    return await sessionUser(decodeURIComponent(m[1]))
-  }
-  catch {
-    return null
-  }
 }
 
 function newMemberId(): string {
@@ -519,7 +486,9 @@ async function joinHandler(request: any): Promise<Response> {
     // Unknown/expired token: send them to the dashboard; the banner just won't show.
     return new Response(null, { status: 302, headers: { Location: '/dashboard' } })
   }
-  const user = await userFromCookie(request)
+  // Browser navigations like the /join link carry no bearer header, only the
+  // HttpOnly session cookie.
+  const user = await cookieUser(request)
   const location = user
     ? '/dashboard'
     : `/register?email=${encodeURIComponent(invite.email)}&invite=${encodeURIComponent(token)}`
