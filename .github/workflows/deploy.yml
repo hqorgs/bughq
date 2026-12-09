@@ -162,7 +162,12 @@ jobs:
           ')"
           test -n "$IP" || { echo "::error::could not resolve server IP for $APP_ENV"; exit 1; }
           echo "box: $IP  (env: $APP_ENV)"
-          SSH="ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@${IP}"
+          # The HQ box takes no root login: log in as the user config/cloud.ts
+          # deploys with and run the command as root through sudo -n, as the
+          # deploy's own steps do. %q keeps the command one argument for the
+          # remote shell, and stdin still reaches it.
+          remote() { ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null "ubuntu@${IP}" "sudo -n bash -c $(printf '%q' "$1")"; }
+          SSH=remote
           # Write .env.keys into shared/ (600) from the secrets on this runner,
           # then symlink it into the live release. Content is piped (never echoed).
           printf '# Provisioned by CI from secrets — do not edit.\nDOTENV_PRIVATE_KEY_PRODUCTION="%s"\nDOTENV_PRIVATE_KEY_STAGING="%s"\nDOTENV_PRIVATE_KEY_DEVELOPMENT="%s"\n' \
