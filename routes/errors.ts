@@ -32,5 +32,4 @@ route.get('/api/desktop-sdk.js', errorAction('sdk.desktop-script', 'GET'))
 route.post('/sdk/hello', errorAction('sdk.hello', 'POST')).skipCsrf()
 route.post('/api/sdk/hello', errorAction('sdk.hello', 'POST')).skipCsrf()
 
-route.get('/health', 'Actions/HealthAction')
-route.get('/api/health', 'Actions/HealthAction')
+route.health({ app: 'bughq', aliasPaths: ['/health'] })

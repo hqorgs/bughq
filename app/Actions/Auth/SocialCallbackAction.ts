@@ -4,9 +4,9 @@ import { Action } from '@stacksjs/actions'
 import { Auth, register } from '@stacksjs/auth'
 import { config } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
+import { authCookie } from '@stacksjs/auth/cookie'
 import { response } from '@stacksjs/router'
 import { GitHubProvider, GoogleProvider } from '@stacksjs/socials'
-import { buildAuthCookie } from '../../Support/authCookie'
 
 function makeDriver(provider: string): GitHubProvider | GoogleProvider | null {
   const svc = config.services as any
@@ -110,7 +110,7 @@ export default new Action({
       status: 302,
       headers: {
         'Location': '/dashboard',
-        'Set-Cookie': buildAuthCookie(result.token, result.expiresIn),
+        'Set-Cookie': authCookie(result.token, result.expiresIn ? { maxAge: result.expiresIn } : undefined),
       },
     })
   },
