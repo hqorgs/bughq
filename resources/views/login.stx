@@ -31,7 +31,7 @@ useHead({ title: 'Sign in - bughq' })
 </script>
 
 <script client>
-import { connectReturn } from '../data/connect-return'
+import { connectReturn } from '@stacksjs/hq/connect-return'
 import { answerMessage } from '../functions/auth-answer'
 
 // Read for `next`, which is honoured only when it is this site's connect

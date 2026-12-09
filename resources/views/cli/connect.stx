@@ -1,5 +1,5 @@
 <script server>
-import { withConnectReturn } from '../../data/connect-return'
+import { withConnectReturn } from '@stacksjs/hq/connect-return'
 
 useSeoMeta({
   title: 'Connect an app - bughq',
@@ -54,7 +54,7 @@ if (user && code) {
 </script>
 
 <script client>
-import { withConnectReturn } from '../../data/connect-return'
+import { withConnectReturn } from '@stacksjs/hq/connect-return'
 
 // The code is read from the URL rather than handed over from the server
 // script, so no server value crosses into client code untyped.

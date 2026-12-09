@@ -35,7 +35,7 @@ useHead({ title: 'Create your account - bughq' })
 </script>
 
 <script client>
-import { connectReturn } from '../data/connect-return'
+import { connectReturn } from '@stacksjs/hq/connect-return'
 import { answerMessage } from '../functions/auth-answer'
 import { createHoneypot } from '../functions/honeypot'
 
