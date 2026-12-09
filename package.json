@@ -82,7 +82,7 @@
     "@stacksjs/stx": "0.2.969",
     "@ts-analytics/tracking": "^0.1.17",
     "bun-plugin-stx": "0.2.969",
-    "stacks": "^0.75.803",
+    "stacks": "^0.75.805",
     "stripe": "^23.0.0"
   },
   "devDependencies": {
