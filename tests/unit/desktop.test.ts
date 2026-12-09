@@ -228,7 +228,7 @@ describe('desktop sessions in the crash-free rate', () => {
   })
 
   test('the release queries count every platform: neither filters on one', () => {
-    for (const file of ['routes/native.ts', 'resources/views/dashboard.stx']) {
+    for (const file of ['app/Actions/Native/ListReleasesAction.ts', 'resources/views/dashboard.stx']) {
       const source = readFileSync(resolve(root, file), 'utf8')
       const query = source.slice(source.indexOf('FROM app_sessions') - 600, source.indexOf('FROM app_sessions') + 300)
       expect(query).toContain(`status = 'crashed'`)

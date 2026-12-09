@@ -125,7 +125,7 @@ describe('ingest metering for accounts that are not limited', () => {
 })
 
 describe('the ingest route', () => {
-  const source = readFileSync(resolve(import.meta.dir, '../../routes/errors.ts'), 'utf8')
+  const source = readFileSync(resolve(import.meta.dir, '../../app/Errors/http.ts'), 'utf8')
 
   test('answers 2xx for an event it does not keep', () => {
     // The whole point of soft enforcement: a non-2xx would be retried.

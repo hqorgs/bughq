@@ -129,28 +129,34 @@ describe('a token becomes a person in one place', () => {
 
 describe('the token routes use the framework\'s tokens', () => {
   const routes = read('routes/tokens.ts')
+  const listAction = read('app/Actions/Tokens/ListAccountTokensAction.ts')
+  const createAction = read('app/Actions/Tokens/CreateAccountTokenAction.ts')
+  const deleteAction = read('app/Actions/Tokens/DeleteAccountTokenAction.ts')
+  const shared = read('app/Actions/Tokens/shared.ts')
+  const allActions = [listAction, createAction, deleteAction]
 
   test('mint, list and revoke through @stacksjs/auth', () => {
-    expect(routes).toContain('import { createToken, revokeTokenById, tokens } from \'@stacksjs/auth\'')
+    expect(shared).toContain('import { tokens } from \'@stacksjs/auth\'')
+    expect(createAction).toContain('import { createToken } from \'@stacksjs/auth\'')
+    expect(deleteAction).toContain('import { revokeTokenById } from \'@stacksjs/auth\'')
     // Nothing here generates or stores a credential of its own.
-    expect(routes).not.toMatch(/getRandomValues|randomUUID|INSERT INTO|UPDATE /)
+    expect(allActions.join('\n') + shared).not.toMatch(/getRandomValues|randomUUID|INSERT INTO|UPDATE /)
   })
 
   test('every route needs a full session', () => {
-    const handlers = routes.split(/\nroute\./).slice(1)
-    expect(handlers).toHaveLength(3)
-    for (const handler of handlers)
-      expect(handler).toContain('const user = await currentUser(request)')
+    const routeLines = routes.split('\n').filter(line => /^route\./.test(line.trim()))
+    expect(routeLines).toHaveLength(3)
+    for (const action of allActions)
+      expect(action).toContain('const user = await currentUser(request)')
   })
 
   test('revoking looks the id up in the caller\'s own tokens', () => {
-    const revoke = routes.slice(routes.indexOf('route.delete(\'/api/account/tokens/{tokenId}\''))
-    expect(revoke.indexOf('apiTokensOf(Number(user.id))')).toBeLessThan(revoke.indexOf('revokeTokenById('))
+    expect(deleteAction.indexOf('apiTokensOf(Number(user.id))')).toBeLessThan(deleteAction.indexOf('revokeTokenById('))
   })
 })
 
 describe('the triage routes', () => {
-  const errors = read('routes/errors.ts')
+  const errors = read('app/Errors/http.ts')
   const body = errors.slice(errors.indexOf('async function changeIssueStatuses'))
 
   test('authorise before they validate or write', () => {

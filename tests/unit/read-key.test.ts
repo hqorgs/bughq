@@ -102,8 +102,8 @@ describe('project tokens are the framework\'s', () => {
   })
 
   test('deleting a project revokes its tokens first', () => {
-    const projects = read('routes/projects.ts')
-    const handler = projects.slice(projects.indexOf('route.delete(\'/api/projects/{projectId}\', async'))
+    const projects = read('app/Projects/http.ts')
+    const handler = projects.slice(projects.indexOf('async function deleteProject'))
     expect(handler.indexOf('revokeProjectTokens(projectId, PROJECT_SCOPES.read)')).toBeLessThan(handler.indexOf('DELETE FROM projects WHERE id'))
     expect(handler.indexOf('revokeProjectTokens(projectId, PROJECT_SCOPES.upload)')).toBeLessThan(handler.indexOf('DELETE FROM projects WHERE id'))
   })

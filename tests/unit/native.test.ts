@@ -209,10 +209,11 @@ describe('upload tokens', () => {
   })
 
   test('an upload token is the project\'s, minted and revoked as a project token', () => {
-    const routes = readFileSync(join(import.meta.dir, '../../routes/native.ts'), 'utf8')
-    expect(routes).toContain('mintProjectToken(projectId, PROJECT_SCOPES.upload, name)')
-    expect(routes).toContain('revokeProjectToken(projectId, PROJECT_SCOPES.upload, request.params.tokenId)')
-    expect(routes).not.toContain('upload_tokens')
+    const createAction = readFileSync(join(import.meta.dir, '../../app/Actions/Native/CreateUploadTokenAction.ts'), 'utf8')
+    const deleteAction = readFileSync(join(import.meta.dir, '../../app/Actions/Native/DeleteUploadTokenAction.ts'), 'utf8')
+    expect(createAction).toContain('mintProjectToken(projectId, PROJECT_SCOPES.upload, name)')
+    expect(deleteAction).toContain('revokeProjectToken(projectId, PROJECT_SCOPES.upload, String(request.params?.tokenId ?? \'\'))')
+    expect(createAction + deleteAction).not.toContain('upload_tokens')
   })
 
   test('an upload goes to the token\'s project, and only while it is active', () => {

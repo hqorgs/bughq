@@ -66,7 +66,7 @@ describe('issue triage lifecycle', () => {
   })
 
   test('the database upsert mirrors the pure lifecycle rule', () => {
-    const route = readFileSync(resolve(import.meta.dir, '../../routes/errors.ts'), 'utf8')
+    const route = readFileSync(resolve(import.meta.dir, '../../app/Errors/http.ts'), 'utf8')
     expect(route).toContain("WHEN issues.status = 'resolved' THEN 'unresolved'")
     expect(route).toContain('ELSE issues.status')
     expect(route).toContain('ON CONFLICT (project_id, fingerprint) DO UPDATE')
