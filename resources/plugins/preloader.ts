@@ -116,6 +116,13 @@ export async function loadAutoImports() {
   const path = await import('@stacksjs/path')
 
   // CRITICAL: Never overwrite these built-in globals
+  // Everything the runtime already defines is off limits too, not just the
+  // names listed below: a list only names what someone thought of.
+  // @stacksjs/events began exporting a facade named `Event` (0.75.803), which
+  // this loop copied over the platform's Event class, so Stripe's
+  // `class extends Event` threw "The superclass is not a constructor" and the
+  // API would not boot.
+  const runtimeGlobals = new Set(Object.getOwnPropertyNames(globalThis))
   const protectedGlobals = new Set([
     'process', 'globalThis', 'global', 'window', 'self',
     'console', 'require', 'module', 'exports', '__dirname', '__filename',
@@ -171,7 +178,7 @@ export async function loadAutoImports() {
       const module = await import(pkg)
       for (const [name, value] of Object.entries(module)) {
         // Skip default exports and protected globals
-        if (name === 'default' || protectedGlobals.has(name)) continue
+        if (name === 'default' || protectedGlobals.has(name) || runtimeGlobals.has(name)) continue
         if (typeof value !== 'undefined') {
           (globalThis as any)[name] = value
         }
@@ -196,7 +203,7 @@ export async function loadAutoImports() {
       const module = await import(file)
       for (const [name, value] of Object.entries(module)) {
         // Skip default exports and protected globals
-        if (name === 'default' || protectedGlobals.has(name)) continue
+        if (name === 'default' || protectedGlobals.has(name) || runtimeGlobals.has(name)) continue
         if (typeof value !== 'undefined') {
           (globalThis as any)[name] = value
         }
