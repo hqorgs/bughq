@@ -2,7 +2,7 @@
 // https://bit.ly/..." registered against victims' addresses, so the welcome
 // email delivered the link. These pin the three layers that stop it.
 import { describe, expect, it } from 'bun:test'
-import { nameContainsLink } from '@stacksjs/forms/spam'
+import { checkSubmissionSpam, nameContainsLink } from '@stacksjs/forms/spam'
 import { createHoneypot } from '../../resources/functions/honeypot'
 
 const spamNames = [
@@ -32,10 +32,18 @@ describe('signup spam', () => {
     expect(await Bun.file('app/Middleware.ts').text()).toContain("'honeypot': 'Honeypot'")
   })
 
-  it('checks the name before registering, so no welcome email goes out', async () => {
-    const action = await Bun.file('app/Actions/Auth/RegisterAction.ts').text()
-    expect(action.indexOf('nameContainsLink(name)')).toBeGreaterThan(-1)
-    expect(action.indexOf('nameContainsLink(name)')).toBeLessThan(action.indexOf('await register('))
+  // POST /register is the framework's RegisterAction. The honeypot middleware
+  // in front of it refuses a link in the name, so the action never runs: no
+  // account is written and no welcome email goes out.
+  it('refuses a link in the name ahead of the framework\'s RegisterAction', async () => {
+    expect(await Bun.file('app/Actions/Auth/RegisterAction.ts').exists()).toBe(false)
+    const fields = { honeypot: '', renderedAtMs: 6_500 }
+    for (const name of spamNames)
+      expect(checkSubmissionSpam({ ...fields, names: [name] }, { requireFields: true })).toBe('link_in_name')
+    for (const name of realNames)
+      expect(checkSubmissionSpam({ ...fields, names: [name] }, { requireFields: true })).toBeNull()
+    // Strict: a post without the page's fields did not come from the page.
+    expect(checkSubmissionSpam({ names: ['Ada Lovelace'] }, { requireFields: true })).toBe('missing_fields')
   })
 
   it('sends the trap and timing fields from the signup page', async () => {

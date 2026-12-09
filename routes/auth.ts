@@ -5,6 +5,9 @@ import { route } from '@stacksjs/router'
  * Mounted at the root in `app/Routes.ts`.
  */
 route.post('/login', 'Actions/Auth/LoginAction').skipCsrf().rateLimit(5, 'minute')
+// The framework's RegisterAction. `honeypot:strict` runs ahead of it: the page
+// sends the trap and timing fields (register.stx), and a link in the name is
+// refused before an account is written or the welcome email goes out.
 route.post('/register', 'Actions/Auth/RegisterAction').middleware('honeypot:strict').skipCsrf().rateLimit(3, 'minute')
 route.post('/verify-two-factor-login', 'Actions/Auth/VerifyTwoFactorLoginAction').skipCsrf().rateLimit(10, 'minute')
 route.post('/logout', 'Actions/Auth/LogoutAction').middleware('auth').skipCsrf()

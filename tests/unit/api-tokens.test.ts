@@ -98,8 +98,6 @@ describe('a token becomes a person in one place', () => {
    */
   const ALLOWED = new Set([
     'app/Support/access.ts',
-    // Reads back the user for the token it has just issued at sign-up.
-    'app/Actions/Auth/RegisterAction.ts',
   ])
 
   test('nothing else resolves a token through the framework directly', () => {
