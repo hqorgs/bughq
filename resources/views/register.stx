@@ -1,4 +1,6 @@
 <script server>
+import { connectReturn } from '@stacksjs/hq/connect-return'
+
 // Show a provider's sign-in button only when it's actually configured, so the
 // buttons stay hidden until credentials are set (then reappear automatically —
 // no code change). See config/services.ts.
@@ -18,18 +20,25 @@ const anyOauth = githubEnabled || googleEnabled
 // /register?email=… through an SPA fragment swap left the field blank.
 let inviteEmail = ''
 let isInvite = false
+// Somebody sent here from the `buddy hq:connect` approve page who already has an
+// account is handed on to sign-in with the same return; `connectReturn` answers
+// that page and nothing else, so no other destination is ever passed on.
+let returnTo = ''
 try {
   const u = typeof requestContext !== 'undefined' && requestContext.url ? requestContext.url() : ''
   if (u) {
     const q = new URL(u).searchParams
     inviteEmail = q.get('email') || ''
     isInvite = !!q.get('invite')
+    returnTo = connectReturn(q.get('next'))
   }
 }
 catch {
   inviteEmail = ''
   isInvite = false
+  returnTo = ''
 }
+const signInHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : '/login'
 
 useHead({ title: 'Create your account - bughq' })
 </script>
@@ -230,7 +239,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 
     <p class="mt-6 text-center text-sm text-subtle">
       Already have an account?
-      <StxLink to="/login" class="font-medium text-accent">Sign in</StxLink>
+      <StxLink to="{{ signInHref }}" class="font-medium text-accent">Sign in</StxLink>
     </p>
   </div>
 </div>

@@ -83,4 +83,18 @@ describe('the pages that carry it', () => {
       expect(view).not.toMatch(/navigate\(\s*route\.query/)
     }
   })
+
+  test('sign-in and sign-up hand it to each other, and nothing else', async () => {
+    const login = await source('resources/views/login.stx')
+    expect(login).toContain('returnTo = connectReturn(params.get(\'next\'))')
+    expect(login).toContain('const registerHref = returnTo ? `/register?next=${encodeURIComponent(returnTo)}` : \'/register\'')
+    expect(login).toContain('<StxLink to="{{ registerHref }}"')
+    expect(login).not.toContain('<StxLink to="/register"')
+
+    const register = await source('resources/views/register.stx')
+    expect(register).toContain('returnTo = connectReturn(q.get(\'next\'))')
+    expect(register).toContain('const signInHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : \'/login\'')
+    expect(register).toContain('<StxLink to="{{ signInHref }}"')
+    expect(register).not.toContain('<StxLink to="/login"')
+  })
 })

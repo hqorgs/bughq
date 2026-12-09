@@ -1,4 +1,6 @@
 <script server>
+import { connectReturn } from '@stacksjs/hq/connect-return'
+
 // Show a provider's sign-in button only when it's actually configured, so the
 // buttons stay hidden until credentials are set (then reappear automatically —
 // no code change). See config/services.ts.
@@ -18,14 +20,24 @@ const anyOauth = githubEnabled || googleEnabled
 // client bundle) — not because its shape is in doubt: types/domain.d.ts now
 // mirrors @stacksjs/config's own declaration.
 let oauthError = ''
+// Somebody sent here from the `buddy hq:connect` approve page who has no
+// account yet is handed on to sign-up with the same return, so the approve page
+// is still where they end up. `connectReturn` answers that page and nothing
+// else the address bar names, so no other destination is ever passed on.
+let returnTo = ''
 try {
   const u = typeof requestContext !== 'undefined' && requestContext.url ? requestContext.url() : ''
-  if (u)
-    oauthError = new URL(u).searchParams.get('error') || ''
+  if (u) {
+    const params = new URL(u).searchParams
+    oauthError = params.get('error') || ''
+    returnTo = connectReturn(params.get('next'))
+  }
 }
 catch {
   oauthError = ''
+  returnTo = ''
 }
+const registerHref = returnTo ? `/register?next=${encodeURIComponent(returnTo)}` : '/register'
 
 useHead({ title: 'Sign in - bughq' })
 </script>
@@ -235,7 +247,7 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
 
     <p class="mt-6 text-center text-sm text-subtle">
       No account?
-      <StxLink to="/register" class="font-medium text-accent">Create one</StxLink>
+      <StxLink to="{{ registerHref }}" class="font-medium text-accent">Create one</StxLink>
     </p>
   </div>
 </div>
