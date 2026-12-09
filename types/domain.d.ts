@@ -263,6 +263,8 @@ declare interface DashboardRange {
   key: string
   label: string
   interval: string | null
+  /** The window in milliseconds, for the ISO cutoff the issue query compares; null for all time. */
+  ms: number | null
 }
 
 /**
