@@ -1225,17 +1225,17 @@ fetch('/api/me', { credentials: 'same-origin' })
   // choice into the cookie and scrub the param so the address bar stays a
   // clean /dashboard.
   // stx-strict-ignore-next-line window.location
-  var qs = new URLSearchParams(window.location.search)
+  const qs = new URLSearchParams(window.location.search)
   // Bound once. Calling qs.get twice let the truthiness test and the value that
   // gets written come from separate reads, which is why the second was still
   // `string | null` to the checker.
-  var deepLinkProject = qs.get('project')
+  const deepLinkProject = qs.get('project')
   if (deepLinkProject) {
     // useCookie() is the replacement and is not in scope in a plain block.
     // stx-strict-ignore-next-line document.cookie
     document.cookie = 'bughq_project=' + encodeURIComponent(deepLinkProject) + '; path=/; max-age=31536000; samesite=lax' + (location.protocol === 'https:' ? '; secure' : '')
     qs.delete('project')
-    var rest = qs.toString()
+    const rest = qs.toString()
     // Scrubbing the address bar without navigating. navigate() is the named
     // replacement for window.history, but navigate(url, { replace: true })
     // routes: it re-renders the page at the new URL. replaceState exists

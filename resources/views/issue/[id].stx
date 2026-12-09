@@ -987,7 +987,7 @@ function copyStack() {
   // project when the dashboard read it back — and on the not-found path wrote
   // the string '""', which is truthy, so it stored a junk cookie rather than
   // skipping. Bare, that path yields "" and the guard below correctly declines.
-  var proj = {{ issue ? issue.project_id : '' }}
+  const proj = {{ issue ? issue.project_id : '' }}
   if (proj)
     // The same write dashboard.stx makes on the deep-link path, and marked for
     // the same reason it gives there: useCookie() is the named replacement and

@@ -495,8 +495,8 @@ function issueReadKey(): void {
   // only when there is something to break.
   const ask = !hasReadKey()
     ? Promise.resolve(true)
-    : window.stxConfirm
-      ? window.stxConfirm('Every read key this project holds stops working immediately, the ones given to connected apps included, and anything still using one is refused until you update it. Continue?', { title: 'Replace read key?', confirmText: 'Replace key', cancelText: 'Cancel', type: 'warning' })
+    : typeof stxConfirm === 'function'
+      ? stxConfirm('Every read key this project holds stops working immediately, the ones given to connected apps included, and anything still using one is refused until you update it. Continue?', { title: 'Replace read key?', confirmText: 'Replace key', cancelText: 'Cancel', type: 'warning' })
       // Declining is the right failure for a destructive action, the same
       // reasoning as rotateKey: nothing is lost by not replacing.
       : Promise.resolve(false)
@@ -527,8 +527,8 @@ function issueReadKey(): void {
 }
 
 function revokeReadKey(): void {
-  const ask = window.stxConfirm
-    ? window.stxConfirm('Anything using a read key for this project stops reading immediately. Continue?', { title: 'Revoke read keys?', confirmText: 'Revoke', cancelText: 'Cancel', type: 'warning' })
+  const ask = typeof stxConfirm === 'function'
+    ? stxConfirm('Anything using a read key for this project stops reading immediately. Continue?', { title: 'Revoke read keys?', confirmText: 'Revoke', cancelText: 'Cancel', type: 'warning' })
     : Promise.resolve(false)
   Promise.resolve(ask).then((ok) => {
     if (!ok)
@@ -585,8 +585,8 @@ function toggleReveal() {
 // it, which no snippet this page hands out does. The paragraph under the key
 // field quotes the same code; the two have to keep saying the same thing.
 function rotateKey() {
-  const ask = window.stxConfirm
-    ? window.stxConfirm('The current key stops working immediately. Any SDK still sending it is rejected with 404 unknown project until you update its config. Continue?', { title: 'Rotate API key?', confirmText: 'Rotate key', cancelText: 'Cancel', type: 'warning' })
+  const ask = typeof stxConfirm === 'function'
+    ? stxConfirm('The current key stops working immediately. Any SDK still sending it is rejected with 404 unknown project until you update its config. Continue?', { title: 'Rotate API key?', confirmText: 'Rotate key', cancelText: 'Cancel', type: 'warning' })
     // Refuses rather than falling back to window.confirm(), which §8.2
     // prohibits. This is a <script client>, so the stx runtime is loaded and
     // stxConfirm is defined; the branch is defensive only. If it ever were
