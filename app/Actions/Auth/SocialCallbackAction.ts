@@ -1,10 +1,9 @@
 import type { RequestInstance } from '@stacksjs/types'
 import { createHmac } from 'node:crypto'
 import { Action } from '@stacksjs/actions'
-import { Auth, register } from '@stacksjs/auth'
+import { Auth, authCookieForBrowserSession, register } from '@stacksjs/auth'
 import { config } from '@stacksjs/config'
 import { db } from '@stacksjs/database'
-import { authCookie } from '@stacksjs/auth/cookie'
 import { response } from '@stacksjs/router'
 import { GitHubProvider, GoogleProvider } from '@stacksjs/socials'
 
@@ -102,15 +101,15 @@ export default new Action({
     if (!result?.token)
       return fail('We could not sign you in.')
 
-    // Establish the session purely via the HttpOnly `auth-token` cookie, the
-    // same contract LoginAction/RegisterAction use (buildAuthCookie). No
-    // localStorage, no client-readable cookie, no token in the URL — a plain
+    // Establish the session purely via the HttpOnly `auth-token` cookie, written
+    // by the same call the framework's LoginAction makes, from config/auth.ts.
+    // No localStorage, no client-readable cookie, no token in the URL: a plain
     // 302 into the app, already authenticated for SSR.
     return new Response(null, {
       status: 302,
       headers: {
         'Location': '/dashboard',
-        'Set-Cookie': authCookie(result.token, result.expiresIn ? { maxAge: result.expiresIn } : undefined),
+        'Set-Cookie': authCookieForBrowserSession(result.token, result.expiresIn),
       },
     })
   },

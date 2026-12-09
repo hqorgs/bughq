@@ -32,13 +32,15 @@ useHead({ title: 'Sign in - bughq' })
 
 <script client>
 import { connectReturn } from '../data/connect-return'
+import { answerMessage } from '../functions/auth-answer'
 
 // Read for `next`, which is honoured only when it is this site's connect
 // approve page; `connectReturn` explains why nothing else is followed.
 const route = useRoute()
 
-// Cookie auth via stx client directives. On success the server sets an HttpOnly
-// `auth-token` cookie (Set-Cookie) — this page stores nothing; it just POSTs
+// Cookie auth via stx client directives. /login and /verify-two-factor-login
+// are the framework's actions; on success they set the HttpOnly `auth-token`
+// cookie (config/auth.ts). This page stores nothing; it just POSTs
 // same-origin and navigates. Uncontrolled inputs read from the submit event;
 // error/loading/step are signals.
 const error = state('')
@@ -46,16 +48,14 @@ const loading = state(false)
 // Two-step flow: 'credentials' -> (on a 2FA-enabled account) 'twofa'.
 const step = state('credentials')
 // The challenge minted by LoginAction when the account has 2FA on; exchanged
-// with the TOTP code at /verify-two-factor-login.
+// with the TOTP code at /verify-two-factor-login. The "remember me" choice
+// made at step 1 travels on the challenge itself, so step 2 does not send it.
 const challengeToken = state('')
-// The "remember me" choice captured at step 1, re-sent with the 2FA code so a
-// 2FA account is issued the same session tier (7d vs 30d), not silently
-// downgraded to the baseline week.
-const rememberChoice = state(false)
 
 /** What POST /login and /verify-two-factor-login answer with. */
 interface LoginResponse {
   message?: string
+  errors?: Record<string, string[]>
   token?: string
   access_token?: string
   requires_two_factor?: boolean
@@ -88,7 +88,6 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
   loading.set(true)
   error.set('')
   const remember = fieldChecked(form, 'remember')
-  rememberChoice.set(remember)
   try {
     const res = await fetch('/login', {
       method: 'POST',
@@ -97,15 +96,16 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
       body: JSON.stringify({ email: fieldValue(form, 'email'), password: fieldValue(form, 'password'), remember }),
     })
     const data: LoginResponse = await res.json().catch(() => ({}))
-    // A 2FA-enabled account: no session yet, just a challenge. Switch to the
-    // TOTP step and wait for the code.
+    // A 2FA-enabled account: no session yet, just a challenge. Checked before
+    // `res.ok` because the challenge is a 200 too. Switch to the TOTP step and
+    // wait for the code.
     if (data.requires_two_factor && data.challenge_token) {
       challengeToken.set(data.challenge_token)
       step.set('twofa')
       return
     }
     if (!res.ok) {
-      error.set(data.message || 'Invalid email or password.')
+      error.set(answerMessage(data, 'Invalid email or password.'))
       return
     }
     // Session is established by the HttpOnly cookie the server set; nothing to
@@ -134,13 +134,13 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ challenge_token: challengeToken(), code: fieldValue(form, 'code'), remember: rememberChoice() }),
+      body: JSON.stringify({ challenge_token: challengeToken(), code: fieldValue(form, 'code') }),
     })
     const data: LoginResponse = await res.json().catch(() => ({}))
     if (!res.ok) {
       // Challenge tokens are single-use; a failed code sends the user back to
       // step 1 to start over rather than retrying a spent challenge.
-      error.set(data.message || 'Invalid code - please sign in again.')
+      error.set(answerMessage(data, 'Invalid code - please sign in again.'))
       step.set('credentials')
       challengeToken.set('')
       return

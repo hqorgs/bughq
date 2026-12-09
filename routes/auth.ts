@@ -3,6 +3,19 @@ import { route } from '@stacksjs/router'
 /**
  * Auth, password reset, two-factor enrollment, social sign-in, and Stripe billing.
  * Mounted at the root in `app/Routes.ts`.
+ *
+ * Sign-in, sign-up, the two-factor step and sign-out are the framework's own
+ * actions, resolved by string from @stacksjs/defaults: this app keeps no copy
+ * of LoginAction, RegisterAction, VerifyTwoFactorLoginAction or LogoutAction.
+ * What they issue is decided in config/auth.ts: `browserSession` (a week, or
+ * 30 days with "keep me signed in") and `cookie` (the HttpOnly `auth-token`
+ * cookie every server-rendered page identifies the caller from). There is no
+ * refresh exchange: the cookie IS the session.
+ *
+ * `.skipCsrf()` because the same-origin `fetch()` the sign-in and sign-up pages
+ * make carries no CSRF token; the cookie is `SameSite=Lax`. User route files
+ * load before the framework defaults, so these win on the duplicate method and
+ * path, and keep their rate limits.
  */
 route.post('/login', 'Actions/Auth/LoginAction').skipCsrf().rateLimit(5, 'minute')
 // The framework's RegisterAction. `honeypot:strict` runs ahead of it: the page

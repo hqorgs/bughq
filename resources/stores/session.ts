@@ -2,7 +2,7 @@
  * Browsing state: which project the user is currently looking at.
  *
  * The session itself is NOT here — it lives in a single HttpOnly `auth-token`
- * cookie minted server-side (app/Actions/Auth/authCookie.ts) that JavaScript
+ * cookie minted server-side (config/auth.ts, the framework sign-in) that JavaScript
  * cannot read or write. Every `<script server>` block and every owner-scoped
  * API route authenticates from that cookie; the client sends it automatically
  * with `credentials:'same-origin'` and holds no bearer token at all.

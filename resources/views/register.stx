@@ -36,6 +36,7 @@ useHead({ title: 'Create your account - bughq' })
 
 <script client>
 import { connectReturn } from '../data/connect-return'
+import { answerMessage } from '../functions/auth-answer'
 import { createHoneypot } from '../functions/honeypot'
 
 // Read for `next`, which is honoured only when it is this site's connect
@@ -52,6 +53,7 @@ const honeypot = createHoneypot()
 /** What POST /register answers with, on either outcome. */
 interface RegisterResponse {
   message?: string
+  errors?: Record<string, string[]>
   token?: string
   access_token?: string
   user?: unknown
@@ -138,11 +140,11 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
     }
     const data: RegisterResponse = await res.json().catch(() => ({}))
     if (!res.ok) {
-      error.set(data.message || 'Could not create the account.')
+      error.set(answerMessage(data, 'Could not create the account.'))
       return
     }
-    // Session is established by the HttpOnly `auth-token` cookie RegisterAction
-    // set (Set-Cookie); server-rendered pages authenticate from it on plain
+    // Session is established by the HttpOnly `auth-token` cookie the framework's
+    // RegisterAction set (Set-Cookie); server-rendered pages authenticate from it on plain
     // navigation. Nothing to store client-side.
     // New accounts have no apps yet: go to create-app — unless they arrived from
     // an invite link, in which case land on the dashboard where the join banner

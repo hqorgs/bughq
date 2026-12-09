@@ -1,5 +1,5 @@
 import { Auth } from '@stacksjs/auth'
-import { config } from '@stacksjs/config'
+import { authCookieName } from '@stacksjs/auth/cookie'
 import { HttpError } from '@stacksjs/error-handling'
 import { log } from '@stacksjs/logging'
 import { Middleware } from '@stacksjs/router'
@@ -34,9 +34,9 @@ export default new Middleware({
     // Validate that cookie as a token, mirroring the auth team helper's
     // resolveTokenUser so every cookie-authenticated entry point behaves
     // identically. Distinct from the session_id branch below, which only
-    // applies to the `session` guard driver.
-    const tokenCookieName = config.auth?.defaultTokenName || 'auth-token'
-    const cookieToken = request.cookie(tokenCookieName)
+    // applies to the `session` guard driver. The name is the one the
+    // framework's sign-in writes the cookie under (config.auth.cookie.name).
+    const cookieToken = request.cookie(authCookieName())
 
     if (cookieToken) {
       log.debug(`[middleware:auth] Validating login cookie`)
