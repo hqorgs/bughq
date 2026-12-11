@@ -214,18 +214,21 @@ jobs:
           node-version: '24'
 
       - name: Initialize audit tools
-        # Install the pinned CLI and initialize Chrome separately from the
-        # measurements. Render unrelated text so Chrome initializes its text
-        # and graphics paths too; about:blank does not exercise those paths.
-        # No application URL is warmed, and each audit gets a fresh profile.
-        run: |
-          npx --yes lighthouse@13.0.3 --version
-          audit_profile=$(mktemp -d)
-          trap 'rm -rf "$audit_profile"' EXIT
-          google-chrome --headless --no-sandbox --user-data-dir="$audit_profile" --screenshot="$audit_profile/ready.png" 'data:text/html,<title>Browser readiness</title><p>Ready to audit</p>' > /dev/null
+        run: npx --yes lighthouse@13.0.3 --version
 
       - name: Require Lighthouse scores of at least 95
-        run: bun run lighthouse:validate
+        run: |
+          mkdir -p storage/logs/lighthouse
+          (
+            for sample in $(seq 1 180); do
+              date -u
+              ps -eo pid,ppid,pcpu,stat,comm --sort=-pcpu | head -15
+              sleep 1
+            done
+          ) > storage/logs/lighthouse/host-processes.log &
+          audit_monitor=$!
+          trap 'kill "$audit_monitor" 2>/dev/null || true' EXIT
+          bun run lighthouse:validate
 
       - name: Retain Lighthouse reports
         if: always()

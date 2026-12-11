@@ -19,7 +19,7 @@ This folder contains the following GitHub Actions:
 
 The application build job runs `bun run lighthouse:validate` against the built homepage. Lighthouse 13.0.3 uses its default mobile simulated throttling and its desktop preset, with three fresh Chrome runs per profile. Performance, accessibility, best practices, and SEO must each score at least 95 in **every** run. Reports and a score table are retained in the `lighthouse-reports` artifact for 30 days.
 
-CI installs the CLI and renders an unrelated text document before measuring, initializing Chrome's text and graphics paths. This separates first-use tool initialization from page measurements without warming the application, reusing browser caches, or discarding a scored run. Browser traces are retained alongside the reports for investigating failures.
+CI installs the CLI before measuring. Browser traces and host process CPU samples are retained alongside the reports for investigating failures. No scored run is discarded.
 
 The local preview serves the actual build with gzip for text assets, matching production transport compression. It does not recreate production latency, dynamic server rendering, or edge-injected scripts. To measure the deployed page separately, run:
 
