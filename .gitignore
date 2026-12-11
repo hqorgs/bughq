@@ -88,13 +88,17 @@ storage/framework/cache/
 # kill -9'd run) out of commits.
 .tmp-upgrade/
 .claude/scheduled_tasks.lock
-/storage/framework/frontend-dist
+/storage/framework/
+/storage/app/desktop-updates
+/build/frontend-dist
 /.stacks
 /.ts-cloud
 .claude/settings.local.json
 
 # The Stacks framework is a dependency (stacksjs/stacks + buddy setup), not app source.
 /storage/framework/
+/storage/app/desktop-updates
+/build/
 
 # Local backups of env files (may contain secrets) — never commit
 .env*.bak
