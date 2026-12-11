@@ -1,5 +1,26 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { delimiter, resolve } from 'node:path'
+
+// bunfig's run.bun=true puts a Bun-backed `node` shim on PATH for package
+// scripts. Lighthouse must run on Node, without the application's Bun preload.
+// Remove only directories whose node executable resolves to this Bun binary.
+const bunExecutable = realpathSync(process.execPath)
+const lighthouseEnv = {
+  ...process.env,
+  PATH: (process.env.PATH || '').split(delimiter).filter((directory) => {
+    const executable = resolve(directory, 'node')
+    return !existsSync(executable) || realpathSync(executable) !== bunExecutable
+  }).join(delimiter),
+}
+const runtime = Bun.spawn(['node', '-p', 'process.versions.bun ? "bun" : process.version'], {
+  env: lighthouseEnv,
+  stdout: 'pipe',
+  stderr: 'inherit',
+})
+const nodeVersion = (await new Response(runtime.stdout).text()).trim()
+if (await runtime.exited !== 0 || !/^v\d+\./.test(nodeVersion))
+  throw new Error('Lighthouse requires Node.js, not the Bun node shim.')
+console.log(`Lighthouse runtime: Node.js ${nodeVersion}`)
 
 const categories = ['performance', 'accessibility', 'best-practices', 'seo'] as const
 const root = resolve('dist')
@@ -46,7 +67,7 @@ try {
         '--chrome-flags=--headless --no-sandbox', '--save-assets', '--output=json', '--output=html',
         `--output-path=${path}`, '--quiet']
       if (profile === 'desktop') command.push('--preset=desktop')
-      const child = Bun.spawn(command, { stdout: 'inherit', stderr: 'inherit' })
+      const child = Bun.spawn(command, { env: lighthouseEnv, stdout: 'inherit', stderr: 'inherit' })
       if (await child.exited !== 0) throw new Error(`Lighthouse failed: ${profile} run ${run}`)
       const report = JSON.parse(readFileSync(`${path}.report.json`, 'utf8'))
       if (report.runtimeError) throw new Error(JSON.stringify(report.runtimeError))
