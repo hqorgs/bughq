@@ -12,6 +12,10 @@ export default {
   // STX preserves the synchronous pre-paint theme bootstrap.
   deferScripts: true,
 
+  // Avoid a first-paint stylesheet round trip for modest generated sheets.
+  // Larger app sheets remain external and reusable across navigation.
+  inlineGeneratedCssBytes: 60 * 1024,
+
   // The installed SSG HTML minifier collapses whitespace inside <pre>. Keep
   // examples intact so the static artifact matches the production serve path.
   // CSS and client JavaScript retain their separate minification settings.
