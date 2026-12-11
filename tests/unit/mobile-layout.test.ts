@@ -41,11 +41,11 @@ describe('mobile layout contracts', () => {
 
   test('dashboard switches to contained grids and touch-sized triage controls', async () => {
     const css = await dashboardCss()
-    expect(css).toContain('@media (max-width: 639px)')
-    expect(css).toContain('grid-template-columns: auto minmax(0, 1fr) auto;')
-    expect(css).toContain('grid-template-columns: 4px minmax(0, 1fr) auto;')
+    expect(css).toMatch(/@media\s*\(max-width:\s*639px\)/)
+    expect(css).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/)
+    expect(css).toMatch(/grid-template-columns:\s*4px\s+minmax\(0,\s*1fr\)\s+auto/)
     // 44px is the touch target, and it only applies inside the phone query.
-    expect(css).toContain('.act { width: 44px; height: 44px; }')
+    expect(css).toMatch(/\.act\s*\{\s*width:\s*44px;\s*height:\s*44px;?\s*\}/)
   })
 
   test('the two rules that had to stay unlayered still win', async () => {
@@ -65,18 +65,18 @@ describe('mobile layout contracts', () => {
     expect(css).toContain('.tag-snoozed')
     expect(css).toMatch(/\.tag-snoozed\s*\{[^}]*color:\s*var\(--text-2\)\s*!important/)
     expect(dashboard).toContain('hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border))]')
-    expect(css).toContain('border-color: color-mix(in srgb,var(--accent) 40%,var(--border))')
+    expect(css).toMatch(/border-color:\s*color-mix\(in srgb,\s*var\(--accent\) 40%,\s*var\(--border\)\)/)
   })
 
   test('settings tabs scroll inside their own strip', async () => {
     // settings.stx's <style> block is pageCss() now as well, so this reads the
     // generated sheet for the same reason the dashboard assertions above do.
     const css = await dashboardCss()
-    expect(css).toContain('.tabnav { max-width: 100%; overflow-x: auto;')
-    expect(css).toContain('.tabnav a { flex: none;')
+    expect(css).toMatch(/\.tabnav\s*\{\s*max-width:\s*100%;\s*overflow-x:\s*auto/)
+    expect(css).toMatch(/\.tabnav a\s*\{\s*flex:\s*none/)
     // The smooth scrolling that goes with it is scoped to the pages carrying
     // the nav, rather than applied to every page in the app.
-    expect(css).toContain('html:has(.tabnav) { scroll-behavior: smooth; }')
+    expect(css).toMatch(/html:has\(\.tabnav\)\s*\{\s*scroll-behavior:\s*smooth;?\s*\}/)
     expect(settings).toContain('tabnav')
   })
 

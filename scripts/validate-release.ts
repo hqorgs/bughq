@@ -112,6 +112,12 @@ const pageFiles = isSsr
   : walkFiles(distRoot).filter(path => path.endsWith('.html'))
 
 const failures: string[] = []
+if (appName === 'bughq' && !isSsr) {
+  const home = routeArtifact('/')?.html || ''
+  const example = home.match(/<pre\b[^>]*>[\s\S]*?<\/pre>/i)?.[0] || ''
+  if (example.split('\n').length < 5)
+    failures.push('/: the SDK example lost its multiline formatting')
+}
 if (pageFiles.length < contract.minPages)
   failures.push(`artifact contains ${pageFiles.length} pages; expected at least ${contract.minPages}`)
 
