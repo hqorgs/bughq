@@ -213,6 +213,17 @@ jobs:
         with:
           node-version: '24'
 
+      - name: Initialize audit tools
+        # Install the pinned CLI and initialize Chrome separately from the
+        # measurements. The first Chrome launch on a fresh runner otherwise
+        # adds host startup work to the first trace. This visits only a blank
+        # page; every Lighthouse run still uses its own fresh browser profile.
+        run: |
+          npx --yes lighthouse@13.0.3 --version
+          audit_profile=$(mktemp -d)
+          trap 'rm -rf "$audit_profile"' EXIT
+          google-chrome --headless --no-sandbox --user-data-dir="$audit_profile" --dump-dom about:blank > /dev/null
+
       - name: Require Lighthouse scores of at least 95
         run: bun run lighthouse:validate
 
