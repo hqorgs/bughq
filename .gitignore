@@ -117,3 +117,6 @@ storage/framework/cache/
 # stays GREEN while doing it. analyticshq ignores this path; loghq and status
 # track zero files under it. This app was the only one committing them.
 storage/cloud/
+
+# Local performance measurements
+/storage/benchmarks/
