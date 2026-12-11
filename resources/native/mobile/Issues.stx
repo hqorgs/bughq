@@ -1,0 +1,105 @@
+<script client>
+import type { BugIssue, BugProfile } from '../bug-client'
+import {
+  activeProfile,
+  DEFAULT_BUG_URL,
+  fetchBugDashboard,
+  formatCount,
+  openExternalUrl,
+  triggerHaptic,
+} from '../bug-client'
+
+const profile = state<BugProfile | null>(activeProfile())
+const loading = state(false)
+const errorText = state('')
+const fetchedAt = state('')
+const issues = state<BugIssue[]>([])
+const counts = state({ total: 0, unresolved: 0, resolved: 0, events: 0 })
+
+async function refresh(): Promise<void> {
+  triggerHaptic('selection')
+  const current = activeProfile()
+  profile.set(current)
+  if (!current)
+    return
+  loading.set(true)
+  errorText.set('')
+  try {
+    const data = await fetchBugDashboard(current)
+    issues.set(data.issues)
+    counts.set(data.counts)
+    fetchedAt.set(data.fetchedAt)
+    triggerHaptic('success')
+  }
+  catch (err) {
+    errorText.set(err instanceof Error ? err.message : 'Unable to load BugHQ issues.')
+    triggerHaptic('error')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+
+onMount(() => {
+  if (profile())
+    void refresh()
+})
+</script>
+
+<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950 px-4">
+  <view class="pt-4 pb-3 flex-row items-center justify-between">
+    <view>
+      <text class="font-bold text-2xl text-neutral-900 dark:text-white">BugHQ</text>
+      <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.project : 'Error tracking & triage')"></text>
+    </view>
+    <a class="px-3.5 py-2 bg-rose-600 rounded-xl" @click="refresh">
+      <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
+    </a>
+  </view>
+
+  @if(errorText())
+    <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
+      <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
+    </view>
+  @endif
+
+  @if(!profile())
+    <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
+      <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect your BugHQ project</text>
+      <text class="text-sm text-neutral-500 dark:text-neutral-400">Open Settings to sign in via browser or paste a project slug and read key.</text>
+      <a class="mt-2 items-center py-3 bg-rose-600 rounded-xl" @click="openExternalUrl(DEFAULT_BUG_URL)">
+        <text class="font-semibold text-sm text-white">Open bughq.org</text>
+      </a>
+    </view>
+  @else
+    <view class="flex-row gap-3 mb-4">
+      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <text class="text-xs text-neutral-500 dark:text-neutral-400">Unresolved</text>
+        <text class="mt-1 font-bold text-2xl text-rose-600 dark:text-rose-400" :text="formatCount(counts().unresolved)"></text>
+      </view>
+      <view class="flex-1 p-4 bg-white dark:bg-neutral-900 rounded-2xl">
+        <text class="text-xs text-neutral-500 dark:text-neutral-400">Total Events</text>
+        <text class="mt-1 font-bold text-2xl text-neutral-900 dark:text-white" :text="formatCount(counts().events)"></text>
+      </view>
+    </view>
+
+    <text class="pb-2 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Recent Issues</text>
+    <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden mb-6">
+      @if(issues().length === 0)
+        <view class="p-4">
+          <text class="text-sm text-neutral-500 dark:text-neutral-400">No issues reported for this project.</text>
+        </view>
+      @else
+        @foreach(issues() as issue)
+          <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
+            <view class="flex-1 pr-3">
+              <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="issue.title"></text>
+              <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '')"></text>
+            </view>
+            <text class="text-xs font-semibold text-rose-600 dark:text-rose-400" :text="formatCount(issue.count)"></text>
+          </view>
+        @endforeach
+      @endif
+    </view>
+  @endif
+</scroll-view>
