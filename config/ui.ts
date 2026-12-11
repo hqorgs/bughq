@@ -8,6 +8,10 @@ import { tsAnalyticsStxConfig } from '@ts-analytics/tracking/stx'
  */
 
 export default {
+  // Keep runtime, router and page setup in order without blocking SSR paint.
+  // STX preserves the synchronous pre-paint theme bootstrap.
+  deferScripts: true,
+
   // Page views to analyticshq. The App ID comes from the environment so a
   // fork, a CI run and a laptop do not all report into production's numbers;
   // with it unset the block is inert and no tag is rendered.
@@ -183,28 +187,11 @@ export default {
     head: {
       title: 'bughq',
 
-      // Everything below was copy-pasted into individual pages: the font links
-      // into 34 of them, the theme guard into 11. injectConfigHeadTags dedupes
-      // on href and on inline script content (document-shell.js:74-92), so
-      // declaring them here is safe while the inline copies still exist — they
-      // can be removed a page at a time rather than in one commit.
-      //
-      // NOT here: charset and viewport. generateDocumentShell hardcodes both
-      // ahead of any config meta (document-shell.js:26-29), so declaring them
-      // would emit a second copy on every fragment page. Measured: /dashboard
-      // rendered `<meta charset="UTF-8">` and `<meta charset="utf-8">` back to
-      // back. The doctype pages carry their own until Stage 2 moves them into
-      // the layout.
+      // Self-host the existing typefaces. Preload the first-paint text face;
+      // the code face loads on demand from the generated CSS.
       link: [
-        { rel: 'preconnect', href: 'https://fonts.googleapis.com' },
-        { rel: 'preconnect', href: 'https://fonts.gstatic.com', crossorigin: '' },
-        // The weight sets had drifted across pages: 26 asked for JetBrains Mono
-        // 400;500;600, 7 for 400;500, and one page for Mono alone. This is the
-        // superset, so no page loses a weight it was using.
-        {
-          rel: 'stylesheet',
-          href: 'https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap',
-        },
+        { rel: 'icon', href: '/favicon.svg', type: 'image/svg+xml' },
+        { rel: 'preload', href: '/fonts/space-grotesk-latin.woff2', as: 'font', type: 'font/woff2', crossorigin: '' },
       ],
 
       // NOT here any more: the hand-rolled pre-paint theme guard. `app.colorMode`

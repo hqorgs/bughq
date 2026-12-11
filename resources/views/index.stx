@@ -71,7 +71,7 @@ useSeoMeta({
     <main>
 
       <section class="hero shell">
-        <div class="reveal">
+        <div>
           <h1 class="hero-title">Error tracking for people who ship.</h1>
           <p class="hero-sub">Capture every production error, fold the duplicates into one issue, and see what is actually breaking. Signal, not a wall of noise.</p>
           <div class="hero-actions">
@@ -84,7 +84,7 @@ useSeoMeta({
           </div>
         </div>
 
-        <div class="hero-code reveal ![animation-delay:0.08s]">
+        <div class="hero-code">
           <div class="code-bar gap-[0.55rem] py-[0.8rem]">
             <span class="dot" aria-hidden="true"></span>
             <span class="chart-cap">app/error-boundary.ts</span>

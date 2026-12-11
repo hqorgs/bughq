@@ -34,7 +34,7 @@ const signedIn = (() => {
 <footer class="footer shell">
   <div class="footer-cols">
     <div class="footer-col">
-      <h4>Product</h4>
+      <h2>Product</h2>
       <StxLink to="/features/capture">Automatic capture</StxLink>
       <StxLink to="/features/grouping">Fingerprint grouping</StxLink>
       <StxLink to="/features/stack-traces">Readable stack traces</StxLink>
@@ -44,7 +44,7 @@ const signedIn = (() => {
     </div>
 
     <div class="footer-col">
-      <h4>Use cases</h4>
+      <h2>Use cases</h2>
       <StxLink to="/use-cases">All use cases</StxLink>
       <StxLink to="/use-cases/frontend">Frontend</StxLink>
       <StxLink to="/use-cases/backend">Backend</StxLink>
@@ -54,7 +54,7 @@ const signedIn = (() => {
     </div>
 
     <div class="footer-col">
-      <h4>Compare</h4>
+      <h2>Compare</h2>
       <StxLink to="/compare">All alternatives compared</StxLink>
       <StxLink to="/compare/sentry">bughq vs Sentry</StxLink>
       <StxLink to="/compare/bugsnag">bughq vs Bugsnag</StxLink>
@@ -67,7 +67,7 @@ const signedIn = (() => {
     </div>
 
     <div class="footer-col">
-      <h4>Resources</h4>
+      <h2>Resources</h2>
       <StxLink to="/docs">Docs</StxLink>
       <StxLink to="/pricing">Pricing</StxLink>
       <a href="https://github.com/stacksjs/bughq">GitHub</a>
@@ -82,7 +82,7 @@ const signedIn = (() => {
 
   <div class="footer-bottom">
     <StxLink class="brand" to="/" aria-label="bughq home">
-      <span class="brand-mark">b</span>
+      <span class="brand-mark" aria-hidden="true">b</span>
       <span class="brand-name">bughq</span>
     </StxLink>
     <span>Open source error tracking, built on Stacks and Postgres.</span>

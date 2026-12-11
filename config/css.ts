@@ -771,7 +771,7 @@ function pageCss(): string {
     padding: 1rem 0 2.25rem;
   }
   .footer-col { display: flex; flex-direction: column; gap: 0.6rem; }
-  .footer-col h4 {
+  .footer-col h2 {
     margin: 0 0 0.35rem; font-family: var(--mono); font-size: 0.7rem;
     letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-3); font-weight: 600;
   }
@@ -2090,6 +2090,22 @@ export default {
     'backlink',
   ],
   preflights: [
+    { getCSS: () => `
+@font-face {
+  font-family: 'Space Grotesk';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/space-grotesk-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400 800;
+  font-display: swap;
+  src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
+}
+` },
     { getCSS: paletteCss },
     { getCSS: pageCss },
     // Scoped to the marketing layout group; the two above are site-wide.
@@ -2101,5 +2117,5 @@ export default {
     { getCSS: () => SELECT_CARET_CSS },
   ],
   preflight: true,
-  minify: false,
+  minify: true,
 }

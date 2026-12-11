@@ -14,3 +14,15 @@ This folder contains the following GitHub Actions:
 [CI]: ./workflows/ci.yml
 [Release]: ./workflows/release.yml
 [Lock Closed Issues]: ./workflows/lock-closed-issues.yml
+
+### Lighthouse quality gate
+
+The application build job runs `bun run lighthouse:validate` against the built homepage. Lighthouse 13.0.3 uses its default mobile simulated throttling and its desktop preset, with three fresh Chrome runs per profile. Performance, accessibility, best practices, and SEO must each score at least 95 in **every** run. Reports and a score table are retained in the `lighthouse-reports` artifact for 30 days.
+
+The local preview serves the actual build with gzip for text assets, matching production transport compression. It does not recreate production latency, dynamic server rendering, or edge-injected scripts. To measure the deployed page separately, run:
+
+```sh
+LIGHTHOUSE_URL=https://bughq.org/ bun run lighthouse:validate
+```
+
+Run after `bun run build`; Node 24, npm, and Chrome are required. Reports are written to `storage/logs/lighthouse/`. No audit categories, requests, or integrations are blocked by the runner.

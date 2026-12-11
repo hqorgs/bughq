@@ -183,6 +183,7 @@ jobs:
   # keeping — it is the only thing that runs `buddy build` on a PR, and a build
   # break is exactly what a PR should catch.
   build:
+    timeout-minutes: 20
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
 
@@ -207,6 +208,22 @@ jobs:
 
       - name: Build application
         run: bun run build
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Require Lighthouse scores of at least 95
+        run: bun run lighthouse:validate
+
+      - name: Retain Lighthouse reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighthouse-reports
+          path: storage/logs/lighthouse
+          retention-days: 30
+          if-no-files-found: warn
 
       - name: Build documentation
         run: bun buddy build docs

@@ -120,3 +120,6 @@ storage/cloud/
 
 # Local performance measurements
 /storage/benchmarks/
+
+# Local browser performance reports and screenshots.
+/storage/logs/lighthouse/
