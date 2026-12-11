@@ -43,7 +43,7 @@ try {
     for (let run = 1; run <= runs; run++) {
       const path = resolve(output, `${profile}-${run}`)
       const command = ['npx', '--yes', 'lighthouse@13.0.3', url,
-        '--chrome-flags=--headless --no-sandbox', '--output=json', '--output=html',
+        '--chrome-flags=--headless --no-sandbox', '--save-assets', '--output=json', '--output=html',
         `--output-path=${path}`, '--quiet']
       if (profile === 'desktop') command.push('--preset=desktop')
       const child = Bun.spawn(command, { stdout: 'inherit', stderr: 'inherit' })
