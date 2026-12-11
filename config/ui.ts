@@ -12,6 +12,13 @@ export default {
   // STX preserves the synchronous pre-paint theme bootstrap.
   deferScripts: true,
 
+  // The installed SSG HTML minifier collapses whitespace inside <pre>. Keep
+  // examples intact so the static artifact matches the production serve path.
+  // CSS and client JavaScript retain their separate minification settings.
+  build: {
+    minify: false,
+  },
+
   // Page views to analyticshq. The App ID comes from the environment so a
   // fork, a CI run and a laptop do not all report into production's numbers;
   // with it unset the block is inert and no tag is rendered.
