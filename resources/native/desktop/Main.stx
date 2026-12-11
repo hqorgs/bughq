@@ -1,0 +1,269 @@
+<script client>
+import type { BugIssue, BugProfile, BugUsageMeter } from '../bug-client'
+import {
+  activeProfile,
+  DEFAULT_BUG_URL,
+  fetchBugDashboard,
+  formatCount,
+  loadProfiles,
+  maskBugKey,
+  openExternalUrl,
+  pollBrowserConnect,
+  readEventText,
+  removeProfile,
+  selectProfile,
+  startBrowserConnect,
+  verifyAndSaveKey,
+} from '../bug-client'
+
+const activeSection = state<'issues' | 'quotas' | 'settings'>('issues')
+const profile = state<BugProfile | null>(activeProfile())
+const profiles = state<BugProfile[]>(loadProfiles().profiles)
+const loading = state(false)
+const errorText = state('')
+const fetchedAt = state('')
+const issues = state<BugIssue[]>([])
+const usage = state<BugUsageMeter[]>([])
+const counts = state({ total: 0, unresolved: 0, resolved: 0, events: 0 })
+const statusFilter = state<'all' | 'unresolved' | 'resolved'>('unresolved')
+
+const formUrl = state(profile()?.url || DEFAULT_BUG_URL)
+const formProject = state(profile()?.project || '')
+const formKey = state('')
+const formName = state('')
+const formNotice = state('')
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+const filteredIssues = derived(() => {
+  const f = statusFilter()
+  if (f === 'all')
+    return issues()
+  if (f === 'resolved')
+    return issues().filter(i => i.status === 'resolved')
+  return issues().filter(i => i.status !== 'resolved' && i.status !== 'ignored')
+})
+
+const sidebarSections = derived(() => [
+  {
+    id: 'workspace',
+    title: 'BugHQ',
+    items: [
+      { id: 'issues', title: 'Issues', symbol: 'ladybug.fill' },
+      { id: 'quotas', title: 'Quotas', symbol: 'gauge.with.dots.needle.67percent' },
+      { id: 'settings', title: 'Connection', symbol: 'gearshape.fill' },
+    ],
+  },
+])
+
+function stopPolling(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function refresh(): Promise<void> {
+  const current = activeProfile()
+  profile.set(current)
+  profiles.set(loadProfiles().profiles)
+  if (!current)
+    return
+  loading.set(true)
+  errorText.set('')
+  try {
+    const data = await fetchBugDashboard(current)
+    issues.set(data.issues)
+    usage.set(data.usage)
+    counts.set(data.counts)
+    fetchedAt.set(data.fetchedAt)
+  }
+  catch (err) {
+    errorText.set(err instanceof Error ? err.message : 'Failed to load BugHQ issues.')
+  }
+  finally {
+    loading.set(false)
+  }
+}
+
+async function saveManualKey(): Promise<void> {
+  formNotice.set('')
+  try {
+    const res = await verifyAndSaveKey(formUrl(), formProject(), formKey(), formName())
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    formKey.set('')
+    formNotice.set(`Connected to ${res.profile.project}`)
+    activeSection.set('issues')
+    await refresh()
+  }
+  catch (err) {
+    formNotice.set(err instanceof Error ? err.message : 'Could not connect.')
+  }
+}
+
+async function beginConnect(): Promise<void> {
+  formNotice.set('')
+  stopPolling()
+  try {
+    const session = await startBrowserConnect(formUrl(), 'BugHQ macOS')
+    openExternalUrl(session.approveUrl)
+    formNotice.set(`Opened browser approval (code ${session.code})...`)
+    pollTimer = setInterval(async () => {
+      const res = await pollBrowserConnect(session)
+      if (res.status === 'approved' && res.profile) {
+        stopPolling()
+        profile.set(res.profile)
+        profiles.set(loadProfiles().profiles)
+        formNotice.set(`Connected to ${res.profile.project}`)
+        activeSection.set('issues')
+        await refresh()
+      }
+      else if (res.status === 'expired') {
+        stopPolling()
+        formNotice.set('Browser sign-in expired. Try again.')
+      }
+    }, 2500)
+  }
+  catch (err) {
+    formNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
+  }
+}
+
+function pickSection(event: unknown): void {
+  const val = readEventText(event)
+  if (val === 'issues' || val === 'quotas' || val === 'settings')
+    activeSection.set(val)
+}
+
+function chooseProfile(id: string): void {
+  selectProfile(id)
+  void refresh()
+}
+
+function disconnectProfile(id: string): void {
+  removeProfile(id)
+  profile.set(activeProfile())
+  profiles.set(loadProfiles().profiles)
+  if (profile())
+    void refresh()
+}
+
+onMount(() => {
+  if (profile())
+    void refresh()
+  return () => stopPolling()
+})
+</script>
+
+<View class="flex-1 flex-row" testID="bughq-main">
+  <View class="flex-col shrink-0 w-[224px] border-r" style="border-color: separator" material="sidebar">
+    <View class="flex-row gap-[8px] items-center px-[16px] pt-[16px] pb-[8px]">
+      <Icon symbol="ladybug.fill" class="h-[18px] w-[18px]" style="color: #e11d48" />
+      <Text class="font-bold text-[15px]" :text="'BugHQ'" />
+    </View>
+    <NativeSidebar class="flex-1" rowHeight="28" labelFontSize="14" :sections="sidebarSections()" :selected="activeSection()" @change="pickSection($event)" />
+    <View class="flex-row items-center px-[12px] h-[40px] border-t" style="border-color: separator">
+      <Text class="flex-1 text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profile() ? profile()!.project : 'Not connected'" />
+      <Button title="Refresh" symbol="arrow.clockwise" variant="ghost" class="text-[12px]" @click="refresh()" />
+    </View>
+  </View>
+
+  <ScrollView class="flex-1">
+    <View class="flex-col gap-[16px] p-[28px]">
+      <View class="flex-row items-center justify-between">
+        <View class="flex-col gap-[2px]">
+          <Text class="font-bold text-[22px]" :text="activeSection() === 'issues' ? 'Issues' : activeSection() === 'quotas' ? 'Quotas' : 'Connection'" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile() ? profile()!.url : 'Connect your BugHQ project')" />
+        </View>
+        <Button :if="profile()" title="Refresh" symbol="arrow.clockwise" @click="refresh()" />
+      </View>
+
+      <View :if="errorText()" class="p-[12px] border rounded-[10px]" style="border-color: #ef4444">
+        <Text class="text-[13px]" style="color: #ef4444" :text="errorText()" />
+      </View>
+
+      <View :if="!profile() && activeSection() !== 'settings'" class="flex-col gap-[10px] p-[20px] border rounded-[12px]" style="border-color: separator">
+        <Text class="font-semibold text-[15px]" :text="'Connect your BugHQ project'" />
+        <Text class="text-[13px]" style="color: secondaryLabel" :text="'Sign in with your browser or enter a project slug and read key to triage errors natively.'" />
+        <View class="flex-row gap-[8px] pt-[4px]">
+          <Button title="Sign In with Browser" symbol="safari" @click="beginConnect()" />
+          <Button title="Enter Read Key" symbol="key.fill" variant="ghost" @click="activeSection.set('settings')" />
+        </View>
+      </View>
+
+      <View :if="profile() && activeSection() === 'issues'" class="flex-col gap-[14px]">
+        <View class="flex-row gap-[12px]">
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Unresolved'" />
+            <Text class="font-bold text-[24px]" style="color: #e11d48" :text="formatCount(counts().unresolved)" />
+          </View>
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Resolved'" />
+            <Text class="font-bold text-[24px]" :text="formatCount(counts().resolved)" />
+          </View>
+          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="border-color: separator">
+            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Total Events'" />
+            <Text class="font-bold text-[24px]" :text="formatCount(counts().events)" />
+          </View>
+        </View>
+
+        <View class="flex-row gap-[8px]">
+          <Button title="Unresolved" :variant="statusFilter() === 'unresolved' ? 'primary' : 'ghost'" @click="statusFilter.set('unresolved')" />
+          <Button title="Resolved" :variant="statusFilter() === 'resolved' ? 'primary' : 'ghost'" @click="statusFilter.set('resolved')" />
+          <Button title="All" :variant="statusFilter() === 'all' ? 'primary' : 'ghost'" @click="statusFilter.set('all')" />
+        </View>
+
+        <View class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text :if="filteredIssues().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No matching issues.'" />
+          <View :for="issue in filteredIssues()" :key="issue.id" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+            <View class="flex-col flex-1 min-w-0 pr-[12px]">
+              <Text class="font-medium text-[13px]" :numberOfLines="1" :text="issue.title" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '')" />
+            </View>
+            <Text class="text-[12px] font-semibold" style="color: #e11d48" :text="formatCount(issue.count) + ' · ' + issue.level" />
+          </View>
+        </View>
+      </View>
+
+      <View :if="profile() && activeSection() === 'quotas'" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+        <Text class="font-semibold text-[14px]" :text="'Project Quotas'" />
+        <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No usage meters reported yet.'" />
+        <View :for="m in usage()" :key="m.label" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+          <Text class="font-medium text-[13px]" :text="m.label" />
+          <Text class="text-[13px]" style="color: secondaryLabel" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+        </View>
+      </View>
+
+      <View :if="activeSection() === 'settings'" class="flex-col gap-[14px]">
+        <View class="flex-col gap-[10px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Connect BugHQ Project'" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Host URL'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="https://bughq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Project Slug'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="my-app" :value="formProject()" @input="formProject.set(readEventText($event))" />
+          <Text class="text-[12px]" style="color: secondaryLabel" :text="'Read Key'" />
+          <TextInput class="h-[32px] text-[13px]" placeholder="bhq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+          <View class="flex-row gap-[8px] pt-[6px]">
+            <Button title="Save Key" symbol="checkmark.circle.fill" @click="saveManualKey()" />
+            <Button title="Browser Sign-In" symbol="safari" variant="ghost" @click="beginConnect()" />
+          </View>
+          <Text :if="formNotice()" class="text-[12px]" style="color: secondaryLabel" :text="formNotice()" />
+        </View>
+
+        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[16px] border rounded-[12px]" style="border-color: separator">
+          <Text class="font-semibold text-[14px]" :text="'Saved Projects'" />
+          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[8px] border-t" style="border-color: separator">
+            <View class="flex-col">
+              <Text class="font-medium text-[13px]" :text="item.name" />
+              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.project + ' · ' + maskBugKey(item.readKey)" />
+            </View>
+            <View class="flex-row gap-[8px]">
+              <Button title="Use" variant="ghost" @click="chooseProfile(item.id)" />
+              <Button title="Remove" variant="ghost" @click="disconnectProfile(item.id)" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </View>
+  </ScrollView>
+</View>

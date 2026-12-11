@@ -1,0 +1,1139 @@
+<script client>
+import {
+  applyAppearance,
+  broadcastSettingsChange,
+  copyText,
+  dragWindowFrom,
+  focusSelector,
+  initialTheme,
+  installDesktopMenus,
+  modifierLabel,
+  onDeepLink,
+  onSettingsChange,
+  openExternal,
+  openSettingsWindow,
+  persistTheme,
+  readAppearance,
+  readPref,
+  restartToFinishUpdate,
+  watchSystemAppearance,
+} from '../functions/desktop-bridge'
+
+const SETTINGS_CHANNEL = 'bughq-settings'
+const MOD = modifierLabel()
+const theme = state(initialTheme())
+const activeTab = state('overview')
+const connected = state(false)
+const hostUrl = state('https://bughq.org')
+const projectId = state('')
+const projectName = state('')
+const keyHint = state('')
+const profiles = state([])
+const activeProfileId = state('')
+const switcherOpen = state(false)
+const toastText = state('')
+const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+let toastTimer = null
+const loading = state(true)
+const refreshing = state(false)
+const errorMessage = state('')
+const fetchedAt = state('')
+
+const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, last24h: 0, totalEvents: 0 })
+const byLevel = state([])
+const byErrorType = state([])
+const topCulprits = state([])
+const activityBuckets = state([])
+const issues = state([])
+const usage = state([])
+
+const statusFilter = state(String(readPref('bughq:defaultStatus', 'unresolved')))
+const levelFilter = state('all')
+const searchQuery = state('')
+const sortBy = state(String(readPref('bughq:defaultSort', 'recent')))
+const autoRefresh = state(Boolean(readPref('bughq:autoRefresh', true)))
+const refreshIntervalSec = state(Number(readPref('bughq:refreshInterval', 45)) || 45)
+
+const selectedIssue = state(null)
+const selectedEvents = state([])
+const loadingDetail = state(false)
+
+const formUrl = state('https://bughq.org')
+const formProject = state('')
+const formKey = state('')
+const savingConfig = state(false)
+const configError = state('')
+const connectFlow = state(null)
+let pollTimer = null
+
+const NAV_ITEMS = [
+  { id: 'overview', label: 'Overview', icon: 'i-hugeicons-bug-01' },
+  { id: 'issues', label: 'Issues', icon: 'i-hugeicons-alert-diamond' },
+  { id: 'settings', label: 'Usage & Connect', icon: 'i-hugeicons-plug-socket' },
+]
+
+const STATUS_TABS = [
+  { id: 'unresolved', label: 'Unresolved' },
+  { id: 'all', label: 'All' },
+  { id: 'resolved', label: 'Resolved' },
+  { id: 'ignored', label: 'Ignored' },
+]
+
+const themeClass = derived(() => theme() === 'dark' ? 'dark' : '')
+
+const filteredIssues = derived(() => {
+  const q = searchQuery().trim().toLowerCase()
+  const st = statusFilter()
+  const lvl = levelFilter()
+  const sort = sortBy()
+
+  const list = issues().filter((item) => {
+    if (st !== 'all' && item.status !== st)
+      return false
+    if (lvl !== 'all' && item.level !== lvl)
+      return false
+    if (q) {
+      const hay = `${item.title} ${item.culprit} ${item.errorType}`.toLowerCase()
+      if (!hay.includes(q))
+        return false
+    }
+    return true
+  })
+
+  return [...list].sort((a, b) => {
+    if (sort === 'count')
+      return b.count - a.count
+    if (sort === 'first')
+      return String(b.firstSeen || '').localeCompare(String(a.firstSeen || ''))
+    return String(b.lastSeen || '').localeCompare(String(a.lastSeen || ''))
+  })
+})
+
+const maxBucket = derived(() => Math.max(1, ...activityBuckets().map(b => b.count)))
+const maxTypeEvents = derived(() => Math.max(1, ...byErrorType().map(t => t.events)))
+const overviewIssues = derived(() => issues().slice(0, 8))
+const recentSelectedEvents = derived(() => selectedEvents().slice(0, 10))
+
+function showToast(msg) {
+  toastText.set(msg)
+  if (toastTimer)
+    clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => toastText.set(''), 2200)
+}
+
+async function copyWithToast(value, label) {
+  if (await copyText(value))
+    showToast(`Copied ${label}`)
+}
+
+async function switchProfile(id) {
+  switcherOpen.set(false)
+  const res = await fetch('/__desktop/profiles/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id }),
+  })
+  if (res.ok) {
+    selectedIssue.set(null)
+    await fetchOverview()
+  }
+}
+
+async function consumeIntent() {
+  const res = await fetch('/__desktop/intent').catch(() => null)
+  if (!res || !res.ok)
+    return
+  const data = await res.json().catch(() => ({}))
+  const intent = data.intent
+  if (!intent)
+    return
+  if (intent.tab && ['overview', 'issues', 'settings'].includes(intent.tab))
+    activeTab.set(intent.tab)
+  if (intent.profileId)
+    await fetchOverview()
+  if (intent.resourceId) {
+    const match = issues().find(i => i.id === String(intent.resourceId))
+    if (match)
+      void inspectIssue(match)
+  }
+}
+
+async function loadUpdate() {
+  const res = await fetch('/__desktop/update').catch(() => null)
+  if (res && res.ok) {
+    const data = await res.json().catch(() => null)
+    if (data && typeof data === 'object')
+      updateStatus.set(data)
+  }
+}
+
+async function checkForUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'checking', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'check' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'current', lastCheckedAt: new Date().toISOString() })
+}
+
+async function installUpdate() {
+  updateStatus.set({ ...updateStatus(), state: 'downloading', error: undefined })
+  const res = await fetch('/__desktop/update', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'install' }),
+  }).catch(() => null)
+  if (res && res.ok)
+    updateStatus.set(await res.json())
+  else
+    updateStatus.set({ ...updateStatus(), state: 'error', error: 'Could not download update.' })
+}
+
+async function relaunchApp() {
+  await restartToFinishUpdate()
+}
+
+function openSettings(pane) {
+  void openSettingsWindow('BugHQ', { pane, channel: SETTINGS_CHANNEL })
+}
+
+function toggleTheme() {
+  const next = theme() === 'dark' ? 'light' : 'dark'
+  theme.set(next)
+  persistTheme(next)
+  broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
+}
+
+function formatNum(n) {
+  return Number(n || 0).toLocaleString()
+}
+
+function formatRelative(iso) {
+  if (!iso)
+    return 'Unknown'
+  const t = new Date(iso).getTime()
+  if (Number.isNaN(t))
+    return iso
+  const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
+  if (sec < 60)
+    return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60)
+    return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24)
+    return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
+}
+
+function levelBadgeClass(level) {
+  if (level === 'fatal' || level === 'error')
+    return 'bhq-pill-danger'
+  if (level === 'warning')
+    return 'bhq-pill-warn'
+  return 'bhq-pill-muted'
+}
+
+function statusBadgeClass(status) {
+  if (status === 'resolved')
+    return 'bhq-pill-ok'
+  if (status === 'ignored')
+    return 'bhq-pill-muted'
+  return 'bhq-pill-danger'
+}
+
+function barHeightPct(count) {
+  if (!count)
+    return '4%'
+  return `${Math.max(10, Math.round((count / maxBucket()) * 100))}%`
+}
+
+function typeWidthPct(events) {
+  return `${Math.max(6, Math.round((events / maxTypeEvents()) * 100))}%`
+}
+
+function usagePercent(meter) {
+  if (!meter || !meter.limit)
+    return 0
+  return Math.min(100, Math.round((meter.used / meter.limit) * 100))
+}
+
+function extractStack(ev) {
+  if (!ev)
+    return ''
+  if (typeof ev.stack_trace === 'string' && ev.stack_trace.trim())
+    return ev.stack_trace
+  if (typeof ev.stack === 'string' && ev.stack.trim())
+    return ev.stack
+  if (ev.payload) {
+    try {
+      const p = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload
+      if (typeof p?.stack === 'string')
+        return p.stack
+      if (Array.isArray(p?.frames))
+        return p.frames.map(f => `at ${f.function || '<anonymous>'} (${f.filename || 'unknown'}:${f.lineno || 0})`).join('\n')
+    }
+    catch { /* ignore */ }
+  }
+  return ''
+}
+
+async function inspectIssue(issue) {
+  selectedIssue.set(issue)
+  selectedEvents.set([])
+  loadingDetail.set(true)
+  try {
+    const res = await fetch(`/__desktop/issues/${encodeURIComponent(issue.id)}`)
+    const data = await res.json().catch(() => ({}))
+    if (res.ok) {
+      if (data.issue)
+        selectedIssue.set(data.issue)
+      selectedEvents.set(Array.isArray(data.events) ? data.events : [])
+    }
+  }
+  finally {
+    loadingDetail.set(false)
+  }
+}
+
+async function fetchOverview(quiet = false) {
+  if (!quiet)
+    refreshing.set(true)
+  errorMessage.set('')
+  try {
+    const res = await fetch('/__desktop/overview')
+    const data = await res.json().catch(() => ({}))
+    connected.set(Boolean(data.connected))
+    if (data.url) {
+      hostUrl.set(data.url)
+      formUrl.set(data.url)
+    }
+    if (data.project) {
+      projectId.set(data.project)
+      formProject.set(data.project)
+    }
+    if (data.projectName)
+      projectName.set(data.projectName)
+    if (data.keyHint)
+      keyHint.set(data.keyHint)
+    if (Array.isArray(data.profiles))
+      profiles.set(data.profiles)
+    if (data.activeProfileId !== undefined)
+      activeProfileId.set(data.activeProfileId || '')
+
+    if (!data.connected) {
+      issues.set([])
+      usage.set([])
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+    if (!res.ok || data.error) {
+      errorMessage.set(data.error || 'Could not load BugHQ data.')
+      loading.set(false)
+      refreshing.set(false)
+      return
+    }
+
+    if (data.counts)
+      counts.set(data.counts)
+    byLevel.set(Array.isArray(data.byLevel) ? data.byLevel : [])
+    byErrorType.set(Array.isArray(data.byErrorType) ? data.byErrorType : [])
+    topCulprits.set(Array.isArray(data.topCulprits) ? data.topCulprits : [])
+    activityBuckets.set(Array.isArray(data.activityBuckets) ? data.activityBuckets : [])
+    issues.set(Array.isArray(data.issues) ? data.issues : [])
+    usage.set(Array.isArray(data.usage) ? data.usage : [])
+    fetchedAt.set(data.fetchedAt || new Date().toISOString())
+  }
+  catch (err) {
+    errorMessage.set(err instanceof Error ? err.message : 'Could not talk to local agent.')
+  }
+  finally {
+    loading.set(false)
+    refreshing.set(false)
+  }
+}
+
+async function saveManualConfig() {
+  configError.set('')
+  savingConfig.set(true)
+  try {
+    const res = await fetch('/__desktop/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl(), project: formProject(), readKey: formKey() }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      configError.set(data.error || 'Could not save connection.')
+      return
+    }
+    formKey.set('')
+    stopPolling()
+    connectFlow.set(null)
+    activeTab.set('overview')
+    await fetchOverview()
+  }
+  finally {
+    savingConfig.set(false)
+  }
+}
+
+async function disconnectAccount() {
+  stopPolling()
+  connectFlow.set(null)
+  await fetch('/__desktop/config', { method: 'DELETE' })
+  connected.set(false)
+  keyHint.set('')
+  issues.set([])
+  usage.set([])
+  selectedIssue.set(null)
+}
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function startBrowserConnect() {
+  configError.set('')
+  stopPolling()
+  try {
+    const res = await fetch('/__desktop/connect/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: formUrl() || 'https://bughq.org', app: 'BugHQ Desktop' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok || !data.code) {
+      configError.set(data.error || 'Could not start browser connect flow.')
+      return
+    }
+    connectFlow.set(data)
+    void openExternal(data.approveUrl)
+
+    pollTimer = setInterval(async () => {
+      const flow = connectFlow()
+      if (!flow) {
+        stopPolling()
+        return
+      }
+      const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
+      const pollData = await pollRes.json().catch(() => ({}))
+      if (pollData.status === 'approved') {
+        stopPolling()
+        connectFlow.set(null)
+        activeTab.set('overview')
+        await fetchOverview()
+      }
+      else if (pollData.status === 'expired') {
+        stopPolling()
+        connectFlow.set(null)
+        configError.set('Connection code expired. Try again.')
+      }
+    }, 2000)
+  }
+  catch (err) {
+    configError.set(err instanceof Error ? err.message : 'Failed to start connect flow.')
+  }
+}
+
+useEventListener('keydown', (event) => {
+  const tag = (event.target && event.target.tagName) ? event.target.tagName.toLowerCase() : ''
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
+  if ((event.metaKey || event.ctrlKey) && event.key === ',') {
+    event.preventDefault()
+    openSettings()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r') {
+    event.preventDefault()
+    void fetchOverview()
+  }
+  else if ((event.metaKey || event.ctrlKey) && ['1', '2', '3'].includes(event.key)) {
+    event.preventDefault()
+    const item = NAV_ITEMS[Number(event.key) - 1]
+    if (item)
+      activeTab.set(item.id)
+  }
+  else if (!typing && event.key === '/') {
+    event.preventDefault()
+    activeTab.set('issues')
+    setTimeout(() => focusSelector('[data-search-input]'), 20)
+  }
+  else if (event.key === 'Escape') {
+    if (switcherOpen())
+      switcherOpen.set(false)
+    else if (selectedIssue())
+      selectedIssue.set(null)
+  }
+})
+
+useEventListener('focus', () => { void consumeIntent() })
+
+let refreshTick = 0
+useInterval(() => {
+  if (!connected() || !autoRefresh() || refreshing())
+    return
+  refreshTick += 5
+  if (refreshTick >= Math.max(15, refreshIntervalSec())) {
+    refreshTick = 0
+    void fetchOverview(true)
+  }
+}, 5000)
+
+let stopDeepLink = null
+let stopSettingsSync = null
+let stopSystemAppearance = null
+onMount(() => {
+  theme.set(applyAppearance(readAppearance()))
+  dragWindowFrom('[data-window-drag]')
+  void installDesktopMenus({
+    appName: 'BugHQ',
+    sections: [
+      { label: 'Overview', shortcut: 'cmd+1', onClick: () => activeTab.set('overview') },
+      { label: 'Issues', shortcut: 'cmd+2', onClick: () => activeTab.set('issues') },
+      { label: 'Usage & Connect', shortcut: 'cmd+3', onClick: () => activeTab.set('settings') },
+    ],
+    onSettings: () => openSettings(),
+    onRefresh: () => { void fetchOverview() },
+    onFind: () => {
+      activeTab.set('issues')
+      setTimeout(() => focusSelector('[data-search-input]'), 20)
+    },
+    onCheckUpdates: () => openSettings('updates'),
+  })
+  stopDeepLink = onDeepLink(() => { void consumeIntent() })
+  stopSystemAppearance = watchSystemAppearance(() => {
+    if (readAppearance() === 'auto')
+      theme.set(applyAppearance('auto'))
+  })
+  stopSettingsSync = onSettingsChange(SETTINGS_CHANNEL, (msg) => {
+    if (msg.type === 'appearance') {
+      theme.set(applyAppearance(msg.appearance || readAppearance()))
+    }
+    else if (msg.type === 'preferences') {
+      autoRefresh.set(Boolean(readPref('bughq:autoRefresh', true)))
+      refreshIntervalSec.set(Number(readPref('bughq:refreshInterval', 45)) || 45)
+      statusFilter.set(String(readPref('bughq:defaultStatus', 'unresolved')))
+      sortBy.set(String(readPref('bughq:defaultSort', 'recent')))
+    }
+    else if (msg.type === 'workspace') {
+      selectedIssue.set(null)
+      void fetchOverview()
+    }
+  })
+  void fetchOverview().then(() => consumeIntent())
+  void loadUpdate()
+})
+
+onDestroy(() => {
+  stopPolling()
+  if (stopDeepLink)
+    stopDeepLink()
+  if (stopSettingsSync)
+    stopSettingsSync()
+  if (stopSystemAppearance)
+    stopSystemAppearance()
+  if (toastTimer)
+    clearTimeout(toastTimer)
+})
+</script>
+
+@nolayout
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>BugHQ</title>
+    <style>
+      [data-hq-theme] {
+        color-scheme: light;
+        --bg: #faf9f9;
+        --sidebar: rgba(244, 241, 242, 0.72);
+        --surface: #ffffff;
+        --surface-2: #f5f2f3;
+        --line: rgba(24, 24, 27, 0.09);
+        --line-strong: rgba(24, 24, 27, 0.2);
+        --fg: #18181b;
+        --fg-2: #52525b;
+        --fg-3: #71717a;
+        --accent: #e11d48;
+        --accent-soft: rgba(225, 29, 72, 0.1);
+        --accent-fg: #be123c;
+        --ok: #059669;
+        --ok-soft: rgba(5, 150, 105, 0.12);
+        --warn: #d97706;
+        --warn-soft: rgba(217, 119, 6, 0.12);
+        --danger: #e11d48;
+        --danger-soft: rgba(225, 29, 72, 0.11);
+        --shadow: 0 14px 36px -12px rgba(24, 24, 27, 0.2);
+        --stx-mac-card: var(--surface);
+        --stx-mac-ink: var(--fg);
+        --stx-mac-ink-secondary: var(--fg-2);
+        --stx-mac-accent: var(--accent);
+        --stx-mac-separator: var(--line);
+      }
+      [data-hq-theme].dark {
+        color-scheme: dark;
+        --bg: #111013;
+        --sidebar: rgba(22, 20, 25, 0.72);
+        --surface: #1b1920;
+        --surface-2: #24212b;
+        --line: rgba(255, 255, 255, 0.08);
+        --line-strong: rgba(255, 255, 255, 0.18);
+        --fg: #f4f4f5;
+        --fg-2: #a1a1aa;
+        --fg-3: #71717a;
+        --accent: #f43f5e;
+        --accent-soft: rgba(244, 63, 94, 0.15);
+        --accent-fg: #fb7185;
+        --ok: #34d399;
+        --ok-soft: rgba(52, 211, 153, 0.14);
+        --warn: #fbbf24;
+        --warn-soft: rgba(251, 191, 36, 0.14);
+        --danger: #fb7185;
+        --danger-soft: rgba(251, 113, 133, 0.15);
+        --shadow: 0 20px 52px -12px rgba(0, 0, 0, 0.7);
+      }
+      html, body { background: #faf9f9; margin: 0; padding: 0; }
+      @media (prefers-color-scheme: dark) { html, body { background: #111013; } }
+      body {
+        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
+        overflow: hidden;
+        height: 100vh;
+      }
+      .mono-num {
+        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+        font-variant-numeric: tabular-nums;
+      }
+      .hq-shell { background: var(--bg); color: var(--fg); }
+      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
+      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
+      .hq-surface-2 { background: var(--surface-2); }
+      .hq-line { border-color: var(--line); }
+      .hq-fg-2 { color: var(--fg-2); }
+      .hq-fg-3 { color: var(--fg-3); }
+      .hq-accent-btn { background: var(--accent); color: #ffffff; }
+      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
+      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
+      .hq-titlebar {
+        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
+        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
+        border-bottom: 1px solid var(--line);
+        background: var(--sidebar);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
+      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
+      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
+      .bhq-pill-ok { background: var(--ok-soft); color: var(--ok); }
+      .bhq-pill-warn { background: var(--warn-soft); color: var(--warn); }
+      .bhq-pill-danger { background: var(--danger-soft); color: var(--danger); }
+      .bhq-pill-muted { background: var(--surface-2); color: var(--fg-3); }
+      .hq-drawer { background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
+      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
+      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+    </style>
+  </head>
+  <body class="antialiased">
+    <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
+      <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="h-6 w-6 rounded-md flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-bug-01" aria-hidden="true"></span>
+          </div>
+          <span class="font-semibold text-[13px] tracking-tight">BugHQ</span>
+          @if(connected())
+            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium mono-num" :class="counts().unresolved > 0 ? 'bhq-pill-danger' : 'bhq-pill-ok'">
+              {{ counts().unresolved > 0 ? (counts().unresolved + ' unresolved') : 'Zero unresolved' }}
+            </span>
+          @endif
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          @if(updateStatus().state === 'available' || updateStatus().state === 'installed')
+            <button type="button" class="hq-accent-btn h-7 px-2.5 rounded-md text-[11px] font-medium flex items-center gap-1.5" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
+              <span class="inline-block h-3.5 w-3.5 i-hugeicons-download-04" aria-hidden="true"></span>
+              <span>{{ updateStatus().state === 'installed' ? 'Restart to Update' : ('Update ' + (updateStatus().version || 'Ready')) }}</span>
+            </button>
+          @endif
+          @if(connected() && fetchedAt())
+            <span class="text-[11px] hq-fg-3 mono-num hidden sm:inline">Synced {{ formatRelative(fetchedAt()) }}</span>
+          @endif
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" @click="fetchOverview()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-refresh" :class="refreshing() ? 'animate-spin' : ''" aria-hidden="true"></span>
+            <span>Refresh</span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" title="Toggle appearance" @click="toggleTheme()">
+            <span :class="theme() === 'dark' ? 'i-hugeicons-sun-03' : 'i-hugeicons-moon-02'" class="inline-block h-3.5 w-3.5" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" @click="openExternal(hostUrl() + '/dashboard')">
+            <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
+            <span>Web</span>
+          </button>
+        </div>
+      </header>
+
+      <div class="flex flex-1 min-h-0">
+        <aside class="hq-sidebar w-56 shrink-0 flex flex-col justify-between p-3">
+          <nav class="space-y-1" aria-label="BugHQ sections">
+            @foreach(NAV_ITEMS as item)
+              <button
+                type="button"
+                class="w-full flex items-center justify-between px-2.5 py-2 text-[13px] hq-nav-item"
+                :class="activeTab() === item.id ? 'hq-nav-active' : ''"
+                @click="activeTab.set(item.id)"
+              >
+                <span class="flex items-center gap-2.5">
+                  <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
+                  <span>{{ item.label }}</span>
+                </span>
+                @if(item.id === 'issues' && counts().unresolved > 0)
+                  <span class="mono-num text-[11px] px-1.5 rounded-full bhq-pill-danger">{{ counts().unresolved }}</span>
+                @endif
+              </button>
+            @endforeach
+          </nav>
+
+          <div class="space-y-2 pt-3 border-t hq-line">
+            <button type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 text-[12px] hq-nav-item" @click="openSettings()">
+              <span class="flex items-center gap-2">
+                <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
+                <span>Settings…</span>
+              </span>
+              <span class="mono-num text-[10px] hq-fg-3">{{ MOD }},</span>
+            </button>
+            <div class="relative">
+              <button type="button" class="w-full text-left hq-surface rounded-lg p-2.5 text-[11px] space-y-1 hover:border-[var(--line-strong)] transition-colors" @click="switcherOpen.set(!switcherOpen())">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-medium truncate">{{ projectName() || 'No Project' }}</span>
+                <span class="flex items-center gap-1.5 shrink-0">
+                  <span class="h-2 w-2 rounded-full" :style="connected() ? 'background: var(--ok)' : 'background: var(--fg-3)'"></span>
+                  <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
+                </span>
+              </div>
+              <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
+            </button>
+            @if(switcherOpen())
+              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1" style="box-shadow: var(--shadow);">
+                <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Projects</div>
+                @foreach(profiles() as p)
+                  <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
+                    <span class="truncate font-medium">{{ p.name }}</span>
+                    <span class="text-[10px] uppercase hq-fg-3 shrink-0">{{ p.source }}</span>
+                  </button>
+                @endforeach
+                <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs hq-fg-2 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1.5 border-t hq-line mt-1 pt-2" @click="switcherOpen.set(false); activeTab.set('settings')">
+                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
+                  <span>Connect project</span>
+                </button>
+              </div>
+              @endif
+            </div>
+          </div>
+        </aside>
+
+        <main class="flex-1 overflow-y-auto min-w-0 p-6 space-y-6">
+          @if(errorMessage())
+            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 bhq-pill-danger" role="alert">
+              <span>{{ errorMessage() }}</span>
+              <button type="button" class="underline font-medium shrink-0" @click="activeTab.set('settings')">Settings</button>
+            </div>
+          @endif
+
+          @if(loading())
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
+            </div>
+          @elseif(!connected() && activeTab() !== 'settings')
+            <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
+              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+                <span class="inline-block h-6 w-6 i-hugeicons-bug-01" aria-hidden="true"></span>
+              </div>
+              <div class="space-y-2">
+                <h1 class="text-xl font-semibold tracking-tight">Connect BugHQ</h1>
+                <p class="text-sm hq-fg-2 leading-relaxed">Stream production exceptions, error frequency charts, culprit hotspots, and full stack traces straight into your native BugHQ desktop workspace.</p>
+              </div>
+              <div class="flex items-center justify-center gap-3 pt-1">
+                <button type="button" class="hq-accent-btn h-9 px-4 rounded-lg text-sm font-medium flex items-center gap-2" @click="activeTab.set('settings'); startBrowserConnect()">
+                  <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                  <span>Connect in Browser</span>
+                </button>
+                <button type="button" class="hq-ghost-btn h-9 px-4 rounded-lg text-sm font-medium" @click="activeTab.set('settings')">
+                  Enter Project & Key
+                </button>
+              </div>
+            </section>
+          @elseif(activeTab() === 'overview')
+            <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Unresolved Issues</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-alert-diamond" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight" :style="counts().unresolved > 0 ? 'color: var(--danger)' : 'color: var(--ok)'">{{ formatNum(counts().unresolved) }}</div>
+                <div class="text-[11px] hq-fg-3">{{ formatNum(counts().resolved) }} resolved, {{ formatNum(counts().ignored) }} ignored</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Active Last 24h</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-clock-01" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(counts().last24h) }}</div>
+                <div class="text-[11px] hq-fg-3">Issues seen in the last 24 hours</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Total Occurrences</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-bar-chart" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(counts().totalEvents) }}</div>
+                <div class="text-[11px] hq-fg-3">Across {{ formatNum(counts().total) }} recent issues</div>
+              </article>
+
+              <article class="hq-surface rounded-xl p-4 space-y-2">
+                <div class="text-xs hq-fg-2 flex items-center justify-between">
+                  <span>Distinct Error Types</span>
+                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-code" aria-hidden="true"></span>
+                </div>
+                <div class="text-2xl font-semibold mono-num tracking-tight">{{ byErrorType().length }}</div>
+                <div class="text-[11px] hq-fg-3">Project {{ projectId() }}</div>
+              </article>
+            </section>
+
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">7-Day Error Activity</h2>
+                  <p class="text-[11px] hq-fg-3">Occurrence volume grouped by most recent issue day.</p>
+                </div>
+                <div class="h-36 flex items-end justify-between gap-2 pt-4">
+                  @foreach(activityBuckets() as bucket)
+                    <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
+                      <span class="text-[10px] mono-num hq-fg-3">{{ bucket.count > 0 ? bucket.count : '' }}</span>
+                      <div class="w-full rounded-t-md transition-all" :style="'height:' + barHeightPct(bucket.count) + '; background: var(--accent)'"></div>
+                      <span class="text-[10px] hq-fg-3">{{ bucket.label }}</span>
+                    </div>
+                  @endforeach
+                </div>
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Top Exception Types</h2>
+                  <p class="text-[11px] hq-fg-3">Most frequent error classes across occurrences.</p>
+                </div>
+                @if(byErrorType().length === 0)
+                  <div class="py-10 text-center text-xs hq-fg-3">No exception types recorded.</div>
+                @else
+                  <div class="space-y-3">
+                    @foreach(byErrorType() as item)
+                      <div class="space-y-1">
+                        <div class="flex items-center justify-between text-xs gap-2">
+                          <span class="font-medium mono-num truncate">{{ item.type }}</span>
+                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(item.events) }}</span>
+                        </div>
+                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
+                          <div class="h-full rounded-full" :style="'width:' + typeWidthPct(item.events) + '; background: var(--accent)'"></div>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="hq-surface rounded-2xl p-5 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Hottest Culprits</h2>
+                  <p class="text-[11px] hq-fg-3">Code locations producing the highest crash load.</p>
+                </div>
+                @if(topCulprits().length === 0)
+                  <div class="py-10 text-center text-xs hq-fg-3">No culprits captured yet.</div>
+                @else
+                  <div class="space-y-2.5">
+                    @foreach(topCulprits() as c)
+                      <div class="flex items-center justify-between gap-2 text-xs py-1 border-b hq-line last:border-0">
+                        <span class="mono-num truncate hq-fg-2">{{ c.culprit }}</span>
+                        <span class="mono-num font-semibold shrink-0">{{ formatNum(c.events) }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            </div>
+
+            <section class="hq-surface rounded-2xl overflow-hidden">
+              <div class="px-5 py-3.5 border-b hq-line flex items-center justify-between">
+                <div>
+                  <h2 class="text-sm font-semibold">Latest Issues</h2>
+                  <p class="text-[11px] hq-fg-3">Click any issue to inspect stack traces and recent events.</p>
+                </div>
+                <button type="button" class="text-xs font-medium" style="color: var(--accent-fg);" @click="activeTab.set('issues')">Open Triage Queue</button>
+              </div>
+              @if(issues().length === 0)
+                <div class="p-10 text-center space-y-2">
+                  <span class="inline-block h-7 w-7 i-hugeicons-checkmark-circle-02" style="color: var(--ok);" aria-hidden="true"></span>
+                  <div class="text-sm font-medium">Clean bill of health</div>
+                  <div class="text-xs hq-fg-3">No errors have been reported to {{ projectName() || projectId() }}.</div>
+                </div>
+              @else
+                <div class="divide-y hq-line">
+                  @foreach(overviewIssues() as issue)
+                    <button type="button" class="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-black/5 dark:hover:bg-white/5" @click="inspectIssue(issue)">
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-2">
+                          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(issue.level)">{{ issue.level }}</span>
+                          <span class="text-xs font-semibold mono-num" style="color: var(--accent-fg);">{{ issue.errorType }}</span>
+                          <span class="text-sm font-medium truncate">{{ issue.title }}</span>
+                        </div>
+                        <div class="text-[11px] hq-fg-3 mono-num truncate mt-1">{{ issue.culprit || 'No culprit attached' }}</div>
+                      </div>
+                      <div class="text-right mono-num shrink-0">
+                        <div class="text-xs font-semibold">{{ formatNum(issue.count) }} events</div>
+                        <div class="text-[11px] hq-fg-3">{{ formatRelative(issue.lastSeen) }}</div>
+                      </div>
+                    </button>
+                  @endforeach
+                </div>
+              @endif
+            </section>
+          @elseif(activeTab() === 'issues')
+            <section class="space-y-4">
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-1.5">
+                  @foreach(STATUS_TABS as tab)
+                    <button type="button" class="h-8 px-3 rounded-lg text-xs font-medium" :class="statusFilter() === tab.id ? 'hq-accent-btn' : 'hq-ghost-btn'" @click="statusFilter.set(tab.id)">{{ tab.label }}</button>
+                  @endforeach
+                </div>
+                <div class="flex items-center gap-2">
+                  <select :value="levelFilter()" @change="levelFilter.set($event.target.value)" class="hq-input h-8 px-2.5 rounded-lg text-xs">
+                    <option value="all">All levels</option>
+                    <option value="fatal">Fatal</option>
+                    <option value="error">Error</option>
+                    <option value="warning">Warning</option>
+                  </select>
+                  <input type="text" data-search-input :value="searchQuery()" @input="searchQuery.set($event.target.value)" placeholder="Search title, type, file (/)..." class="hq-input h-8 px-3 rounded-lg text-xs w-56">
+                  <select :value="sortBy()" @change="sortBy.set($event.target.value)" class="hq-input h-8 px-2.5 rounded-lg text-xs">
+                    <option value="recent">Sort: Last Seen</option>
+                    <option value="count">Sort: Event Count</option>
+                    <option value="first">Sort: Newest</option>
+                  </select>
+                </div>
+              </div>
+
+              <div class="hq-surface rounded-2xl overflow-hidden">
+                @if(filteredIssues().length === 0)
+                  <div class="p-10 text-center text-xs hq-fg-3">No issues match your current filters.</div>
+                @else
+                  <div class="divide-y hq-line">
+                    @foreach(filteredIssues() as issue)
+                      <button type="button" class="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-black/5 dark:hover:bg-white/5" @click="inspectIssue(issue)">
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="statusBadgeClass(issue.status)">{{ issue.status }}</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(issue.level)">{{ issue.level }}</span>
+                            <span class="text-sm font-medium truncate">{{ issue.title }}</span>
+                          </div>
+                          <div class="text-xs hq-fg-3 mono-num truncate mt-1">{{ issue.errorType }} in {{ issue.culprit || 'unknown' }}</div>
+                        </div>
+                        <div class="text-right mono-num shrink-0">
+                          <div class="text-xs font-semibold">{{ formatNum(issue.count) }}x</div>
+                          <div class="text-[11px] hq-fg-3">Seen {{ formatRelative(issue.lastSeen) }}</div>
+                        </div>
+                      </button>
+                    @endforeach
+                  </div>
+                @endif
+              </div>
+            </section>
+          @elseif(activeTab() === 'settings')
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl">
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Project Connection</h2>
+                  <p class="text-xs hq-fg-2 mt-1">Read key is kept locally with 0600 permissions inside the desktop app data folder.</p>
+                </div>
+
+                @if(configError())
+                  <div class="rounded-lg p-3 text-xs bhq-pill-danger">{{ configError() }}</div>
+                @endif
+
+                @if(connectFlow())
+                  <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
+                    <div class="text-xs font-medium">Confirm this code in your browser to link BugHQ:</div>
+                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow().confirmCode }}</div>
+                    <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                      <span>Waiting for approval...</span>
+                      <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                    </div>
+                  </div>
+                @endif
+
+                <div class="space-y-3">
+                  <div class="space-y-1">
+                    <label class="text-xs font-medium hq-fg-2">BugHQ URL</label>
+                    <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://bughq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                  </div>
+
+                  <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
+                    <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                    <span>Connect in Browser (Recommended)</span>
+                  </button>
+
+                  <div class="pt-3 border-t hq-line space-y-2.5">
+                    <label class="text-xs font-medium hq-fg-2">Or enter Project ID & Read Key</label>
+                    <input type="text" :value="formProject()" @input="formProject.set($event.target.value)" placeholder="Project ID (e.g. stacks-56d0ce)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (bhq_read_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
+                    <div class="flex items-center gap-2">
+                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()">
+                        {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
+                      </button>
+                      @if(connected())
+                        <button type="button" class="h-9 px-3 rounded-lg text-xs font-medium bhq-pill-danger" @click="disconnectAccount()">Disconnect</button>
+                      @endif
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <section class="hq-surface rounded-2xl p-6 space-y-4">
+                <div>
+                  <h2 class="text-sm font-semibold">Monthly Event Quotas</h2>
+                  <p class="text-xs hq-fg-2 mt-1">Account meters reported by {{ hostUrl() }}.</p>
+                </div>
+                @if(usage().length === 0)
+                  <div class="py-8 text-center text-xs hq-fg-3">Connect BugHQ to inspect monthly event allowances.</div>
+                @else
+                  <div class="space-y-4">
+                    @foreach(usage() as meter)
+                      <div class="p-4 rounded-xl hq-surface-2 space-y-2">
+                        <div class="flex items-center justify-between text-xs">
+                          <span class="font-semibold capitalize">{{ meter.meter }}</span>
+                          <span class="mono-num font-medium">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
+                        </div>
+                        @if(meter.limit)
+                          <div class="h-2 rounded-full overflow-hidden hq-surface">
+                            <div class="h-full rounded-full" :style="'width:' + usagePercent(meter) + '%; background: var(--accent)'"></div>
+                          </div>
+                        @endif
+                        <div class="flex items-center justify-between text-[11px] hq-fg-3">
+                          <span>Period: {{ meter.period || 'month' }}</span>
+                          <span class="uppercase font-medium">{{ meter.state || 'ok' }}</span>
+                        </div>
+                      </div>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+
+              <section class="lg:col-span-2 hq-surface rounded-2xl p-5">
+                <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
+                  <SettingsUpdateRow
+                    appName="BugHQ"
+                    :status="updateStatus()"
+                    @check="checkForUpdate()"
+                    @install="installUpdate()"
+                    @relaunch="relaunchApp()"
+                  />
+                </SettingsGroup>
+              </section>
+            </div>
+          @endif
+        </main>
+
+        @if(selectedIssue())
+          <aside class="hq-drawer w-[440px] shrink-0 flex flex-col min-h-0" aria-label="Issue Inspector">
+            <div class="px-5 py-4 border-b hq-line flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(selectedIssue().level)">{{ selectedIssue().level }}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="statusBadgeClass(selectedIssue().status)">{{ selectedIssue().status }}</span>
+                </div>
+                <h2 class="text-sm font-semibold mt-2 leading-snug">{{ selectedIssue().title }}</h2>
+                <div class="text-[11px] hq-fg-3 mono-num truncate mt-0.5">{{ selectedIssue().culprit }}</div>
+              </div>
+              <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center shrink-0" @click="selectedIssue.set(null)">
+                <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
+              </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto p-5 space-y-5">
+              <div class="grid grid-cols-3 gap-2.5">
+                <div class="hq-surface-2 rounded-xl p-3">
+                  <div class="text-[10px] uppercase hq-fg-3">Events</div>
+                  <div class="text-sm font-semibold mono-num mt-1">{{ formatNum(selectedIssue().count) }}</div>
+                </div>
+                <div class="hq-surface-2 rounded-xl p-3">
+                  <div class="text-[10px] uppercase hq-fg-3">First Seen</div>
+                  <div class="text-xs font-semibold mono-num mt-1">{{ formatRelative(selectedIssue().firstSeen) }}</div>
+                </div>
+                <div class="hq-surface-2 rounded-xl p-3">
+                  <div class="text-[10px] uppercase hq-fg-3">Last Seen</div>
+                  <div class="text-xs font-semibold mono-num mt-1">{{ formatRelative(selectedIssue().lastSeen) }}</div>
+                </div>
+              </div>
+
+              @if(loadingDetail())
+                <div class="text-xs hq-fg-3 py-6 text-center">Loading stack trace and recent events...</div>
+              @else
+                @if(selectedEvents().length > 0 && extractStack(selectedEvents()[0]))
+                  <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-semibold">Latest Stack Trace</span>
+                      <button type="button" class="text-[11px] font-medium flex items-center gap-1" style="color: var(--accent-fg);" @click="copyWithToast(extractStack(selectedEvents()[0]), 'stack trace')">
+                        <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
+                        <span>Copy</span>
+                      </button>
+                    </div>
+                    <pre class="p-3.5 rounded-xl hq-surface-2 mono-num text-[11px] leading-relaxed overflow-x-auto whitespace-pre-wrap break-words">{{ extractStack(selectedEvents()[0]) }}</pre>
+                  </div>
+                @endif
+
+                <div class="space-y-2">
+                  <div class="text-xs font-semibold">Recent Occurrences ({{ selectedEvents().length }})</div>
+                  @if(selectedEvents().length === 0)
+                    <div class="text-xs hq-fg-3">No individual event payloads stored for this issue.</div>
+                  @else
+                    <div class="divide-y hq-line border rounded-xl overflow-hidden">
+                      @foreach(recentSelectedEvents() as ev)
+                        <div class="px-3 py-2 text-xs flex items-center justify-between gap-2 mono-num">
+                          <span class="truncate hq-fg-2">{{ ev.environment || 'production' }} {{ ev.release ? ('@ ' + ev.release) : '' }}</span>
+                          <span class="hq-fg-3 text-[11px] shrink-0">{{ formatRelative(ev.timestamp || ev.created_at) }}</span>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                </div>
+              @endif
+
+              <button type="button" class="hq-ghost-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="openExternal(hostUrl() + '/dashboard/issues/' + selectedIssue().id)">
+                <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
+                <span>Open Issue in BugHQ</span>
+              </button>
+            </div>
+          </aside>
+        @endif
+      </div>
+      @if(toastText())
+        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface" style="box-shadow: var(--shadow);">{{ toastText() }}</div>
+      @endif
+    </div>
+  </body>
+</html>
