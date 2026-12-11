@@ -59,18 +59,43 @@ const server = target ? undefined : Bun.serve({
 const url = target || `http://127.0.0.1:${server!.port}/`
 const results: Array<{ profile: string, run: number, scores: Record<string, number> }> = []
 const failures: string[] = []
+
+async function audit(auditUrl: string, path: string, profile: string) {
+  const command = ['npx', '--yes', 'lighthouse@13.0.3', auditUrl,
+    '--chrome-flags=--headless --no-sandbox', '--save-assets', '--output=json', '--output=html',
+    `--output-path=${path}`, '--quiet']
+  if (profile === 'desktop') command.push('--preset=desktop')
+  const child = Bun.spawn(command, { env: lighthouseEnv, stdout: 'inherit', stderr: 'inherit' })
+  if (await child.exited !== 0) throw new Error(`Lighthouse failed: ${path}`)
+  const report = JSON.parse(readFileSync(`${path}.report.json`, 'utf8'))
+  if (report.runtimeError) throw new Error(JSON.stringify(report.runtimeError))
+  return report
+}
+
 try {
+  // Exercise Lighthouse's browser instrumentation on an unrelated document.
+  // This loads no application code, fonts or assets. The readiness report is
+  // retained separately; every scored application run still gets a fresh
+  // Chrome profile and must pass. This also exposes slow audit-host startup.
+  const readiness = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width"><title>Audit readiness</title></head><body><main><h1>Browser readiness</h1><p>This document loads no application resources.</p></main></body></html>', {
+      headers: { 'Content-Type': 'text/html' },
+    }),
+  })
+  try {
+    const report = await audit(`http://127.0.0.1:${readiness.port}/`, resolve(output, 'harness-readiness'), 'mobile')
+    console.log(`Unrelated readiness page performance: ${Math.round(report.categories.performance.score * 100)}`)
+  }
+  finally {
+    readiness.stop(true)
+  }
+
   for (const profile of ['mobile', 'desktop']) {
     for (let run = 1; run <= runs; run++) {
       const path = resolve(output, `${profile}-${run}`)
-      const command = ['npx', '--yes', 'lighthouse@13.0.3', url,
-        '--chrome-flags=--headless --no-sandbox', '--save-assets', '--output=json', '--output=html',
-        `--output-path=${path}`, '--quiet']
-      if (profile === 'desktop') command.push('--preset=desktop')
-      const child = Bun.spawn(command, { env: lighthouseEnv, stdout: 'inherit', stderr: 'inherit' })
-      if (await child.exited !== 0) throw new Error(`Lighthouse failed: ${profile} run ${run}`)
-      const report = JSON.parse(readFileSync(`${path}.report.json`, 'utf8'))
-      if (report.runtimeError) throw new Error(JSON.stringify(report.runtimeError))
+      const report = await audit(url, path, profile)
       const scores: Record<string, number> = {}
       for (const category of categories) {
         const score = report.categories?.[category]?.score

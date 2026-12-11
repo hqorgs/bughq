@@ -21,6 +21,8 @@ The application build job runs `bun run lighthouse:validate` against the built h
 
 CI installs the CLI before measuring. The runner removes Bun's `node` shim from the child PATH and verifies that Lighthouse runs on real Node.js. Browser traces and host process CPU samples are retained alongside the reports for investigating failures. No scored run is discarded.
 
+Before the six application measurements, a separate readiness audit exercises the browser instrumentation on a tiny unrelated local document. It loads no application code, fonts, or assets, and its report is retained as `harness-readiness`. Each application measurement still launches a new Chrome profile with empty browser caches.
+
 The local preview serves the actual build with gzip for text assets, matching production transport compression. It does not recreate production latency, dynamic server rendering, or edge-injected scripts. To measure the deployed page separately, run:
 
 ```sh
