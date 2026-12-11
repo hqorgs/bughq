@@ -15,7 +15,17 @@ export interface BugIssue {
   level: string
   status: string
   count: number
+  firstSeen: string | null
   lastSeen: string | null
+}
+
+export interface BugIssueEvent {
+  id: string
+  timestamp: string
+  environment: string
+  release: string
+  stackTrace: string
+  message: string
 }
 
 export interface BugUsageMeter {
@@ -206,6 +216,20 @@ async function apiGet(host: string, path: string, readKey: string, fetcher: type
   return { ok: res.ok, status: res.status, body }
 }
 
+async function apiPost(host: string, path: string, readKey: string, payload: Record<string, unknown>, fetcher: typeof fetch = globalThis.fetch): Promise<{ ok: boolean, status: number, body: any }> {
+  const res = await fetcher(`${host}${path}`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${readKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(payload),
+  })
+  const body = await res.json().catch(() => null)
+  return { ok: res.ok, status: res.status, body }
+}
+
 export function normalizeIssue(raw: Record<string, unknown>): BugIssue {
   return {
     id: String(raw.id ?? ''),
@@ -215,7 +239,40 @@ export function normalizeIssue(raw: Record<string, unknown>): BugIssue {
     level: String(raw.level ?? 'error').toLowerCase(),
     status: String(raw.status ?? 'unresolved').toLowerCase(),
     count: Number(raw.count ?? 1) || 0,
+    firstSeen: raw.first_seen ? String(raw.first_seen) : (raw.firstSeen ? String(raw.firstSeen) : null),
     lastSeen: raw.last_seen ? String(raw.last_seen) : (raw.lastSeen ? String(raw.lastSeen) : null),
+  }
+}
+
+function extractStackTrace(raw: Record<string, unknown>): string {
+  if (typeof raw.stack_trace === 'string' && raw.stack_trace.trim())
+    return raw.stack_trace.trim()
+  if (typeof raw.stack === 'string' && raw.stack.trim())
+    return raw.stack.trim()
+  if (raw.payload) {
+    try {
+      const p = typeof raw.payload === 'string' ? JSON.parse(raw.payload) : raw.payload as Record<string, any>
+      if (typeof p?.stack === 'string' && p.stack.trim())
+        return p.stack.trim()
+      if (Array.isArray(p?.frames) && p.frames.length > 0) {
+        return p.frames
+          .map((f: any) => `at ${f.function || '<anonymous>'} (${f.filename || 'unknown'}:${f.lineno || 0})`)
+          .join('\n')
+      }
+    }
+    catch {}
+  }
+  return ''
+}
+
+export function normalizeIssueEvent(raw: Record<string, unknown>): BugIssueEvent {
+  return {
+    id: String(raw.id ?? ''),
+    timestamp: String(raw.timestamp ?? raw.created_at ?? ''),
+    environment: String(raw.environment ?? 'production'),
+    release: String(raw.release ?? ''),
+    stackTrace: extractStackTrace(raw),
+    message: String(raw.message ?? raw.title ?? ''),
   }
 }
 
@@ -304,7 +361,7 @@ export async function pollBrowserConnect(
 export async function fetchBugDashboard(
   profile: BugProfile,
   fetcher: typeof fetch = globalThis.fetch,
-): Promise<{ issues: BugIssue[], usage: BugUsageMeter[], counts: { total: number, unresolved: number, resolved: number, events: number }, fetchedAt: string }> {
+): Promise<{ issues: BugIssue[], usage: BugUsageMeter[], counts: { total: number, unresolved: number, resolved: number, ignored: number, events: number }, fetchedAt: string }> {
   const [issuesRes, usageRes] = await Promise.all([
     apiGet(profile.url, `/api/projects/${encodeURIComponent(profile.project)}/issues`, profile.readKey, fetcher),
     apiGet(profile.url, '/api/v1/usage', profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
@@ -315,13 +372,74 @@ export async function fetchBugDashboard(
   const issues: BugIssue[] = rawList.map((item: any) => normalizeIssue(item))
   const unresolved = issues.filter(i => i.status !== 'resolved' && i.status !== 'ignored').length
   const resolved = issues.filter(i => i.status === 'resolved').length
+  const ignored = issues.filter(i => i.status === 'ignored').length
   const events = issues.reduce((acc, i) => acc + i.count, 0)
   return {
     issues,
     usage: usageRes.ok ? parseUsageMeters(usageRes.body) : [],
-    counts: { total: issues.length, unresolved, resolved, events },
+    counts: { total: issues.length, unresolved, resolved, ignored, events },
     fetchedAt: new Date().toLocaleTimeString(),
   }
+}
+
+export async function fetchIssueDetail(
+  profile: BugProfile,
+  issueId: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<{ issue: BugIssue | null, events: BugIssueEvent[] }> {
+  const res = await apiGet(profile.url, `/api/issues/${encodeURIComponent(issueId)}`, profile.readKey, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not load issue details (HTTP ${res.status}).`)
+  const issue = res.body?.issue ? normalizeIssue(res.body.issue) : null
+  const rawEvents = Array.isArray(res.body?.events) ? res.body.events : []
+  return {
+    issue,
+    events: rawEvents.map((ev: any) => normalizeIssueEvent(ev)),
+  }
+}
+
+export async function updateIssueStatus(
+  profile: BugProfile,
+  issueId: string,
+  status: 'resolved' | 'unresolved' | 'ignored',
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<boolean> {
+  const res = await apiPost(
+    profile.url,
+    `/api/projects/${encodeURIComponent(profile.project)}/issues/${encodeURIComponent(issueId)}/status`,
+    profile.readKey,
+    { status },
+    fetcher,
+  )
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not update issue status (HTTP ${res.status}).`)
+  return true
+}
+
+export function computeHealthScore(unresolved: number, total: number): number {
+  if (total <= 0)
+    return 100
+  if (unresolved <= 0)
+    return 100
+  return Math.max(12, Math.round(100 - Math.min(88, unresolved * 9)))
+}
+
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso)
+    return 'just now'
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts))
+    return iso
+  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000))
+  if (sec < 60)
+    return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60)
+    return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24)
+    return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
 }
 
 export function formatCount(n: number): string {
