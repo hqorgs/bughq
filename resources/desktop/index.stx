@@ -18,8 +18,8 @@ import {
   restartToFinishUpdate,
   watchSystemAppearance,
 } from '../functions/desktop-bridge'
-import { formatRelativeTime } from '../functions/bughq-issues'
-import { normalizeIssueEvent } from '../native/bug-client'
+import { buildAiFixPrompt, formatRelativeTime, parseStackTrace, topAppFrame } from '../functions/bughq-issues'
+import { normalizeIssueEvent, openFileInEditor } from '../native/bug-client'
 
 const SETTINGS_CHANNEL = 'bughq-settings'
 const MOD = modifierLabel()
@@ -57,9 +57,11 @@ const refreshIntervalSec = state(Number(readPref('bughq:refreshInterval', 45)) |
 
 const selectedIssue = state(null)
 const selectedEvents = state([])
+const selectedEventIndex = state(0)
 const loadingDetail = state(false)
 const triageBusy = state(false)
 const triageNotice = state('')
+const bulkConfirm = state(false)
 
 const formUrl = state('https://bughq.org')
 const formProject = state('')
@@ -142,10 +144,23 @@ const maxBucket = derived(() => Math.max(1, ...activityBuckets().map(b => b.coun
 const maxTypeEvents = derived(() => Math.max(1, ...byErrorType().map(t => t.events)))
 const overviewIssues = derived(() => issues().slice(0, 8))
 const normalizedSelectedEvents = derived(() => selectedEvents().map(ev => normalizeIssueEvent(ev)))
-const latestSelectedEvent = derived(() => normalizedSelectedEvents()[0] ?? null)
+const latestSelectedEvent = derived(() => {
+  const list = normalizedSelectedEvents()
+  if (list.length === 0)
+    return null
+  const idx = Math.max(0, Math.min(list.length - 1, selectedEventIndex()))
+  return list[idx] ?? list[0] ?? null
+})
 const topSelectedStack = derived(() => {
+  const active = latestSelectedEvent()
+  if (active?.stackTrace)
+    return active.stackTrace
   const ev = normalizedSelectedEvents().find(e => e.stackTrace)
   return ev?.stackTrace || ''
+})
+const activeLocalPath = derived(() => {
+  const active = profiles().find(p => p.id === activeProfileId())
+  return String(active?.localPath || '')
 })
 const selectedIssueUrl = derived(() => {
   const sel = selectedIssue()
@@ -266,9 +281,101 @@ function usagePercent(meter) {
   return Math.min(100, Math.round((meter.used / meter.limit) * 100))
 }
 
+function stepSelectedEvent(delta) {
+  const total = normalizedSelectedEvents().length
+  if (total <= 1)
+    return
+  selectedEventIndex.set(Math.max(0, Math.min(total - 1, selectedEventIndex() + delta)))
+}
+
+function filterIssuesByText(term) {
+  activeTab.set('issues')
+  statusFilter.set('all')
+  levelFilter.set('all')
+  searchQuery.set(String(term || ''))
+}
+
+function openSelectedCrashInEditor() {
+  const sel = selectedIssue()
+  if (!sel)
+    return
+  const ev = latestSelectedEvent()
+  const groups = parseStackTrace(ev?.stackTrace || '', sel.errorType, ev?.message || sel.title)
+  const fr = topAppFrame(groups)
+  if (!fr?.file) {
+    showToast('No crashing source file in stack trace')
+    return
+  }
+  openFileInEditor(fr.file, fr.line, fr.col, activeLocalPath())
+  showToast(`Opening ${fr.base || fr.file}${fr.line ? `:${fr.line}` : ''}`)
+}
+
+async function copySelectedAiPrompt() {
+  const sel = selectedIssue()
+  if (!sel)
+    return
+  const prompt = buildAiFixPrompt({
+    issue: sel,
+    event: latestSelectedEvent(),
+    projectName: projectName(),
+    projectSlug: projectId(),
+    localPath: activeLocalPath(),
+    issueUrl: selectedIssueUrl(),
+  })
+  await copyWithToast(prompt, 'AI fix prompt')
+}
+
+function stepSelectedIssue(delta) {
+  const list = filteredIssues()
+  if (list.length === 0)
+    return
+  const current = selectedIssue()
+  const idx = current ? list.findIndex(i => i.id === current.id) : -1
+  const nextIdx = idx === -1
+    ? (delta > 0 ? 0 : list.length - 1)
+    : Math.max(0, Math.min(list.length - 1, idx + delta))
+  const next = list[nextIdx]
+  if (next)
+    void inspectIssue(next)
+}
+
+async function resolveAllVisible() {
+  const unresolved = filteredIssues().filter(i => i.status !== 'resolved')
+  if (unresolved.length === 0 || triageBusy())
+    return
+  if (!bulkConfirm()) {
+    bulkConfirm.set(true)
+    return
+  }
+  bulkConfirm.set(false)
+  triageBusy.set(true)
+  try {
+    const ids = unresolved.slice(0, 50).map(i => i.id)
+    const res = await fetch('/__desktop/issues/status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, status: 'resolved' }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      showToast(data.error || 'Bulk resolve failed')
+      return
+    }
+    const idSet = new Set(ids)
+    issues.set(issues().map(item => idSet.has(item.id) ? { ...item, status: 'resolved' } : item))
+    if (selectedIssue() && idSet.has(selectedIssue().id))
+      selectedIssue.set({ ...selectedIssue(), status: 'resolved' })
+    showToast(`Resolved ${ids.length} issue${ids.length === 1 ? '' : 's'}`)
+  }
+  finally {
+    triageBusy.set(false)
+  }
+}
+
 async function inspectIssue(issue) {
   selectedIssue.set(issue)
   selectedEvents.set([])
+  selectedEventIndex.set(0)
   triageNotice.set('')
   loadingDetail.set(true)
   try {
@@ -442,6 +549,29 @@ useEventListener('keydown', (event) => {
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault()
     openSettings()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'c') {
+    event.preventDefault()
+    void copySelectedAiPrompt()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'e') {
+    event.preventDefault()
+    openSelectedCrashInEditor()
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'r') {
+    event.preventDefault()
+    if (selectedIssue())
+      void updateSelectedStatus(selectedIssue().status === 'resolved' ? 'unresolved' : 'resolved')
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key === 'ArrowDown') {
+    event.preventDefault()
+    activeTab.set('issues')
+    stepSelectedIssue(1)
+  }
+  else if ((event.metaKey || event.ctrlKey) && event.key === 'ArrowUp') {
+    event.preventDefault()
+    activeTab.set('issues')
+    stepSelectedIssue(-1)
   }
   else if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'r') {
     event.preventDefault()
@@ -743,9 +873,9 @@ onDestroy(() => {
                   @if(byErrorType().length === 0)
                     <div class="py-10 text-center text-xs text-zinc-500">No exception types recorded.</div>
                   @else
-                    <div class="space-y-3">
+                    <div class="space-y-2">
                       @foreach(byErrorType() as item)
-                        <div class="space-y-1">
+                        <button type="button" class="block -mx-1.5 p-1.5 space-y-1 w-full text-left hover:bg-black/5 dark:hover:bg-white/5 rounded-lg transition-colors" @click="filterIssuesByText(item.type)">
                           <div class="flex gap-2 items-center justify-between text-xs">
                             <span class="font-medium font-mono truncate">{{ item.type }}</span>
                             <span class="shrink-0 font-mono text-zinc-500">{{ formatNum(item.events) }}</span>
@@ -753,7 +883,7 @@ onDestroy(() => {
                           <div class="overflow-hidden h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full">
                             <div class="h-full bg-rose-600 rounded-full" :style="'width:' + typeWidthPct(item.events)"></div>
                           </div>
-                        </div>
+                        </button>
                       @endforeach
                     </div>
                   @endif
@@ -762,17 +892,17 @@ onDestroy(() => {
                 <section class="p-5 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
                   <div>
                     <h2 class="font-semibold text-sm">Hottest Culprits</h2>
-                    <p class="text-[11px] text-zinc-500">Code locations producing the highest crash load.</p>
+                    <p class="text-[11px] text-zinc-500">Click any culprit to jump to its matching issues.</p>
                   </div>
                   @if(topCulprits().length === 0)
                     <div class="py-10 text-center text-xs text-zinc-500">No culprits captured yet.</div>
                   @else
-                    <div class="space-y-2.5">
+                    <div class="space-y-1">
                       @foreach(topCulprits() as c)
-                        <div class="flex gap-2 items-center justify-between py-1 text-xs border-b border-zinc-200 dark:border-zinc-800 last:border-0">
+                        <button type="button" class="flex gap-2 items-center justify-between -mx-2 px-2 py-1.5 w-full text-left text-xs hover:bg-black/5 dark:hover:bg-white/5 border-b border-zinc-200 rounded-lg dark:border-zinc-800 last:border-0 transition-colors" @click="filterIssuesByText(c.culprit)">
                           <span class="font-mono text-zinc-600 truncate dark:text-zinc-400">{{ c.culprit }}</span>
                           <span class="shrink-0 font-mono font-semibold">{{ formatNum(c.events) }}</span>
-                        </div>
+                        </button>
                       @endforeach
                     </div>
                   @endif
@@ -835,6 +965,17 @@ onDestroy(() => {
                       <option value="count">Sort: Event Count</option>
                       <option value="first">Sort: Newest</option>
                     </select>
+                    <button
+                      :if="filteredIssues().some(i => i.status !== 'resolved')"
+                      type="button"
+                      class="px-2.5 h-8 font-medium text-xs border rounded-lg transition-colors"
+                      :class="bulkConfirm() ? 'bg-rose-600 text-white border-rose-600' : 'border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800'"
+                      :disabled="triageBusy()"
+                      :aria-busy="triageBusy()"
+                      @click="resolveAllVisible()"
+                    >
+                      {{ bulkConfirm() ? ('Confirm Resolve ' + filteredIssues().filter(i => i.status !== 'resolved').length) : 'Resolve Visible' }}
+                    </button>
                   </div>
                 </div>
 
@@ -975,9 +1116,14 @@ onDestroy(() => {
                   <h2 class="mt-2 break-words font-semibold leading-snug text-sm">{{ selectedIssue().title }}</h2>
                   <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate">{{ selectedIssue().culprit }}</div>
                 </div>
-                <button type="button" class="flex items-center justify-center shrink-0 h-7 w-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="selectedIssue.set(null)">
-                  <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
-                </button>
+                <div class="flex gap-1.5 items-center shrink-0">
+                  <button type="button" class="px-2 h-7 font-medium text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="copyWithToast(selectedIssueUrl(), 'issue link')">
+                    Copy Link
+                  </button>
+                  <button type="button" class="flex items-center justify-center shrink-0 h-7 w-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="selectedIssue.set(null)">
+                    <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
+                  </button>
+                </div>
               </div>
 
               <div class="flex overflow-y-auto flex-1 flex-col gap-4 p-5">
@@ -1007,11 +1153,18 @@ onDestroy(() => {
                   <div class="text-rose-600 text-xs dark:text-rose-400">{{ triageNotice() }}</div>
                 @endif
 
+                <div :if="normalizedSelectedEvents().length > 1" class="flex gap-2 items-center justify-between px-2.5 py-1.5 text-xs bg-zinc-50 dark:bg-zinc-950/60 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                  <button type="button" class="px-2 h-6 font-medium text-[11px] hover:bg-zinc-200/70 dark:hover:bg-zinc-800 border border-zinc-200 rounded dark:border-zinc-700" @click="stepSelectedEvent(-1)">Prev</button>
+                  <span class="flex-1 font-medium text-[11px] text-center truncate" :text="'Event ' + (selectedEventIndex() + 1) + ' of ' + normalizedSelectedEvents().length + (latestSelectedEvent()?.environment ? (' · ' + latestSelectedEvent()?.environment) : '') + (latestSelectedEvent()?.timestamp ? (' · ' + formatRelativeTime(latestSelectedEvent()?.timestamp)) : '')"></span>
+                  <button type="button" class="px-2 h-6 font-medium text-[11px] hover:bg-zinc-200/70 dark:hover:bg-zinc-800 border border-zinc-200 rounded dark:border-zinc-700" @click="stepSelectedEvent(1)">Next</button>
+                </div>
+
                 <BugAiAssist
                   :issue="selectedIssue()"
                   :event="latestSelectedEvent()"
                   :projectName="projectName()"
                   :projectSlug="projectId()"
+                  :localPath="activeLocalPath()"
                   :issueUrl="selectedIssueUrl()"
                 />
 
@@ -1020,6 +1173,7 @@ onDestroy(() => {
                   :errorType="selectedIssue().errorType"
                   :message="selectedIssue().title"
                   :loading="loadingDetail()"
+                  :localPath="activeLocalPath()"
                 />
 
                 <BugIssueMeta

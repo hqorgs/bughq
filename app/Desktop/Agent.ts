@@ -349,6 +349,39 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
       }
     }
 
+    if (request.method === 'POST' && url.pathname === '/__desktop/issues/status') {
+      const conn = profiles.activeProfile()
+      if (!conn || !conn.project)
+        return json({ error: 'Not connected.' }, 401)
+      const payload = await request.json().catch(() => null) as { ids?: string[], status?: string } | null
+      const ids = Array.isArray(payload?.ids) ? payload.ids.map(String).filter(Boolean) : []
+      const status = String(payload?.status ?? 'resolved')
+      if (ids.length === 0)
+        return json({ error: 'No issue ids provided.' }, 400)
+      try {
+        const res = await fetcher(`${conn.url}/api/projects/${encodeURIComponent(conn.project)}/issues/status`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${conn.readKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ ids, status }),
+        })
+        const body = await res.json().catch(() => null) as any
+        if (!res.ok) {
+          const message = res.status === 401
+            ? 'Read-only key cannot change status. Open the project in Web or use an API token with issues:triage.'
+            : (body?.error || `Could not update issues (HTTP ${res.status}).`)
+          return json({ error: message }, res.status || 502)
+        }
+        return json({ ok: true, status, updated: Number(body?.updated ?? ids.length) })
+      }
+      catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Could not update issues.' }, 502)
+      }
+    }
+
     if (request.method === 'POST' && url.pathname.startsWith('/__desktop/issues/') && url.pathname.endsWith('/status')) {
       const conn = profiles.activeProfile()
       if (!conn || !conn.project)
