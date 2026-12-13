@@ -1,0 +1,29 @@
+<script server>
+export const kind = $props.kind === 'status' ? 'status' : 'level'
+export const value = $props.value ?? (kind === 'status' ? 'unresolved' : 'error')
+</script>
+
+<script client>
+import { severityTone, statusTone } from '../functions/bughq-issues'
+
+const propKind = useReactiveProp('kind', {{ kind }})
+const propValue = useReactiveProp('value', {{ value }})
+
+const tone = derived(() => {
+  const k = propKind()
+  const v = String(propValue() ?? '')
+  return k === 'status' ? statusTone(v) : severityTone(v)
+})
+</script>
+
+@if($native)
+<View class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="'background-color: ' + tone().softBg">
+  <Text class="font-bold text-[11px] text-center" :style="'color: ' + tone().color" :text="tone().label" />
+</View>
+@else
+<span
+  class="inline-flex items-center justify-center px-2 py-0.5 font-semibold text-[11px] tracking-tight rounded-full"
+  :style="'background-color: ' + tone().softBg + '; color: ' + tone().color"
+  :text="tone().label"
+></span>
+@endif

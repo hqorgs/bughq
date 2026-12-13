@@ -1,0 +1,190 @@
+<script server>
+export const issue = $props.issue ?? null
+export const event = $props.event ?? null
+export const projectName = $props.projectName ?? ''
+export const projectSlug = $props.projectSlug ?? ''
+export const localPath = $props.localPath ?? ''
+export const issueUrl = $props.issueUrl ?? ''
+export const compact = Boolean($props.compact)
+</script>
+
+<script client>
+import {
+  buildAiCliCommand,
+  buildAiFixPrompt,
+  openFileInEditor,
+  openExternalUrl,
+  parseStackTrace,
+  topAppFrame,
+} from '../native/bug-client'
+import { copyToClipboard } from '../native/desktop-sync'
+
+const propIssue = useReactiveProp('issue', {{ issue }})
+const propEvent = useReactiveProp('event', {{ event }})
+const propProjectName = useReactiveProp('projectName', {{ projectName }})
+const propProjectSlug = useReactiveProp('projectSlug', {{ projectSlug }})
+const propLocalPath = useReactiveProp('localPath', {{ localPath }})
+const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
+
+const copiedKind = state('')
+const resetCopied = useTimeout(() => copiedKind.set(''), 2000)
+resetCopied.stop()
+
+const primaryFrame = derived(() => {
+  const iss = propIssue()
+  const ev = propEvent()
+  if (!iss)
+    return null
+  const groups = parseStackTrace(ev?.stackTrace || '', iss.errorType, ev?.message || iss.title)
+  return topAppFrame(groups)
+})
+
+const hasCrashingFile = derived(() => Boolean(primaryFrame()?.file))
+const crashingFileLabel = derived(() => {
+  const fr = primaryFrame()
+  if (!fr?.file)
+    return ''
+  return `${fr.base || fr.file}${fr.line ? `:${fr.line}` : ''}`
+})
+
+function promptInput() {
+  const iss = propIssue()
+  if (!iss)
+    return null
+  return {
+    issue: iss,
+    event: propEvent(),
+    projectName: String(propProjectName() || ''),
+    projectSlug: String(propProjectSlug() || ''),
+    localPath: String(propLocalPath() || ''),
+    issueUrl: String(propIssueUrl() || ''),
+  }
+}
+
+function flashCopied(kind: string): void {
+  copiedKind.set(kind)
+  resetCopied.start()
+}
+
+async function copyPrompt(): Promise<void> {
+  const input = promptInput()
+  if (!input)
+    return
+  if (await copyToClipboard(buildAiFixPrompt(input)))
+    flashCopied('prompt')
+}
+
+async function copyCli(tool: 'claude' | 'codex'): Promise<void> {
+  const input = promptInput()
+  if (!input)
+    return
+  if (await copyToClipboard(buildAiCliCommand(tool, input)))
+    flashCopied(tool)
+}
+
+function openCrashFrame(): void {
+  const fr = primaryFrame()
+  if (!fr?.file)
+    return
+  openFileInEditor(fr.file, fr.line, fr.col, String(propLocalPath() || ''))
+}
+
+function openWebAutofix(): void {
+  const url = String(propIssueUrl() || '').trim()
+  if (!url)
+    return
+  openExternalUrl(`${url.replace(/#.*$/, '')}#autofix`)
+}
+</script>
+
+@if($native)
+<View :if="propIssue()" class="flex-col gap-[8px] p-[12px] border rounded-[12px]" style="background-color: windowBackground; border-color: separator">
+  <View class="flex-row gap-[8px] items-center justify-between">
+    <View class="flex-row gap-[6px] items-center">
+      <Icon symbol="sparkles" class="h-[12px] w-[12px]" style="color: #7c3aed" />
+      <Text class="font-bold text-[11px]" style="color: label" :text="'AI ISSUE RESOLUTION'" />
+    </View>
+    <Pressable :if="propIssueUrl()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #7c3aed1a" @click="openWebAutofix()">
+      <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" style="color: #7c3aed" />
+      <Text class="font-semibold text-[10px] text-center" style="color: #7c3aed" :text="'PR Autofix'" />
+    </Pressable>
+  </View>
+
+  <View class="flex-row gap-[6px]">
+    <Pressable class="flex-1 flex-row gap-[5px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" style="background-color: #7c3aed" @click="copyPrompt()">
+      <Icon :symbol="copiedKind() === 'prompt' ? 'checkmark' : 'doc.on.clipboard'" class="h-[11px] w-[11px]" style="color: #ffffff" />
+      <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'" />
+    </Pressable>
+    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="copyCli('claude')">
+      <Icon :symbol="copiedKind() === 'claude' ? 'checkmark' : 'terminal'" class="h-[10px] w-[10px]" :style="copiedKind() === 'claude' ? 'color: #059669' : 'color: secondaryLabel'" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind() === 'claude' ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'claude' ? 'Copied' : 'Claude CLI'" />
+    </Pressable>
+    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="copyCli('codex')">
+      <Icon :symbol="copiedKind() === 'codex' ? 'checkmark' : 'terminal'" class="h-[10px] w-[10px]" :style="copiedKind() === 'codex' ? 'color: #059669' : 'color: secondaryLabel'" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind() === 'codex' ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'codex' ? 'Copied' : 'Codex CLI'" />
+    </Pressable>
+  </View>
+
+  <Pressable :if="hasCrashingFile()" class="flex-row items-center justify-between px-[10px] h-[28px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="openCrashFrame()">
+    <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
+      <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" style="color: #ea580c" />
+      <Text class="flex-1 font-mono text-[11px]" style="color: label" :numberOfLines="1" :text="'Open ' + crashingFileLabel()" />
+    </View>
+    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Editor'" />
+  </Pressable>
+</View>
+@else
+<div :if="propIssue()" class="p-3 space-y-2.5 bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200 rounded-xl dark:border-zinc-800">
+  <div class="flex gap-2 items-center justify-between">
+    <div class="flex gap-1.5 items-center font-semibold text-[11px] text-violet-600 tracking-wide uppercase dark:text-violet-400">
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-ai-magic" aria-hidden="true"></span>
+      <span>Resolve with AI</span>
+    </div>
+    <button
+      :if="propIssueUrl()"
+      type="button"
+      class="inline-flex gap-1 items-center px-2 py-0.5 font-medium text-[11px] text-violet-600 dark:text-violet-300 bg-violet-500/10 hover:bg-violet-500/20 rounded-full transition-colors"
+      @click="openWebAutofix()"
+    >
+      <span class="inline-block h-3 w-3 i-hugeicons-git-pull-request" aria-hidden="true"></span>
+      <span>PR Autofix</span>
+    </button>
+  </div>
+
+  <div class="flex flex-wrap gap-1.5 items-center">
+    <button
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-semibold text-white text-xs bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors"
+      @click="copyPrompt()"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
+      <span :text="copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'"></span>
+    </button>
+    <button
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
+      @click="copyCli('claude')"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
+      <span :text="copiedKind() === 'claude' ? 'Copied' : 'Claude CLI'"></span>
+    </button>
+    <button
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
+      @click="copyCli('codex')"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
+      <span :text="copiedKind() === 'codex' ? 'Copied' : 'Codex CLI'"></span>
+    </button>
+    <button
+      :if="hasCrashingFile()"
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-rose-400 transition-colors"
+      @click="openCrashFrame()"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-source-code" aria-hidden="true"></span>
+      <span class="font-mono" :text="crashingFileLabel()"></span>
+    </button>
+  </div>
+</div>
+@endif

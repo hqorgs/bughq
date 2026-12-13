@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  buildAiCliCommand,
+  buildAiFixPrompt,
+  buildEditorFileUrl,
+  computeHealthScore,
+  extractEventContext,
+  formatCount,
+  parseStackTrace,
+  severityTone,
+  statusTone,
+  topAppFrame,
+} from '../../resources/functions/bughq-issues'
+import { normalizeIssueEvent, updateIssueStatus } from '../../resources/native/bug-client'
+
+const ROOT = join(import.meta.dir, '../..')
+
+describe('shared BugHQ stack trace parser and AI prompt engine', () => {
+  const sampleStack = [
+    'RangeError: Resource serialization exceeded the maximum depth',
+    '    at resolveValue (~/Code/stacks/storage/framework/core/api/src/resource.ts:142:18)',
+    '    at serialize (~/Code/stacks/storage/framework/core/api/src/resource.ts:98:9)',
+    '    at processTicksAndRejections (node:internal/process/task_queues:95:5)',
+    'Caused by: TypeError: Circular reference in User',
+    '    at formatUser (app/Actions/UserAction.ts:27:4)',
+  ].join('\n')
+
+  it('parses exception chains, separates app vs vendor frames, and marks the crash frame', () => {
+    const groups = parseStackTrace(sampleStack)
+    expect(groups).toHaveLength(2)
+    expect(groups[0]?.type).toBe('RangeError')
+    expect(groups[0]?.appCount).toBe(2)
+    expect(groups[0]?.systemCount).toBe(1)
+    expect(groups[0]?.frames[0]?.isCrash).toBe(true)
+    expect(groups[0]?.frames[0]?.base).toBe('resource.ts')
+    expect(groups[0]?.frames[0]?.line).toBe('142')
+    expect(groups[0]?.frames[2]?.isApp).toBe(false)
+    expect(groups[1]?.isCause).toBe(true)
+
+    const primary = topAppFrame(groups)
+    expect(primary?.func).toBe('resolveValue')
+    expect(primary?.line).toBe('142')
+  })
+
+  it('extracts tags, breadcrumbs, metadata rows, and user context from normalized events', () => {
+    const event = normalizeIssueEvent({
+      id: 'ev_1',
+      timestamp: '2026-12-12T10:00:00.000Z',
+      environment: 'production',
+      release: '1.4.2',
+      stack_trace: sampleStack,
+      message: 'Resource serialization exceeded the maximum depth',
+      url: 'https://app.example.com/api/users',
+      browser: 'Safari 18',
+      os: 'macOS 15',
+      metadata: JSON.stringify({
+        sdk: { name: 'bughq.js', version: '0.3.0' },
+        tags: { route: '/api/users', tenant: 'acme' },
+        breadcrumbs: [
+          { category: 'http', message: 'GET /api/users -> 500', level: 'error', timestamp: '2026-12-12T09:59:59.000Z' },
+        ],
+      }),
+      user_context: JSON.stringify({ id: 'u_9', email: 'dev@example.com' }),
+    })
+
+    const ctx = extractEventContext(event)
+    expect(ctx.tags).toEqual([
+      { key: 'route', value: '/api/users' },
+      { key: 'tenant', value: 'acme' },
+    ])
+    expect(ctx.breadcrumbs).toHaveLength(1)
+    expect(ctx.breadcrumbs[0]?.category).toBe('http')
+    expect(ctx.userRows).toHaveLength(2)
+    expect(ctx.sdkLabel).toBe('bughq.js 0.3.0')
+    expect(ctx.metaRows.some(r => r.label === 'Release' && r.value === '1.4.2')).toBe(true)
+  })
+
+  it('builds structured AI fix prompts, Claude/Codex CLI commands, and editor deep links', () => {
+    const issue = {
+      id: 'iss_99',
+      title: 'RangeError: Resource serialization exceeded the maximum depth',
+      culprit: 'resolveValue (resource.ts:142)',
+      errorType: 'RangeError',
+      level: 'error',
+      status: 'unresolved',
+      count: 5,
+      firstSeen: '2026-12-04T00:00:00.000Z',
+      lastSeen: '2026-12-12T00:00:00.000Z',
+    }
+    const event = {
+      id: 'ev_1',
+      timestamp: '2026-12-12T00:00:00.000Z',
+      environment: 'production',
+      release: '1.4.2',
+      stackTrace: sampleStack,
+      message: issue.title,
+    }
+
+    const prompt = buildAiFixPrompt({
+      issue,
+      event,
+      projectName: 'Stacks',
+      projectSlug: 'stacks-56d0ce',
+      localPath: '~/Code/stacks',
+      issueUrl: 'https://bughq.org/issue/iss_99',
+    })
+    expect(prompt).toContain('RangeError: Resource serialization exceeded the maximum depth')
+    expect(prompt).toContain('Local repo: ~/Code/stacks')
+    expect(prompt).toContain('Crashing frame: resolveValue')
+    expect(prompt).toContain('https://bughq.org/issue/iss_99')
+
+    const claudeCmd = buildAiCliCommand('claude', { issue, event, localPath: '~/Code/stacks' })
+    const codexCmd = buildAiCliCommand('codex', { issue, event, localPath: '~/Code/stacks' })
+    expect(claudeCmd.startsWith('cd ~/Code/stacks && claude \'')).toBe(true)
+    expect(codexCmd.startsWith('cd ~/Code/stacks && codex \'')).toBe(true)
+
+    expect(buildEditorFileUrl('cursor', 'src/resource.ts', '142', '18', '/Users/dev/stacks'))
+      .toBe('cursor://file/Users/dev/stacks/src/resource.ts:142:18')
+    expect(buildEditorFileUrl('vscode', '/Users/dev/stacks/src/resource.ts', '142'))
+      .toBe('vscode://file/Users/dev/stacks/src/resource.ts:142')
+    expect(buildEditorFileUrl('zed', '/Users/dev/stacks/src/resource.ts', '142'))
+      .toBe('zed://file/Users/dev/stacks/src/resource.ts:142')
+  })
+
+  it('gives an actionable error when triaging with a read-only key and prefers triageToken when present', async () => {
+    const readOnlyProfile = {
+      id: 'p1',
+      name: 'Stacks',
+      url: 'https://bughq.org',
+      project: 'stacks',
+      readKey: 'bhq_read_abc',
+      createdAt: '2026-12-12T00:00:00.000Z',
+    }
+    const failFetch = (async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })) as typeof fetch
+    await expect(updateIssueStatus(readOnlyProfile, 'iss_1', 'resolved', failFetch))
+      .rejects.toThrow('Read-only key cannot change status')
+
+    let usedHeader = ''
+    const okFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      usedHeader = String((init?.headers as Record<string, string>)?.Authorization ?? '')
+      return Response.json({ ok: true })
+    }) as typeof fetch
+    await expect(updateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, 'iss_1', 'resolved', okFetch))
+      .resolves.toBe(true)
+    expect(usedHeader).toBe('Bearer pat_triage_123')
+  })
+
+  it('formats metrics and severity/status tones consistently', () => {
+    expect(computeHealthScore(0, 10)).toBe(100)
+    expect(computeHealthScore(3, 10)).toBe(73)
+    expect(formatCount(12_500)).toBe('12.5k')
+    expect(severityTone('fatal').label).toBe('FATAL')
+    expect(statusTone('resolved').label).toBe('Resolved')
+  })
+
+  it('wires draggable SplitView / SplitPane and shared AI components across native, desktop, and web', () => {
+    const macMain = readFileSync(join(ROOT, 'resources/native/desktop/Main.stx'), 'utf8')
+    const webviewDesktop = readFileSync(join(ROOT, 'resources/desktop/index.stx'), 'utf8')
+    const mobileIssues = readFileSync(join(ROOT, 'resources/native/mobile/Issues.stx'), 'utf8')
+    const webAutofix = readFileSync(join(ROOT, 'resources/components/AutofixPanel.stx'), 'utf8')
+
+    expect(macMain).toContain('<SplitView')
+    expect(macMain).toContain('autosaveName="bughq-issues-split"')
+    expect(macMain).toContain('<BugAiAssist')
+    expect(macMain).toContain('<BugStackTrace')
+    expect(macMain).toContain('<BugIssueMeta')
+
+    expect(webviewDesktop).toContain('<SplitPane')
+    expect(webviewDesktop).toContain('<BugAiAssist')
+    expect(webviewDesktop).toContain('<BugStackTrace')
+    expect(webviewDesktop).toContain('<BugIssueMeta')
+
+    expect(mobileIssues).toContain('<BugAiAssist')
+    expect(mobileIssues).toContain('<BugStackTrace')
+    expect(mobileIssues).toContain('<BugIssueMeta')
+
+    expect(webAutofix).toContain('<BugAiAssist')
+  })
+})

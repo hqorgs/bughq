@@ -1,0 +1,467 @@
+/**
+ * Shared BugHQ issue, stack-trace, event-context, and AI resolution helpers.
+ *
+ * Imported across the web app, webview desktop app, native macOS app, and
+ * native iOS/Android app so formatting, stack parsing, and AI fix prompts stay
+ * identical on every surface.
+ */
+
+export interface SharedIssue {
+  id: string
+  title: string
+  culprit: string
+  errorType: string
+  level: string
+  status: string
+  count: number
+  firstSeen: string | null
+  lastSeen: string | null
+  usersAffected?: number
+}
+
+export interface SharedIssueEvent {
+  id: string
+  timestamp: string
+  environment: string
+  release: string
+  stackTrace: string
+  message: string
+  url?: string
+  browser?: string
+  os?: string
+  framework?: string
+  metadata?: unknown
+  userContext?: unknown
+}
+
+export interface ParsedStackFrame {
+  func: string
+  file: string
+  base: string
+  dir: string
+  line: string | null
+  col: string | null
+  isApp: boolean
+  isCrash: boolean
+}
+
+export interface ParsedStackException {
+  type: string
+  message: string
+  isCause: boolean
+  frames: ParsedStackFrame[]
+  appCount: number
+  systemCount: number
+}
+
+export interface ParsedBreadcrumb {
+  category: string
+  message: string
+  level: string
+  time: string
+}
+
+export interface ParsedEventContext {
+  tags: Array<{ key: string, value: string }>
+  breadcrumbs: ParsedBreadcrumb[]
+  userRows: Array<{ key: string, value: string }>
+  metaRows: Array<{ label: string, value: string }>
+  sdkLabel: string
+}
+
+export interface AiPromptInput {
+  issue: Pick<SharedIssue, 'id' | 'title' | 'culprit' | 'errorType' | 'level' | 'status' | 'count' | 'firstSeen' | 'lastSeen'>
+  event?: SharedIssueEvent | null
+  projectName?: string
+  projectSlug?: string
+  localPath?: string
+  issueUrl?: string
+}
+
+export type PreferredEditor = 'cursor' | 'vscode' | 'zed'
+
+export function formatRelativeTime(iso: string | null | undefined): string {
+  if (!iso)
+    return 'just now'
+  const ts = Date.parse(iso)
+  if (Number.isNaN(ts))
+    return iso
+  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000))
+  if (sec < 60)
+    return `${sec}s ago`
+  const min = Math.round(sec / 60)
+  if (min < 60)
+    return `${min}m ago`
+  const hr = Math.round(min / 60)
+  if (hr < 24)
+    return `${hr}h ago`
+  return `${Math.round(hr / 24)}d ago`
+}
+
+export function formatCount(n: number): string {
+  const num = Number(n) || 0
+  if (num >= 1_000_000)
+    return `${(num / 1_000_000).toFixed(1)}M`
+  if (num >= 1_000)
+    return `${(num / 1_000).toFixed(1)}k`
+  return String(num)
+}
+
+export function computeHealthScore(unresolved: number, total: number): number {
+  if (total <= 0 || unresolved <= 0)
+    return 100
+  return Math.max(12, Math.round(100 - Math.min(88, unresolved * 9)))
+}
+
+export function severityTone(level: string | null | undefined): { label: string, color: string, softBg: string } {
+  const normalized = String(level || 'error').toLowerCase()
+  if (normalized === 'fatal')
+    return { label: 'FATAL', color: '#e11d48', softBg: '#e11d4820' }
+  if (normalized === 'warning')
+    return { label: 'WARNING', color: '#d97706', softBg: '#d9770620' }
+  if (normalized === 'info' || normalized === 'debug')
+    return { label: normalized.toUpperCase(), color: '#2563eb', softBg: '#2563eb20' }
+  return { label: 'ERROR', color: '#ea580c', softBg: '#ea580c20' }
+}
+
+export function statusTone(status: string | null | undefined): { label: string, color: string, softBg: string } {
+  const normalized = String(status || 'unresolved').toLowerCase()
+  if (normalized === 'resolved')
+    return { label: 'Resolved', color: '#059669', softBg: '#05966920' }
+  if (normalized === 'ignored')
+    return { label: 'Ignored', color: '#64748b', softBg: '#64748b20' }
+  if (normalized === 'snoozed')
+    return { label: 'Snoozed', color: '#7c3aed', softBg: '#7c3aed20' }
+  return { label: 'Unresolved', color: '#ea580c', softBg: '#ea580c20' }
+}
+
+function isVendorFile(file: string): boolean {
+  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i.test(file)
+}
+
+function cleanFilePath(file: string): string {
+  return String(file || '')
+    .replace(/^webpack-internal:\/\/\//, '')
+    .replace(/^webpack:\/\/\/?(_N_E\/)?/, '')
+    .replace(/^file:\/\//, '')
+    .replace(/^\.\//, '')
+    .replace(/[?#].*$/, '')
+    .trim()
+}
+
+function splitFilePath(file: string): { base: string, dir: string } {
+  const clean = cleanFilePath(file)
+  if (!clean)
+    return { base: '', dir: '' }
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'))
+  if (idx < 0)
+    return { base: clean, dir: '' }
+  return { base: clean.slice(idx + 1) || clean, dir: clean.slice(0, idx + 1) }
+}
+
+function parseFrameLocation(loc: string): { file: string, line: string | null, col: string | null } {
+  const match = String(loc || '').trim().match(/^(.*?):(\d+)(?::(\d+))?$/)
+  if (match)
+    return { file: cleanFilePath(match[1] ?? ''), line: match[2] ?? null, col: match[3] ?? null }
+  return { file: cleanFilePath(loc), line: null, col: null }
+}
+
+function buildFrame(func: string, loc: string): ParsedStackFrame {
+  const { file, line, col } = parseFrameLocation(loc)
+  const { base, dir } = splitFilePath(file)
+  const cleanFunc = String(func || '').replace(/^\{|\}$/g, '').trim() || '<anonymous>'
+  return {
+    func: cleanFunc,
+    file,
+    base,
+    dir,
+    line,
+    col,
+    isApp: Boolean(file) && !isVendorFile(file),
+    isCrash: false,
+  }
+}
+
+export function parseStackTrace(
+  stackStr: string | null | undefined,
+  fallbackType?: string | null,
+  fallbackMessage?: string | null,
+): ParsedStackException[] {
+  const rawStack = String(stackStr || '').trim()
+  if (!rawStack)
+    return []
+
+  const groups: ParsedStackException[] = []
+  let current: ParsedStackException | null = null
+
+  const pushHeader = (text: string, isCause: boolean): ParsedStackException => {
+    const idx = text.indexOf(': ')
+    const type = idx === -1 ? text.trim() : text.slice(0, idx).trim()
+    const message = idx === -1 ? '' : text.slice(idx + 2).trim()
+    const next: ParsedStackException = {
+      type: type || fallbackType || 'Error',
+      message,
+      isCause,
+      frames: [],
+      appCount: 0,
+      systemCount: 0,
+    }
+    groups.push(next)
+    return next
+  }
+
+  const ensureGroup = (): ParsedStackException => current ?? pushHeader(`${fallbackType || 'Error'}: ${fallbackMessage || ''}`, false)
+
+  for (const rawLine of rawStack.split('\n')) {
+    const line = rawLine.replace(/\s+$/, '')
+    if (!line.trim())
+      continue
+    const cause = line.match(/^Caused by:\s*(.*)$/i)
+    if (cause) {
+      current = pushHeader(cause[1] ?? '', true)
+      continue
+    }
+    const atParen = line.match(/^\s*at\s+(.*?)\s+\((.+)\)\s*$/)
+    if (atParen) {
+      current = ensureGroup()
+      current.frames.push(buildFrame(atParen[1] ?? '', atParen[2] ?? ''))
+      continue
+    }
+    const atBare = line.match(/^\s*at\s+(.+?)\s*$/)
+    if (atBare) {
+      current = ensureGroup()
+      current.frames.push(buildFrame('', atBare[1] ?? ''))
+      continue
+    }
+    const firefox = line.match(/^\s*(.+?)@(.+?)\s*$/)
+    if (firefox && current) {
+      current.frames.push(buildFrame(firefox[1] ?? '', firefox[2] ?? ''))
+      continue
+    }
+    if (!current)
+      current = pushHeader(line.trim(), false)
+    else if (current.frames.length === 0)
+      current.message = (current.message ? `${current.message} ` : '') + line.trim()
+  }
+
+  for (const group of groups) {
+    group.appCount = group.frames.filter(f => f.isApp).length
+    group.systemCount = group.frames.length - group.appCount
+  }
+
+  const firstGroup = groups[0]
+  if (firstGroup && firstGroup.frames.length > 0) {
+    const crashFrame = firstGroup.frames.find(f => f.isApp) ?? firstGroup.frames[0]
+    if (crashFrame)
+      crashFrame.isCrash = true
+  }
+
+  return groups
+}
+
+export function topAppFrame(exceptions: ParsedStackException[]): ParsedStackFrame | null {
+  for (const ex of exceptions) {
+    const app = ex.frames.find(f => f.isApp)
+    if (app)
+      return app
+  }
+  return exceptions[0]?.frames[0] ?? null
+}
+
+function safeParseJson(raw: unknown): Record<string, unknown> | null {
+  if (!raw)
+    return null
+  if (typeof raw === 'object' && !Array.isArray(raw))
+    return raw as Record<string, unknown>
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null
+    }
+    catch {
+      return null
+    }
+  }
+  return null
+}
+
+export function extractEventContext(event: SharedIssueEvent | null | undefined): ParsedEventContext {
+  if (!event) {
+    return { tags: [], breadcrumbs: [], userRows: [], metaRows: [], sdkLabel: '' }
+  }
+
+  const meta = safeParseJson(event.metadata)
+  const user = safeParseJson(event.userContext)
+
+  const tags: Array<{ key: string, value: string }> = []
+  const rawTags = meta?.tags
+  if (rawTags && typeof rawTags === 'object' && !Array.isArray(rawTags)) {
+    for (const [key, value] of Object.entries(rawTags as Record<string, unknown>)) {
+      if (value != null && String(value).trim())
+        tags.push({ key, value: String(value) })
+    }
+  }
+
+  const breadcrumbs: ParsedBreadcrumb[] = []
+  const rawCrumbs = meta?.breadcrumbs
+  if (Array.isArray(rawCrumbs)) {
+    for (const item of rawCrumbs.slice(-8)) {
+      if (!item || typeof item !== 'object')
+        continue
+      const rec = item as Record<string, unknown>
+      const msg = rec.message ? String(rec.message) : (rec.data ? JSON.stringify(rec.data) : '')
+      const ts = rec.timestamp ? new Date(String(rec.timestamp)) : null
+      const time = ts && !Number.isNaN(ts.getTime()) ? ts.toISOString().slice(11, 19) : ''
+      breadcrumbs.push({
+        category: String(rec.category || rec.type || 'event'),
+        message: msg.slice(0, 180),
+        level: String(rec.level || 'info'),
+        time,
+      })
+    }
+  }
+
+  const userRows: Array<{ key: string, value: string }> = []
+  if (user) {
+    for (const [key, value] of Object.entries(user)) {
+      if (value != null && String(value).trim())
+        userRows.push({ key, value: typeof value === 'object' ? JSON.stringify(value) : String(value) })
+    }
+  }
+
+  const sdkObj = meta?.sdk && typeof meta.sdk === 'object' ? meta.sdk as Record<string, unknown> : null
+  const sdkLabel = sdkObj?.name ? `${String(sdkObj.name)}${sdkObj.version ? ` ${String(sdkObj.version)}` : ''}` : ''
+
+  const metaRows: Array<{ label: string, value: string }> = []
+  if (event.environment)
+    metaRows.push({ label: 'Environment', value: event.environment })
+  if (event.release)
+    metaRows.push({ label: 'Release', value: event.release })
+  if (event.url)
+    metaRows.push({ label: 'URL', value: event.url })
+  if (event.framework)
+    metaRows.push({ label: 'Framework', value: event.framework })
+  if (event.browser)
+    metaRows.push({ label: 'Browser', value: event.browser })
+  if (event.os)
+    metaRows.push({ label: 'OS', value: event.os })
+  if (sdkLabel)
+    metaRows.push({ label: 'SDK', value: sdkLabel })
+
+  return { tags, breadcrumbs, userRows, metaRows, sdkLabel }
+}
+
+export function resolveLocalFramePath(file: string, localPath?: string): string {
+  const clean = cleanFilePath(file)
+  if (!clean)
+    return ''
+  if (clean.startsWith('/') || clean.startsWith('~/'))
+    return clean
+  const base = String(localPath || '').trim().replace(/\/+$/, '')
+  return base ? `${base}/${clean}` : clean
+}
+
+export function buildEditorFileUrl(
+  editor: PreferredEditor,
+  filePath: string,
+  line?: string | null,
+  col?: string | null,
+  localPath?: string,
+): string {
+  const resolved = resolveLocalFramePath(filePath, localPath)
+  if (!resolved)
+    return ''
+  const suffix = line ? `:${line}${col ? `:${col}` : ''}` : ''
+  if (editor === 'cursor')
+    return `cursor://file/${resolved.replace(/^\/+/, '')}${suffix}`
+  if (editor === 'zed')
+    return `zed://file/${resolved.replace(/^\/+/, '')}${suffix}`
+  return `vscode://file/${resolved.replace(/^\/+/, '')}${suffix}`
+}
+
+export function buildAiFixPrompt(input: AiPromptInput): string {
+  const { issue, event, projectName, projectSlug, localPath, issueUrl } = input
+  const stack = event?.stackTrace || ''
+  const exceptions = parseStackTrace(stack, issue.errorType, event?.message || issue.title)
+  const primary = topAppFrame(exceptions)
+  const ctx = extractEventContext(event)
+
+  const lines: string[] = [
+    `Fix this production bug reported in BugHQ:`,
+    '',
+    `## Issue`,
+    `- Title: ${issue.title}`,
+    `- Type: ${issue.errorType || 'Error'}`,
+    `- Level: ${(issue.level || 'error').toUpperCase()}`,
+    `- Status: ${issue.status || 'unresolved'}`,
+    `- Occurrences: ${issue.count} (last seen ${formatRelativeTime(issue.lastSeen)})`,
+  ]
+
+  if (projectName || projectSlug)
+    lines.push(`- Project: ${projectName || projectSlug}${projectSlug && projectName && projectName !== projectSlug ? ` (${projectSlug})` : ''}`)
+  if (localPath)
+    lines.push(`- Local repo: ${localPath}`)
+  if (issue.culprit)
+    lines.push(`- Culprit: ${issue.culprit}`)
+  if (primary?.file) {
+    const loc = `${resolveLocalFramePath(primary.file, localPath)}${primary.line ? `:${primary.line}` : ''}`
+    lines.push(`- Crashing frame: ${primary.func} at ${loc}`)
+  }
+  if (issueUrl)
+    lines.push(`- BugHQ URL: ${issueUrl}`)
+
+  if (ctx.metaRows.length > 0) {
+    lines.push('', '## Latest Event Context')
+    for (const row of ctx.metaRows)
+      lines.push(`- ${row.label}: ${row.value}`)
+  }
+
+  if (ctx.tags.length > 0) {
+    lines.push('', '## Tags')
+    lines.push(ctx.tags.map(t => `- ${t.key}: ${t.value}`).join('\n'))
+  }
+
+  if (ctx.breadcrumbs.length > 0) {
+    lines.push('', '## Recent Breadcrumbs')
+    for (const crumb of ctx.breadcrumbs)
+      lines.push(`- [${crumb.time || crumb.level}] ${crumb.category}: ${crumb.message}`)
+  }
+
+  if (stack) {
+    lines.push('', '## Stack Trace', '```', stack.slice(0, 6000), '```')
+  }
+
+  lines.push(
+    '',
+    '## Instructions',
+    '1. Inspect the crashing frame and surrounding call sites to confirm the root cause.',
+    '2. Implement the narrowest, safest fix without unrelated refactors.',
+    '3. Add or update a focused regression test covering this failure mode.',
+    '4. Run the relevant tests and report the root cause and verification results.',
+  )
+
+  return lines.join('\n')
+}
+
+export function buildAiCliCommand(tool: 'claude' | 'codex', input: AiPromptInput): string {
+  const stack = input.event?.stackTrace || ''
+  const exceptions = parseStackTrace(stack, input.issue.errorType, input.event?.message || input.issue.title)
+  const primary = topAppFrame(exceptions)
+  const where = primary?.file
+    ? `${primary.file}${primary.line ? `:${primary.line}` : ''} in ${primary.func}`
+    : (input.issue.culprit || input.issue.errorType)
+
+  const compact = [
+    `Fix BugHQ issue ${input.issue.id}: ${input.issue.title}`,
+    `Culprit: ${where}`,
+    input.event?.environment ? `Env: ${input.event.environment}` : '',
+    stack ? `Top frames:\n${stack.split('\n').slice(0, 8).join('\n')}` : '',
+    `Find the root cause, apply a minimal safe fix, and add a regression test.`,
+  ].filter(Boolean).join('\n')
+
+  const escaped = compact.replace(/'/g, `'\\''`)
+  const cdPrefix = input.localPath ? `cd ${input.localPath} && ` : ''
+  if (tool === 'codex')
+    return `${cdPrefix}codex '${escaped}'`
+  return `${cdPrefix}claude '${escaped}'`
+}

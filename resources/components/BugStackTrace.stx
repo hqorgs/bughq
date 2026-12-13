@@ -1,0 +1,177 @@
+<script server>
+export const stack = $props.stack ?? ''
+export const errorType = $props.errorType ?? 'Error'
+export const message = $props.message ?? ''
+export const loading = Boolean($props.loading)
+export const localPath = $props.localPath ?? ''
+</script>
+
+<script client>
+import { openFileInEditor, parseStackTrace } from '../native/bug-client'
+import { copyToClipboard } from '../native/desktop-sync'
+
+const propStack = useReactiveProp('stack', {{ stack }})
+const propErrorType = useReactiveProp('errorType', {{ errorType }})
+const propMessage = useReactiveProp('message', {{ message }})
+const propLoading = useReactiveProp('loading', {{ loading }})
+const propLocalPath = useReactiveProp('localPath', {{ localPath }})
+
+const showAllFrames = state(false)
+const showRaw = state(false)
+const copied = state(false)
+const resetCopied = useTimeout(() => copied.set(false), 1800)
+resetCopied.stop()
+
+const parsedExceptions = derived(() => parseStackTrace(
+  String(propStack() || ''),
+  String(propErrorType() || 'Error'),
+  String(propMessage() || ''),
+))
+
+const allFrames = derived(() => {
+  const out: Array<{ key: string, func: string, file: string, base: string, dir: string, line: string | null, col: string | null, isApp: boolean, isCrash: boolean }> = []
+  let idx = 0
+  for (const ex of parsedExceptions()) {
+    for (const fr of ex.frames) {
+      out.push({ ...fr, key: `${idx++}-${fr.file}-${fr.line ?? ''}` })
+    }
+  }
+  return out
+})
+
+const appFrameCount = derived(() => allFrames().filter(f => f.isApp).length)
+const systemFrameCount = derived(() => allFrames().length - appFrameCount())
+
+const visibleFrames = derived(() => {
+  const frames = allFrames()
+  if (showAllFrames() || appFrameCount() === 0)
+    return frames
+  return frames.filter(f => f.isApp)
+})
+
+async function copyTrace(): Promise<void> {
+  const text = String(propStack() || '')
+  if (!text)
+    return
+  if (await copyToClipboard(text)) {
+    copied.set(true)
+    resetCopied.start()
+  }
+}
+
+function openFrame(fr: { file: string, line: string | null, col: string | null }): void {
+  if (!fr.file)
+    return
+  openFileInEditor(fr.file, fr.line, fr.col, String(propLocalPath() || ''))
+}
+</script>
+
+@if($native)
+<View class="flex-col gap-[6px]">
+  <View class="flex-row gap-[6px] items-center justify-between">
+    <View class="flex-row gap-[6px] items-center">
+      <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'STACK TRACE'" />
+      <Text :if="allFrames().length > 0" class="text-[10px]" style="color: secondaryLabel" :text="appFrameCount() + ' app · ' + allFrames().length + ' total'" />
+    </View>
+    <View class="flex-row gap-[4px] items-center">
+      <Pressable :if="systemFrameCount() > 0 && !showRaw()" class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="showAllFrames.set(!showAllFrames())">
+        <Text class="font-medium text-[10px] text-center" style="color: secondaryLabel" :text="showAllFrames() ? 'App Only' : ('+' + systemFrameCount() + ' System')" />
+      </Pressable>
+      <Pressable :if="propStack()" class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="showRaw.set(!showRaw())">
+        <Text class="font-medium text-[10px] text-center" style="color: secondaryLabel" :text="showRaw() ? 'Frames' : 'Raw'" />
+      </Pressable>
+      <Pressable :if="propStack()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copyTrace()">
+        <Icon :symbol="copied() ? 'checkmark' : 'doc.on.doc'" class="h-[10px] w-[10px]" :style="copied() ? 'color: #059669' : 'color: secondaryLabel'" />
+        <Text class="font-semibold text-[10px] text-center" :style="copied() ? 'color: #059669' : 'color: label'" :text="copied() ? 'Copied' : 'Copy'" />
+      </Pressable>
+    </View>
+  </View>
+
+  <View class="overflow-hidden border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+    <View :if="propLoading()" class="p-[12px]">
+      <Text class="text-[12px]" style="color: secondaryLabel" :text="'Loading stack trace...'" />
+    </View>
+    <View :if="!propLoading() && !propStack()" class="p-[12px]">
+      <Text class="text-[12px]" style="color: secondaryLabel" :text="'No stack frames captured on the latest event.'" />
+    </View>
+    <View :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="p-[12px]">
+      <Text class="font-mono text-[11px]" style="color: label" :text="String(propStack() || '')" />
+    </View>
+    <View :if="!propLoading() && propStack() && !showRaw() && visibleFrames().length > 0" class="flex-col">
+      <Pressable
+        :for="fr in visibleFrames()"
+        :key="fr.key"
+        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] hover:bg-[#80808012] border-b"
+        :style="fr.isCrash ? 'border-color: separator; background-color: #ea580c14' : 'border-color: separator'"
+        @click="openFrame(fr)"
+      >
+        <View class="flex-1 flex-col gap-[2px] min-w-0">
+          <View class="flex-row gap-[6px] items-center">
+            <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #e11d48' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
+            <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: label' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
+          </View>
+          <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="(fr.dir || '') + (fr.base || fr.file) + (fr.line ? (':' + fr.line + (fr.col ? (':' + fr.col) : '')) : '')" />
+        </View>
+        <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
+      </Pressable>
+    </View>
+  </View>
+</View>
+@else
+<div class="space-y-2">
+  <div class="flex gap-2 items-center justify-between">
+    <div class="flex gap-2 items-center">
+      <span class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase dark:text-zinc-400">Stack trace</span>
+      <span :if="allFrames().length > 0" class="text-[11px] text-zinc-400 dark:text-zinc-500" :text="appFrameCount() + ' app / ' + allFrames().length + ' total'"></span>
+    </div>
+    <div class="flex gap-1.5 items-center">
+      <button
+        :if="systemFrameCount() > 0 && !showRaw()"
+        type="button"
+        class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+        @click="showAllFrames.set(!showAllFrames())"
+        :text="showAllFrames() ? 'App only' : ('+' + systemFrameCount() + ' system')"
+      ></button>
+      <button
+        :if="propStack()"
+        type="button"
+        class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+        @click="showRaw.set(!showRaw())"
+        :text="showRaw() ? 'Frames' : 'Raw'"
+      ></button>
+      <button
+        :if="propStack()"
+        type="button"
+        class="px-2 h-6 font-semibold text-[11px] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+        @click="copyTrace()"
+        :text="copied() ? 'Copied' : 'Copy'"
+      ></button>
+    </div>
+  </div>
+
+  <div class="overflow-hidden bg-white dark:bg-zinc-950/60 border border-zinc-200 rounded-xl dark:border-zinc-800">
+    <div :if="propLoading()" class="p-3 text-xs text-zinc-500">Loading stack trace...</div>
+    <div :if="!propLoading() && !propStack()" class="p-3 text-xs text-zinc-500">No stack frames captured on the latest event.</div>
+    <pre :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="overflow-x-auto m-0 p-3 break-all font-mono leading-relaxed text-[11px] whitespace-pre-wrap" :text="String(propStack() || '')"></pre>
+    <div :if="!propLoading() && propStack() && !showRaw() && visibleFrames().length > 0" class="divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
+      <button
+        :for="fr in visibleFrames()"
+        :key="fr.key"
+        type="button"
+        class="flex gap-2 items-center justify-between px-3 py-2 w-full text-left hover:bg-zinc-50 dark:hover:bg-zinc-900/80 transition-colors"
+        :class="fr.isCrash ? 'bg-rose-500/10' : ''"
+        @click="openFrame(fr)"
+      >
+        <div class="flex-1 min-w-0">
+          <div class="flex gap-1.5 items-center">
+            <span class="shrink-0 h-1.5 w-1.5 rounded-full" :style="fr.isCrash ? 'background: #e11d48' : (fr.isApp ? 'background: #ea580c' : 'background: #71717a')"></span>
+            <span class="font-mono font-semibold text-xs truncate" :class="fr.isApp ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-500'" :text="fr.func"></span>
+          </div>
+          <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate" :text="(fr.dir || '') + (fr.base || fr.file) + (fr.line ? (':' + fr.line + (fr.col ? (':' + fr.col) : '')) : '')"></div>
+        </div>
+        <span :if="fr.isCrash" class="shrink-0 font-bold text-[10px] text-rose-500">CRASH</span>
+      </button>
+    </div>
+  </div>
+</div>
+@endif

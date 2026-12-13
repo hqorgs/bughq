@@ -1,0 +1,127 @@
+<script server>
+export const issue = $props.issue ?? null
+export const event = $props.event ?? null
+export const events = Array.isArray($props.events) ? $props.events : []
+</script>
+
+<script client>
+import { extractEventContext, formatCount, formatRelativeTime } from '../native/bug-client'
+
+const propIssue = useReactiveProp('issue', {{ issue }})
+const propEvent = useReactiveProp('event', {{ event }})
+const propEvents = useReactiveProp('events', {{ events }})
+
+const context = derived(() => extractEventContext(propEvent()))
+const recentEvents = derived(() => {
+  const list = propEvents()
+  return Array.isArray(list) ? list.slice(0, 6) : []
+})
+const countLabel = derived(() => formatCount(propIssue()?.count || 0))
+const lastSeenLabel = derived(() => formatRelativeTime(propIssue()?.lastSeen))
+const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
+</script>
+
+@if($native)
+<View :if="propIssue()" class="flex-col gap-[12px]">
+  <View class="flex-row gap-[8px]">
+    <View class="flex-1 p-[10px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="'OCCURRENCES'" />
+      <Text class="pt-[2px] font-bold text-[16px]" style="color: label" :text="countLabel()" />
+    </View>
+    <View class="flex-1 p-[10px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="'LAST SEEN'" />
+      <Text class="pt-[2px] font-semibold text-[13px]" style="color: label" :text="lastSeenLabel()" />
+    </View>
+    <View class="flex-1 p-[10px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="'FIRST SEEN'" />
+      <Text class="pt-[2px] font-semibold text-[13px]" style="color: label" :text="firstSeenLabel()" />
+    </View>
+  </View>
+
+  <View :if="context().metaRows.length > 0" class="flex-col gap-[6px]">
+    <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'EVENT CONTEXT'" />
+    <View class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <View :for="row in context().metaRows" :key="row.label" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px] border-b" style="border-color: separator">
+        <Text class="text-[11px]" style="color: secondaryLabel" :text="row.label" />
+        <Text class="flex-1 font-medium font-mono text-[11px] text-right" style="color: label" :numberOfLines="1" :text="row.value" />
+      </View>
+    </View>
+  </View>
+
+  <View :if="context().tags.length > 0" class="flex-col gap-[6px]">
+    <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'TAGS'" />
+    <View class="flex-row flex-wrap gap-[6px]">
+      <View :for="tag in context().tags" :key="tag.key" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator">
+        <Text class="text-[10px]" style="color: secondaryLabel" :text="tag.key + ':'" />
+        <Text class="font-semibold text-[10px]" style="color: label" :text="tag.value" />
+      </View>
+    </View>
+  </View>
+
+  <View :if="context().breadcrumbs.length > 0" class="flex-col gap-[6px]">
+    <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'BREADCRUMBS (' + context().breadcrumbs.length + ')'" />
+    <View class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <View :for="crumb in context().breadcrumbs" :key="crumb.time + crumb.category + crumb.message" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px] border-b" style="border-color: separator">
+        <Text class="font-bold text-[10px]" style="color: #7c3aed" :text="crumb.category" />
+        <Text class="flex-1 text-[11px]" style="color: label" :numberOfLines="1" :text="crumb.message || crumb.level" />
+        <Text :if="crumb.time" class="font-mono text-[10px]" style="color: secondaryLabel" :text="crumb.time" />
+      </View>
+    </View>
+  </View>
+
+  <View :if="recentEvents().length > 0" class="flex-col gap-[6px]">
+    <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'RECENT EVENTS (' + (propEvents()?.length || 0) + ')'" />
+    <View class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <View :for="ev in recentEvents()" :key="ev.id" class="flex-row items-center justify-between px-[10px] py-[8px] border-b" style="border-color: separator">
+        <Text class="flex-1 font-medium text-[11px]" style="color: label" :numberOfLines="1" :text="(ev.environment || 'production') + (ev.release ? (' · ' + ev.release) : '')" />
+        <Text class="text-[10px]" style="color: secondaryLabel" :text="formatRelativeTime(ev.timestamp)" />
+      </View>
+    </View>
+  </View>
+</View>
+@else
+<div :if="propIssue()" class="space-y-3">
+  <div class="grid gap-2 grid-cols-3">
+    <div class="p-2.5 bg-white dark:bg-zinc-900/60 border border-zinc-200 rounded-lg dark:border-zinc-800">
+      <div class="text-[10px] text-zinc-500 tracking-wide uppercase">Occurrences</div>
+      <div class="mt-0.5 font-bold font-mono text-sm" :text="countLabel()"></div>
+    </div>
+    <div class="p-2.5 bg-white dark:bg-zinc-900/60 border border-zinc-200 rounded-lg dark:border-zinc-800">
+      <div class="text-[10px] text-zinc-500 tracking-wide uppercase">Last seen</div>
+      <div class="mt-1 font-semibold text-xs" :text="lastSeenLabel()"></div>
+    </div>
+    <div class="p-2.5 bg-white dark:bg-zinc-900/60 border border-zinc-200 rounded-lg dark:border-zinc-800">
+      <div class="text-[10px] text-zinc-500 tracking-wide uppercase">First seen</div>
+      <div class="mt-1 font-semibold text-xs" :text="firstSeenLabel()"></div>
+    </div>
+  </div>
+
+  <div :if="context().metaRows.length > 0" class="space-y-1.5">
+    <div class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase">Event context</div>
+    <div class="overflow-hidden text-xs border border-zinc-200 divide-y divide-zinc-200/70 rounded-xl dark:border-zinc-800 dark:divide-zinc-800/70">
+      <div :for="row in context().metaRows" :key="row.label" class="flex gap-3 items-center justify-between px-3 py-2">
+        <span class="shrink-0 text-zinc-500" :text="row.label"></span>
+        <span class="font-mono text-right truncate" :text="row.value"></span>
+      </div>
+    </div>
+  </div>
+
+  <div :if="context().tags.length > 0" class="flex flex-wrap gap-1.5">
+    <span :for="tag in context().tags" :key="tag.key" class="inline-flex gap-1 items-center px-2 py-0.5 text-[11px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 rounded-full dark:border-zinc-700">
+      <span class="text-zinc-500" :text="tag.key + ':'"></span>
+      <span class="font-medium" :text="tag.value"></span>
+    </span>
+  </div>
+
+  <div :if="context().breadcrumbs.length > 0" class="space-y-1.5">
+    <div class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase" :text="'Breadcrumbs (' + context().breadcrumbs.length + ')'"></div>
+    <div class="overflow-hidden text-xs border border-zinc-200 divide-y divide-zinc-200/70 rounded-xl dark:border-zinc-800 dark:divide-zinc-800/70">
+      <div :for="crumb in context().breadcrumbs" :key="crumb.time + crumb.category + crumb.message" class="flex gap-2 items-center justify-between px-3 py-1.5">
+        <span class="shrink-0 font-bold text-[10px] text-violet-500 uppercase" :text="crumb.category"></span>
+        <span class="flex-1 truncate" :text="crumb.message || crumb.level"></span>
+        <span :if="crumb.time" class="shrink-0 font-mono text-[10px] text-zinc-500" :text="crumb.time"></span>
+      </div>
+    </div>
+  </div>
+</div>
+@endif
