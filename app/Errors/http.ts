@@ -28,6 +28,7 @@ import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
 import { extractSentryKey, normalizeSentryEvent, normalizeSentrySession, parseSentryEnvelope } from '../Errors/sentry-envelope'
 import { bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
+import { recordIssueActivity, resolveAutoAssignee, shouldReopenForRelease } from '../Errors/workflow'
 import { ingestUrl } from '../Support/urls'
 import {
   buildAiCliCommand,
@@ -275,6 +276,24 @@ async function storeIngestEvent(
         : fingerprint(errorType, message, stack)
 
   const title = issueTitle(errorType, message)
+  const existingIssue = (await db.unsafe(
+    'SELECT id, status, resolved_in_release, assignee_email, merged_into_issue_id FROM issues WHERE project_id = $1 AND fingerprint = $2 LIMIT 1',
+    [String(projectId), fp],
+  ))?.[0] ?? null
+  const eventRelease = typeof body.release === 'string' && body.release.trim() ? body.release.trim() : null
+  const canReopen = existingIssue?.status === 'resolved'
+    ? shouldReopenForRelease(existingIssue.resolved_in_release, eventRelease)
+    : true
+  const autoAssignee = !existingIssue?.assignee_email
+    ? await resolveAutoAssignee(String(projectId), {
+        culprit: where,
+        stack,
+        url: body.url ?? null,
+        errorType,
+        tags: stored.tags && typeof stored.tags === 'object' ? stored.tags : null,
+      })
+    : null
+
   const rolled = (await db.unsafe(
     `WITH prev AS (
        SELECT status AS prev_status FROM issues
@@ -282,31 +301,52 @@ async function storeIngestEvent(
      ), up AS (
        INSERT INTO issues (
          id, project_id, fingerprint, title, culprit, error_type, level,
-         status, count, users_affected, first_seen, last_seen
+         status, count, users_affected, first_seen, last_seen, assignee_email, substatus
        )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, 'unresolved', 1, 0, $8, $8)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'unresolved', 1, 0, $8, $8, $9, 'new')
        ON CONFLICT (project_id, fingerprint) DO UPDATE SET
          count      = COALESCE(issues.count, 0) + 1,
          last_seen  = GREATEST(issues.last_seen, EXCLUDED.last_seen),
          first_seen = COALESCE(issues.first_seen, EXCLUDED.first_seen),
+         assignee_email = COALESCE(issues.assignee_email, EXCLUDED.assignee_email),
          status     = CASE
-                        WHEN issues.status IS NULL      THEN 'unresolved'
-                        WHEN issues.status = 'resolved' THEN 'unresolved'
+                        WHEN issues.status IS NULL THEN 'unresolved'
+                        WHEN issues.status = 'resolved' AND $10 = TRUE THEN 'unresolved'
                         ELSE issues.status
+                      END,
+         substatus  = CASE
+                        WHEN issues.status = 'resolved' AND $10 = TRUE THEN 'regressed'
+                        ELSE issues.substatus
                       END
        RETURNING id, count, (xmax = 0) AS inserted
      )
      SELECT up.id, up.count, up.inserted, (SELECT prev_status FROM prev) AS prev_status
        FROM up`,
-    [randomId(), String(projectId), fp, title, col255(where), col255(errorType), col255(body.level ?? 'error'), now],
+    [randomId(), String(projectId), fp, title, col255(where), col255(errorType), col255(body.level ?? 'error'), now, autoAssignee, canReopen],
   ))?.[0]
 
   if (!rolled?.id)
     return json({ error: 'could not record issue' }, 500)
 
-  const issueId = String(rolled.id)
+  const issueId = String(existingIssue?.merged_into_issue_id || rolled.id)
   const isNewIssue = rolled.inserted === true
-  const isRegression = !isNewIssue && String(rolled.prev_status ?? '') === 'resolved'
+  const isRegression = !isNewIssue && canReopen && String(rolled.prev_status ?? '') === 'resolved'
+  if (isRegression) {
+    void recordIssueActivity({
+      issueId,
+      projectId: String(projectId),
+      type: 'regressed',
+      data: { release: eventRelease },
+    })
+  }
+  else if (isNewIssue && autoAssignee) {
+    void recordIssueActivity({
+      issueId,
+      projectId: String(projectId),
+      type: 'auto_assigned',
+      data: { assignee_email: autoAssignee },
+    })
+  }
 
   if ((isNewIssue || isRegression) && await allowAlert(String(projectId))) {
     const kind = isNewIssue ? 'new' : 'regression'
