@@ -1,6 +1,7 @@
 <script client>
 import type { AntigravityNeonModel, BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
+  abbreviateLocalPath,
   activeProfile,
   ANTIGRAVITY_MODEL_OPTIONS,
   buildProjectMcpEndpoint,
@@ -135,7 +136,7 @@ const activeWorkspaceDesc = derived(() => {
     return 'Select a discovered local project below or connect manually.'
   const parts = [p.project, p.url.replace(/^https?:\/\//, '')]
   if (p.localPath)
-    parts.push(p.localPath)
+    parts.push(abbreviateLocalPath(p.localPath))
   return parts.filter(Boolean).join(' · ')
 })
 const activeSourceText = derived(() => (profile() ? sourceLabel(profile()?.source) : 'Offline'))
@@ -453,6 +454,7 @@ onMount(() => {
       <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" tone="red" keywords="projects switch local env stacks" />
       <SettingsSidebarItem id="connect" label="Connect" symbol="key.fill" tone="blue" keywords="sign in browser token api key host" />
       <SettingsSidebarItem id="discovery" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="orange" keywords="dotenv folders auto scan stacks" />
+      <SettingsSidebarItem id="editor-ai" label="Editor & AI" symbol="sparkles" tone="purple" keywords="zed cursor vscode antigravity neon gemini model ide custom" />
     </SettingsSidebarGroup>
     <SettingsSidebarGroup>
       <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="refresh interval login startup about update software" />
@@ -729,6 +731,65 @@ onMount(() => {
     </SettingsGroup>
   </SettingsPane>
 
+  <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
+    <SettingsPaneHeader
+      symbol="sparkles"
+      tone="purple"
+      title="Code Editor & AI Resolution"
+      description="Choose which IDE opens crashing stack frames and configure Antigravity Gemini 4 Neon reasoning effort."
+    />
+
+    <SettingsGroup header="Code Editor">
+      <SettingsRow label="Preferred Code Editor" description="Zed uses the zed CLI directly for exact line jumps. You can also cycle IDEs from the Issues top bar." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
+        <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
+          <Pressable
+            :for="ed in editorOptions"
+            :key="'eai-' + ed.id"
+            :testID="'settings-editor-' + ed.id"
+            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+            :style="preferredEditor() === ed.id ? 'background-color: #ea580c' : 'background-color: #80808020'"
+            @click="chooseEditor(ed.id)"
+          >
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            testID="settings-custom-editor-input"
+            class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
+            style="border-color: separator"
+            placeholder="zed {path}:{line}:{col}"
+            :value="customEditorCmd()"
+            @input="customEditorCmd.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #ea580c" @click="saveCustomEditor()">
+            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+    </SettingsGroup>
+
+    <SettingsGroup header="Antigravity AI">
+      <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when clicking Fix with Neon or pressing Cmd+Shift+N." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+        <View class="flex-row gap-[4px] items-center">
+          <Pressable
+            :for="m in neonModelOptions"
+            :key="'eai-m-' + m.id"
+            :testID="'settings-neon-' + m.id"
+            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+            :style="antigravityModel() === m.id ? 'background-color: #4f46e5' : 'background-color: #80808020'"
+            @click="chooseNeonModel(m.id)"
+          >
+            <Text class="font-medium text-[10px]" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
+    </SettingsGroup>
+  </SettingsPane>
+
   <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
     <SettingsGroup header="Sync & Startup">
       <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
@@ -763,50 +824,11 @@ onMount(() => {
           </Pressable>
         </View>
       </SettingsRow>
-      <SettingsRow label="Preferred Code Editor" description="Used when opening crashing files from stack traces or AI Issue Resolution. Zed uses the zed CLI directly for exact line jumps." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
-        <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
-          <Pressable
-            :for="ed in editorOptions"
-            :key="ed.id"
-            :testID="'settings-editor-' + ed.id"
-            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
-            :style="preferredEditor() === ed.id ? 'background-color: #ea580c' : 'background-color: #80808020'"
-            @click="chooseEditor(ed.id)"
-          >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
-          </Pressable>
-        </View>
+      <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="currentPane.set('editor-ai')">
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Configure'" />
+        </Pressable>
       </SettingsRow>
-      <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
-        <View class="flex-row gap-[6px] items-center">
-          <TextInput
-            testID="settings-custom-editor-input"
-            class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
-            style="border-color: separator"
-            placeholder="zed {path}:{line}:{col}"
-            :value="customEditorCmd()"
-            @input="customEditorCmd.set(readEventText($event))"
-          />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #ea580c" @click="saveCustomEditor()">
-            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Save'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow label="Antigravity AI Model" description="Gemini 4 Neon reasoning tier used when launching Fix with Neon from Issue Resolution." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
-        <View class="flex-row gap-[4px] items-center">
-          <Pressable
-            :for="m in neonModelOptions"
-            :key="m.id"
-            :testID="'settings-neon-' + m.id"
-            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
-            :style="antigravityModel() === m.id ? 'background-color: #4f46e5' : 'background-color: #80808020'"
-            @click="chooseNeonModel(m.id)"
-          >
-            <Text class="font-medium text-[10px]" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
       <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
         <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
       </SettingsRow>
@@ -830,6 +852,9 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Quick project switcher" description="Open the searchable project switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch project">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
+      </SettingsRow>
+      <SettingsRow label="Fix issue with Antigravity Neon" description="Launch Antigravity with the configured Gemini 4 Neon model and enriched issue context." setting="shortcut-neon" keywords="keyboard shortcut antigravity neon ai fix">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧N'" />
       </SettingsRow>
       <SettingsRow label="Copy AI Fix Prompt" description="Copy a full AI prompt with stack trace and context for the selected issue." setting="shortcut-ai-prompt" keywords="keyboard shortcut ai prompt copy">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />

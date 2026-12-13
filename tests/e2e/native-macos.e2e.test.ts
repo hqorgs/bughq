@@ -244,6 +244,22 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
       ],
     }
 
+    const ingestRulesState: Record<string, unknown> = {
+      filter_bots: true,
+      filter_extensions: true,
+      filter_localhost: false,
+      filter_legacy_browsers: false,
+      pii_scrubbing: true,
+      spike_limit_per_min: 0,
+      sample_rate: 1,
+    }
+    const cronMonitorsState = [
+      { id: 'cm_1', slug: 'nightly-billing', name: 'Nightly Billing', schedule: '0 2 * * *', status: 'ok', computed_status: 'ok' },
+    ]
+    const uptimeMonitorsState = [
+      { id: 'um_1', name: 'BugHQ API', url: 'https://bughq.org/health', status: 'up', last_latency_ms: 38 },
+    ]
+
     await stacks.withServer({
       fetch: async (req) => {
         const url = new URL(req.url)
@@ -260,15 +276,34 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             n_plus_one: [{ query: 'SELECT * FROM items WHERE order_id = ?', count: 14, totalDurationMs: 185 }],
           })
         }
+        if (url.pathname === '/api/projects/bughq-e2e/ingest-rules') {
+          if (req.method === 'PATCH') {
+            const patch = await req.json().catch(() => ({})) as Record<string, unknown>
+            Object.assign(ingestRulesState, patch)
+            return Response.json({ rules: ingestRulesState })
+          }
+          return Response.json({ rules: ingestRulesState })
+        }
         if (url.pathname === '/api/projects/bughq-e2e/cron-monitors') {
-          return Response.json({
-            monitors: [{ id: 'cm_1', slug: 'nightly-billing', name: 'Nightly Billing', schedule: '0 2 * * *', status: 'ok', computed_status: 'ok' }],
-          })
+          if (req.method === 'POST') {
+            const body = await req.json().catch(() => ({})) as { slug?: string, name?: string, schedule?: string }
+            const created = { id: `cm_${Date.now()}`, slug: body.slug || 'custom', name: body.name || 'Custom Cron', schedule: body.schedule || '0 * * * *', status: 'ok', computed_status: 'ok' }
+            cronMonitorsState.push(created)
+            return Response.json({ monitor: created }, { status: 201 })
+          }
+          return Response.json({ monitors: cronMonitorsState })
         }
         if (url.pathname === '/api/projects/bughq-e2e/uptime-monitors') {
-          return Response.json({
-            monitors: [{ id: 'um_1', name: 'BugHQ API', url: 'https://bughq.org/health', status: 'up', last_latency_ms: 38 }],
-          })
+          if (req.method === 'POST') {
+            const body = await req.json().catch(() => ({})) as { name?: string, url?: string }
+            const created = { id: `um_${Date.now()}`, name: body.name || 'Custom Endpoint', url: body.url || 'https://bughq.org', status: 'up', last_latency_ms: 41 }
+            uptimeMonitorsState.push(created)
+            return Response.json({ monitor: created }, { status: 201 })
+          }
+          return Response.json({ monitors: uptimeMonitorsState })
+        }
+        if (url.pathname.match(/^\/api\/projects\/bughq-e2e\/uptime-monitors\/[^/]+\/check$/) && req.method === 'POST') {
+          return Response.json({ status: 'up', latency_ms: 27 })
         }
         if (url.pathname === '/api/projects/bughq-e2e/replays') {
           return Response.json({
@@ -533,17 +568,29 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('nav-hotspots')
           await app.waitForText('Top Crashing Files')
           await app.waitForText('Velocity Leaders')
+          await app.waitForText('Open Priority Breakdown')
 
-          // 9. Verify new Observability section (APM P95, Web Vitals, N+1 SQL, Cron Monitors, Replays, Feedback)
+          // 9. Verify Observability section (APM P95, Web Vitals, N+1 SQL, live Uptime Ping, inline + Add Monitor, Replays, Feedback)
           await app.press('nav-observability')
           await app.waitForText('420ms')
           await app.waitForText('1850ms LCP')
           await app.waitForText('N+1 SQL QUERIES DETECTED')
           await app.waitForText('Nightly Billing')
           await app.waitForText('Checkout button froze on Safari')
+          await app.press('ping-uptime-um_1')
+          await app.waitForText('Uptime check: UP (27ms)')
+          await app.press('toggle-add-monitor')
+          await app.fill('new-monitor-name', 'Checkout Worker')
+          await app.fill('new-monitor-target', 'https://bughq.org/api/health')
+          await app.press('new-monitor-save')
+          await app.waitForText('Checkout Worker')
 
+          // 10. Verify Quotas, Inbound Filter toggle, and Drop-In Sentry DSN / MCP / SDK setup card
           await app.press('nav-quotas')
-          await app.waitForText('Quotas')
+          await app.waitForText('Inbound Filters & PII Scrubbing')
+          await app.waitForText('Drop-In SDK, Sentry DSN & MCP')
+          await app.press('rule-localhost')
+          await app.waitForText('Localhost: Filtered')
           app.assertNoErrors().assertNoSessionError().assertPureNative()
         })
       }

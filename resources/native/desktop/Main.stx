@@ -1,12 +1,19 @@
 <script client>
-import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor } from '../bug-client'
+import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
 import {
+  abbreviateLocalPath,
   activeProfile,
   buildAiFixPrompt,
+  buildBrowserSdkSnippet,
   buildIssuesDigestMarkdown,
+  buildNPlusOneFixPrompt,
+  buildProjectMcpEndpoint,
+  buildProjectSentryDsn,
   bulkUpdateIssueStatus,
   computeHealthScore,
   computeIssueBurnRate,
+  createProjectCronMonitor,
+  createProjectUptimeMonitor,
   cyclePreferredEditor,
   DEFAULT_BUG_URL,
   detectIssueVelocity,
@@ -15,11 +22,15 @@ import {
   fetchIssueComments,
   fetchIssueDetail,
   fetchLocalCapabilities,
+  fetchProjectIngestRules,
   fetchProjectObservability,
+  formatAntigravityModelShort,
   formatCount,
   formatEditorName,
   formatRelativeTime,
+  getAntigravityModel,
   getPreferredEditor,
+  launchLocalAiCli,
   loadProfiles,
   maskBugKey,
   matchesIssueSearchQuery,
@@ -42,8 +53,10 @@ import {
   summarizeIssueCounts,
   syncLocalBugProjects,
   topAppFrame,
+  triggerProjectUptimeCheck,
   updateIssueStatus,
   updateIssueWorkflow,
+  updateProjectIngestRules,
   verifyAndSaveKey,
 } from '../bug-client'
 import {
@@ -177,10 +190,200 @@ const refreshTickCount = state(0)
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const installedEditors = state<PreferredEditor[]>([])
 const activeEditorLabel = derived(() => formatEditorName(activeEditor()))
+const assigneeDraft = state('')
+const ingestRules = state<ProjectIngestRules | null>(null)
+const ingestRuleBusy = state(false)
+const copiedSetup = state('')
+const obsNotice = state('')
+const addMonitorOpen = state(false)
+const newMonitorKind = state<'uptime' | 'cron'>('uptime')
+const newMonitorName = state('')
+const newMonitorTarget = state('')
+const monitorBusy = state(false)
+const checkingMonitorId = state('')
+const resetCopiedSetup = useTimeout(() => {
+  copiedSetup.set('')
+  obsNotice.set('')
+}, 2400)
+resetCopiedSetup.stop()
 
 function cycleHeaderEditor(): void {
   const next = cyclePreferredEditor(installedEditors())
   activeEditor.set(next)
+}
+
+const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
+const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
+const browserSdkSnippet = derived(() => buildBrowserSdkSnippet(profile()))
+
+async function copySetupValue(kind: string, value: string): Promise<void> {
+  if (!value)
+    return
+  if (await copyToClipboard(value)) {
+    copiedSetup.set(kind)
+    resetCopiedSetup.start()
+  }
+}
+
+async function refreshIngestRules(): Promise<void> {
+  const current = profile()
+  if (!current)
+    return
+  const rules = await fetchProjectIngestRules(current)
+  if (rules)
+    ingestRules.set(rules)
+}
+
+async function toggleIngestRule(key: 'filter_bots' | 'filter_extensions' | 'filter_localhost' | 'pii_scrubbing'): Promise<void> {
+  const current = profile()
+  const cur = ingestRules()
+  if (!current || !cur || ingestRuleBusy())
+    return
+  ingestRuleBusy.set(true)
+  try {
+    const next = await updateProjectIngestRules(current, { [key]: !cur[key] })
+    ingestRules.set(next)
+  }
+  catch {
+    // Keep previous state on error
+  }
+  finally {
+    ingestRuleBusy.set(false)
+  }
+}
+
+async function saveSelectedAssignee(emailOverride?: string | null): Promise<void> {
+  const current = profile()
+  const issue = selectedIssue()
+  if (!current || !issue || actionBusy())
+    return
+  const nextEmail = emailOverride !== undefined
+    ? emailOverride
+    : (assigneeDraft().trim() || null)
+  actionBusy.set(true)
+  try {
+    await updateIssueWorkflow(current, issue.id, { assignee_email: nextEmail })
+    const updated = { ...issue, assigneeEmail: nextEmail }
+    selectedIssue.set(updated)
+    issues.set(issues().map(i => i.id === issue.id ? updated : i))
+    assigneeDraft.set(nextEmail || '')
+    actionFeedback.set(nextEmail ? `Assigned to ${nextEmail}.` : 'Cleared issue assignee.')
+  }
+  catch (err) {
+    actionFeedback.set(err instanceof Error ? err.message : 'Could not update assignee.')
+  }
+  finally {
+    actionBusy.set(false)
+  }
+}
+
+async function fixIssueWithNeon(targetIssue?: BugIssue | null): Promise<void> {
+  const issue = targetIssue ?? selectedIssue()
+  if (!issue)
+    return
+  const model = getAntigravityModel()
+  const prompt = buildAiFixPrompt({
+    issue,
+    event: issue.id === selectedIssue()?.id ? latestSelectedEvent() : null,
+    projectName: profileName(),
+    projectSlug: profileProject(),
+    localPath: profile()?.localPath || '',
+    issueUrl: profile() ? `${profile()!.url.replace(/\/+$/, '')}/issues/${encodeURIComponent(issue.id)}` : '',
+  })
+  const launched = await launchLocalAiCli({
+    tool: 'agy',
+    model,
+    prompt,
+    localPath: profile()?.localPath || undefined,
+  })
+  if (launched.ok) {
+    actionFeedback.set(launched.mode === 'app'
+      ? `Opened Antigravity (${formatAntigravityModelShort(model)}) with Neon prompt copied.`
+      : `Launched Antigravity (${formatAntigravityModelShort(model)}) in ${launched.terminal || 'Terminal'}.`)
+    return
+  }
+  if (await copyToClipboard(prompt))
+    actionFeedback.set(`Copied ${formatAntigravityModelShort(model)} fix prompt to clipboard.`)
+}
+
+async function fixNPlusOneWithNeon(finding: { query: string, count: number, totalDurationMs: number }): Promise<void> {
+  const model = getAntigravityModel()
+  const prompt = buildNPlusOneFixPrompt({
+    query: finding.query,
+    count: finding.count,
+    totalDurationMs: finding.totalDurationMs,
+    projectName: profileName(),
+    localPath: profile()?.localPath || '',
+  })
+  const launched = await launchLocalAiCli({
+    tool: 'agy',
+    model,
+    prompt,
+    localPath: profile()?.localPath || undefined,
+  })
+  if (launched.ok) {
+    obsNotice.set(launched.mode === 'app'
+      ? `Opened Antigravity (${formatAntigravityModelShort(model)}) with N+1 SQL fix prompt copied.`
+      : `Launched Antigravity (${formatAntigravityModelShort(model)}) in ${launched.terminal || 'Terminal'}.`)
+    resetCopiedSetup.start()
+    return
+  }
+  if (await copyToClipboard(prompt)) {
+    obsNotice.set(`Copied N+1 SQL fix prompt (${formatAntigravityModelShort(model)}) to clipboard.`)
+    resetCopiedSetup.start()
+  }
+}
+
+async function pingUptimeMonitor(monitorId: string): Promise<void> {
+  const current = profile()
+  if (!current || checkingMonitorId())
+    return
+  checkingMonitorId.set(monitorId)
+  try {
+    const res = await triggerProjectUptimeCheck(current, monitorId)
+    obsNotice.set(`Uptime check: ${res.status.toUpperCase()}${res.latencyMs != null ? ` (${Math.round(res.latencyMs)}ms)` : ''}`)
+    resetCopiedSetup.start()
+    await refreshObservability()
+  }
+  catch (err) {
+    obsNotice.set(err instanceof Error ? err.message : 'Uptime check failed.')
+    resetCopiedSetup.start()
+  }
+  finally {
+    checkingMonitorId.set('')
+  }
+}
+
+async function submitNewMonitor(): Promise<void> {
+  const current = profile()
+  const name = newMonitorName().trim()
+  const target = newMonitorTarget().trim()
+  if (!current || !name || !target || monitorBusy())
+    return
+  monitorBusy.set(true)
+  try {
+    if (newMonitorKind() === 'uptime') {
+      await createProjectUptimeMonitor(current, { name, url: target, interval_seconds: 60 })
+      obsNotice.set(`Created uptime monitor "${name}".`)
+    }
+    else {
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || `cron-${Date.now()}`
+      await createProjectCronMonitor(current, { slug, name, schedule: target })
+      obsNotice.set(`Created cron monitor "${name}".`)
+    }
+    newMonitorName.set('')
+    newMonitorTarget.set('')
+    addMonitorOpen.set(false)
+    resetCopiedSetup.start()
+    await refreshObservability()
+  }
+  catch (err) {
+    obsNotice.set(err instanceof Error ? err.message : 'Could not create monitor.')
+    resetCopiedSetup.start()
+  }
+  finally {
+    monitorBusy.set(false)
+  }
 }
 const refreshIntervalLabel = derived(() => {
   const sec = getRefreshIntervalSec()
@@ -206,7 +409,7 @@ const filteredProfiles = derived(() => {
 })
 const profileHost = derived(() => {
   const p = profile()
-  return p ? (p.localPath || p.url.replace(/^https?:\/\//, '')) : 'Sign in to sync BugHQ'
+  return p ? (p.localPath ? abbreviateLocalPath(p.localPath) : p.url.replace(/^https?:\/\//, '')) : 'Sign in to sync BugHQ'
 })
 const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_BUG_URL}/dashboard`)
 const selectedIssueUrl = derived(() => {
@@ -257,6 +460,42 @@ const sortByLabel = derived(() => {
 })
 
 const healthScore = derived(() => computeHealthScore(counts().unresolved, counts().total))
+const healthRingBorderColor = derived(() => {
+  const s = healthScore()
+  if (s >= 90)
+    return '#34d399'
+  if (s >= 70)
+    return '#fbbf24'
+  return '#fb7185'
+})
+
+const priorityDistribution = derived(() => {
+  let critical = 0
+  let high = 0
+  let medium = 0
+  let low = 0
+  for (const item of issues()) {
+    if (item.status !== 'unresolved')
+      continue
+    const p = item.priority || (item.level === 'fatal' ? 'critical' : item.level === 'error' ? 'high' : 'medium')
+    if (p === 'critical')
+      critical++
+    else if (p === 'high')
+      high++
+    else if (p === 'low')
+      low++
+    else
+      medium++
+  }
+  const total = Math.max(1, critical + high + medium + low)
+  return [
+    { id: 'critical', label: 'Critical', count: critical, color: '#e11d48', pct: Math.max(critical ? 8 : 0, Math.round((critical / total) * 100)) },
+    { id: 'high', label: 'High', count: high, color: '#ea580c', pct: Math.max(high ? 8 : 0, Math.round((high / total) * 100)) },
+    { id: 'medium', label: 'Medium', count: medium, color: '#2563eb', pct: Math.max(medium ? 8 : 0, Math.round((medium / total) * 100)) },
+    { id: 'low', label: 'Low', count: low, color: '#64748b', pct: Math.max(low ? 8 : 0, Math.round((low / total) * 100)) },
+  ]
+})
+
 const healthLabel = derived(() => {
   const score = healthScore()
   if (score >= 90)
@@ -543,6 +782,7 @@ async function refresh(): Promise<void> {
         selectedIssue.set(updated)
     }
     void refreshObservability()
+    void refreshIngestRules()
   }
   catch (err) {
     errorText.set(err instanceof Error ? err.message : 'Failed to load BugHQ issues.')
@@ -555,6 +795,7 @@ async function refresh(): Promise<void> {
 async function openIssue(issue: BugIssue): Promise<void> {
   activeSection.set('issues')
   selectedIssue.set(issue)
+  assigneeDraft.set(issue.assigneeEmail || '')
   selectedEvents.set([])
   selectedComments.set([])
   commentDraft.set('')
@@ -883,6 +1124,7 @@ onMount(() => {
         { id: 'next-issue', label: 'Next Issue', shortcut: 'cmd+down', icon: 'chevron.down' },
         { separator: true },
         { id: 'open-editor', label: 'Open Crashing File in Editor', shortcut: 'cmd+shift+e', icon: 'chevron.left.forwardslash.chevron.right' },
+        { id: 'fix-with-neon', label: 'Fix Issue with Antigravity Neon', shortcut: 'cmd+shift+n', icon: 'bolt.fill' },
         { id: 'copy-ai-prompt', label: 'Copy AI Fix Prompt', shortcut: 'cmd+shift+c', icon: 'sparkles' },
         { id: 'toggle-resolve', label: 'Resolve / Reopen Issue', shortcut: 'cmd+shift+r', icon: 'checkmark.circle' },
         { id: 'snooze-issue', label: 'Snooze Issue (24h)', shortcut: 'cmd+shift+s', icon: 'moon.zzz' },
@@ -910,6 +1152,8 @@ onMount(() => {
       toggleSwitcher()
     else if (id === 'copy-ai-prompt')
       void copySelectedAiPrompt()
+    else if (id === 'fix-with-neon')
+      void fixIssueWithNeon()
     else if (id === 'open-editor')
       openSelectedCrashInEditor()
     else if (id === 'toggle-resolve')
@@ -952,6 +1196,7 @@ onMount(() => {
     else if (id === 'nav-quotas') {
       switcherOpen.set(false)
       activeSection.set('quotas')
+      void refreshIngestRules()
     }
   })
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
@@ -960,7 +1205,9 @@ onMount(() => {
       return
     installedEditors.set(caps.editors)
     activeEditor.set(getPreferredEditor())
-  }).catch(() => {})
+  }).catch(() => {}).finally(() => {
+    void syncAndRefresh(false)
+  })
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
@@ -986,7 +1233,6 @@ onMount(() => {
         issues.set([])
     }
   })
-  void syncAndRefresh(false)
   return () => {
     stopPolling()
     autoRefreshTicker.pause()
@@ -1303,7 +1549,7 @@ onMount(() => {
         <!-- Connected Overview Hub (SystemCleaner Stage + Glass Cards) -->
         <View :if="profile()" class="flex-col gap-[24px]">
           <View class="flex-row gap-[28px] items-center pt-[6px]">
-            <View class="gap-[2px] items-center justify-center h-[132px] w-[132px] border-[10px] rounded-full" style="background-color: #00000028; border-color: #ffffff44">
+            <View class="gap-[2px] items-center justify-center h-[132px] w-[132px] border-[10px] rounded-full" :style="'background-color: #00000028; border-color: ' + healthRingBorderColor()">
               <Text class="font-bold text-[34px] text-center" style="color: #ffffff" :text="String(healthScore())" />
               <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="healthLabel()" />
             </View>
@@ -1462,7 +1708,13 @@ onMount(() => {
                 </View>
                 <Text class="flex-1 font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="spike.title" />
               </View>
-              <Text class="font-semibold text-[11px]" style="color: #fda4af" :text="formatCount(spike.count) + 'x'" />
+              <View class="flex-row gap-[8px] items-center shrink-0">
+                <Text class="font-semibold text-[11px]" style="color: #fda4af" :text="formatCount(spike.count) + 'x'" />
+                <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #4f46e5" @click.stop="fixIssueWithNeon(spike)">
+                  <Icon symbol="bolt.fill" class="h-[9px] w-[9px]" style="color: #ffffff" />
+                  <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Fix with Neon'" />
+                </Pressable>
+              </View>
             </Pressable>
           </View>
 
@@ -1513,6 +1765,30 @@ onMount(() => {
                 </View>
                 <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="formatCount(item.count) + 'x'" />
                 <Icon symbol="chevron.right" class="h-[10px] w-[10px]" style="color: #ffffff80" />
+              </View>
+            </Pressable>
+          </View>
+        </View>
+
+        <View class="flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-semibold text-[14px]" style="color: label" :text="'Open Priority Breakdown'" />
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Click any tier to filter Issues'" />
+          </View>
+          <View class="flex-row gap-[12px]">
+            <Pressable
+              :for="tier in priorityDistribution()"
+              :key="tier.id"
+              class="flex-1 flex-col gap-[6px] p-[12px] border rounded-[10px]"
+              style="background-color: windowBackground; border-color: separator"
+              @click="filterByQuery('priority:' + tier.id)"
+            >
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[12px]" style="color: label" :text="tier.label" />
+                <Text class="font-bold font-mono text-[13px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
+              </View>
+              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: controlBackground">
+                <View class="h-[5px] rounded-full" :style="'background-color: ' + tier.color + '; width: ' + tier.pct + '%'" />
               </View>
             </Pressable>
           </View>
@@ -1816,6 +2092,7 @@ onMount(() => {
                 :event="latestSelectedEvent()"
                 :events="selectedEvents()"
                 :onSelectEvent="selectEventAt"
+                :onFilterQuery="filterByQuery"
               />
 
               <!-- Priority, Assignee, and Discussion Comments -->
@@ -1837,6 +2114,22 @@ onMount(() => {
                   </Pressable>
                   <Pressable testID="priority-critical" class="px-[7px] h-[20px] items-center justify-center border rounded-full" :style="selectedIssue()?.priority === 'critical' ? 'background-color: #e11d4824; border-color: #e11d48' : 'border-color: separator'" @click="setSelectedPriority('critical')">
                     <Text class="font-semibold text-[9px]" style="color: label" :text="'Critical'" />
+                  </Pressable>
+                </View>
+                <View class="flex-row gap-[6px] items-center">
+                  <TextInput
+                    testID="assignee-input"
+                    class="flex-1 px-[8px] h-[26px] text-[11px] border rounded-[7px]"
+                    style="border-color: separator; background-color: controlBackground"
+                    placeholder="Assign owner email (e.g. chris@bughq.org)..."
+                    :value="assigneeDraft()"
+                    @input="assigneeDraft.set(readEventText($event))"
+                  />
+                  <Pressable testID="assignee-submit" class="px-[9px] h-[26px] items-center justify-center border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="saveSelectedAssignee()">
+                    <Text class="font-semibold text-[10px]" style="color: label" :text="'Assign'" />
+                  </Pressable>
+                  <Pressable :if="selectedIssue()?.assigneeEmail" class="px-[7px] h-[26px] items-center justify-center border rounded-[7px]" style="border-color: separator" @click="saveSelectedAssignee(null)">
+                    <Text class="font-medium text-[10px]" style="color: secondaryLabel" :text="'Clear'" />
                   </Pressable>
                 </View>
                 <View :if="selectedComments().length > 0" class="flex-col gap-[6px]">
@@ -1913,7 +2206,7 @@ onMount(() => {
                 <View class="flex-row gap-[6px] items-center shrink-0">
                   <Text class="font-semibold text-[11px]" style="color: #7c3aed" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
                   <Pressable class="px-[7px] h-[20px] items-center justify-center border rounded-[5px]" style="border-color: separator; background-color: windowBackground" @click="openFileInEditor(row.file, row.line, null, profile()?.localPath || '')">
-                    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Open'" />
+                    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Open in ' + activeEditorLabel()" />
                   </Pressable>
                 </View>
               </View>
@@ -1933,6 +2226,30 @@ onMount(() => {
               </View>
               <View class="overflow-hidden h-[5px] rounded-full" style="background-color: windowBackground">
                 <View class="h-[5px] rounded-full" :style="(row.badge?.kind === 'spike' ? 'background-color: #e11d48' : 'background-color: #7c3aed') + '; width: ' + row.pct + '%'" />
+              </View>
+            </Pressable>
+          </View>
+        </View>
+
+        <View class="flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-semibold text-[14px]" style="color: label" :text="'Open Priority Breakdown'" />
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Click any tier to filter Issues'" />
+          </View>
+          <View class="flex-row gap-[12px]">
+            <Pressable
+              :for="tier in priorityDistribution()"
+              :key="tier.id"
+              class="flex-1 flex-col gap-[6px] p-[12px] border rounded-[10px]"
+              style="background-color: windowBackground; border-color: separator"
+              @click="filterByQuery('priority:' + tier.id)"
+            >
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[12px]" style="color: label" :text="tier.label" />
+                <Text class="font-bold font-mono text-[13px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
+              </View>
+              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: controlBackground">
+                <View class="h-[5px] rounded-full" :style="'background-color: ' + tier.color + '; width: ' + tier.pct + '%'" />
               </View>
             </Pressable>
           </View>
@@ -1977,17 +2294,61 @@ onMount(() => {
               </View>
               <Text class="font-bold font-mono text-[12px]" style="color: #4f46e5" :text="Math.round(tx.duration_ms) + 'ms'" />
             </View>
-            <View :if="observability().nPlusOne.length > 0" class="flex-col gap-[4px] mt-[6px] p-[10px] rounded-[8px]" style="background-color: #e11d4816">
-              <Text class="font-bold text-[10px]" style="color: #e11d48" :text="'N+1 SQL QUERIES DETECTED'" />
+            <View :if="observability().nPlusOne.length > 0" class="flex-col gap-[6px] mt-[6px] p-[10px] rounded-[8px]" style="background-color: #e11d4816">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-bold text-[10px]" style="color: #e11d48" :text="'N+1 SQL QUERIES DETECTED'" />
+                <Text class="text-[9px]" style="color: secondaryLabel" :text="'Optimize with Antigravity Neon'" />
+              </View>
               <View :for="q in observability().nPlusOne" :key="q.query" class="flex-row items-center justify-between gap-[8px]">
                 <Text class="flex-1 font-mono text-[10px]" style="color: label" :numberOfLines="1" :text="q.query" />
                 <Text class="font-bold font-mono text-[10px]" style="color: #e11d48" :text="q.count + 'x · ' + Math.round(q.totalDurationMs) + 'ms'" />
+                <Pressable testID="fix-nplusone-neon" class="flex-row gap-[3px] items-center px-[7px] h-[20px] rounded-[5px]" style="background-color: #4f46e5" @click="fixNPlusOneWithNeon(q)">
+                  <Icon symbol="bolt.fill" class="h-[8px] w-[8px]" style="color: #ffffff" />
+                  <Text class="font-semibold text-[9px]" style="color: #ffffff" :text="'Fix'" />
+                </Pressable>
               </View>
             </View>
           </View>
 
           <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Cron Monitors & Uptime Checks'" />
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[14px]" style="color: label" :text="'Cron Monitors & Uptime Checks'" />
+              <Pressable testID="toggle-add-monitor" class="px-[8px] h-[22px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="addMonitorOpen.set(!addMonitorOpen())">
+                <Text class="font-semibold text-[10px]" style="color: #4f46e5" :text="addMonitorOpen() ? 'Cancel' : '+ Add Monitor'" />
+              </Pressable>
+            </View>
+            <Text :if="obsNotice()" class="font-medium text-[11px]" style="color: #059669" :text="obsNotice()" />
+            <View :if="addMonitorOpen()" class="flex-col gap-[6px] p-[10px] border rounded-[8px]" style="background-color: windowBackground; border-color: separator">
+              <View class="flex-row gap-[4px] items-center">
+                <Pressable class="px-[8px] h-[22px] items-center justify-center rounded-[5px]" :style="newMonitorKind() === 'uptime' ? 'background-color: #4f46e5' : 'background-color: #80808020'" @click="newMonitorKind.set('uptime')">
+                  <Text class="font-semibold text-[10px]" :style="newMonitorKind() === 'uptime' ? 'color: #ffffff' : 'color: label'" :text="'Uptime URL'" />
+                </Pressable>
+                <Pressable class="px-[8px] h-[22px] items-center justify-center rounded-[5px]" :style="newMonitorKind() === 'cron' ? 'background-color: #4f46e5' : 'background-color: #80808020'" @click="newMonitorKind.set('cron')">
+                  <Text class="font-semibold text-[10px]" :style="newMonitorKind() === 'cron' ? 'color: #ffffff' : 'color: label'" :text="'Cron Job'" />
+                </Pressable>
+              </View>
+              <TextInput
+                testID="new-monitor-name"
+                class="px-[8px] h-[26px] text-[11px] border rounded-[6px]"
+                style="border-color: separator; background-color: controlBackground"
+                placeholder="Monitor name (e.g. API Health or Nightly Sync)"
+                :value="newMonitorName()"
+                @input="newMonitorName.set(readEventText($event))"
+              />
+              <View class="flex-row gap-[6px] items-center">
+                <TextInput
+                  testID="new-monitor-target"
+                  class="flex-1 px-[8px] h-[26px] font-mono text-[11px] border rounded-[6px]"
+                  style="border-color: separator; background-color: controlBackground"
+                  :placeholder="newMonitorKind() === 'uptime' ? 'https://api.example.com/health' : '0 * * * *'"
+                  :value="newMonitorTarget()"
+                  @input="newMonitorTarget.set(readEventText($event))"
+                />
+                <Pressable testID="new-monitor-save" class="px-[10px] h-[26px] items-center justify-center rounded-[6px]" style="background-color: #4f46e5" @click="submitNewMonitor()">
+                  <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="monitorBusy() ? '...' : 'Create'" />
+                </Pressable>
+              </View>
+            </View>
             <Text :if="observability().cronMonitors.length === 0 && observability().uptimeMonitors.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No Cron or Uptime monitors configured yet.'" />
             <View :for="cm in observability().cronMonitors" :key="cm.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
               <View class="flex-1 min-w-0 pr-[8px]">
@@ -1996,12 +2357,17 @@ onMount(() => {
               </View>
               <Text class="font-bold text-[10px]" :style="(cm.computed_status || cm.status) === 'ok' ? 'color: #059669' : 'color: #e11d48'" :text="String(cm.computed_status || cm.status).toUpperCase()" />
             </View>
-            <View :for="um in observability().uptimeMonitors" :key="um.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0 pr-[8px]">
+            <View :for="um in observability().uptimeMonitors" :key="um.id" class="flex-row items-center justify-between gap-[8px] py-[6px] border-t" style="border-color: separator">
+              <View class="flex-1 min-w-0">
                 <Text class="font-semibold text-[12px]" style="color: label" :numberOfLines="1" :text="um.name" />
                 <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="um.url" />
               </View>
-              <Text class="font-bold text-[10px]" :style="um.status === 'up' ? 'color: #059669' : 'color: #e11d48'" :text="um.status.toUpperCase() + (um.last_latency_ms ? (' · ' + Math.round(um.last_latency_ms) + 'ms') : '')" />
+              <View class="flex-row gap-[6px] items-center shrink-0">
+                <Text class="font-bold text-[10px]" :style="um.status === 'up' ? 'color: #059669' : 'color: #e11d48'" :text="um.status.toUpperCase() + (um.last_latency_ms ? (' · ' + Math.round(um.last_latency_ms) + 'ms') : '')" />
+                <Pressable :testID="'ping-uptime-' + um.id" class="px-[7px] h-[20px] items-center justify-center border rounded-[5px]" style="border-color: separator; background-color: windowBackground" @click="pingUptimeMonitor(um.id)">
+                  <Text class="font-medium text-[9px]" style="color: label" :text="checkingMonitorId() === um.id ? '...' : 'Ping'" />
+                </Pressable>
+              </View>
             </View>
           </View>
         </View>
@@ -2070,6 +2436,66 @@ onMount(() => {
             </View>
             <View class="overflow-hidden h-[7px] rounded-full" style="background-color: windowBackground">
               <View class="h-[7px] rounded-full" :style="'background-color: #0d9488; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- Ingest Protection & Drop-In SDK Setup (2-Column Grid) -->
+        <View :if="profile()" class="flex-row gap-[16px]">
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[14px]" style="color: label" :text="'Inbound Filters & PII Scrubbing'" />
+              <Text class="font-mono text-[10px]" style="color: #0d9488" :text="ingestRules() ? ('Sample ' + Math.round((ingestRules()?.sample_rate ?? 1) * 100) + '%') : 'Default'" />
+            </View>
+            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Drop noisy events before quota metering and scrub credit cards, emails, and SSNs server-side.'" />
+            <View class="flex-col gap-[6px]">
+              <View class="flex-row gap-[6px]">
+                <Pressable testID="rule-bots" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_bots ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_bots')">
+                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_bots ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_bots ?? true) ? 'Bots: Filtered' : 'Bots: Allowed'" />
+                </Pressable>
+                <Pressable testID="rule-extensions" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_extensions ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_extensions')">
+                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_extensions ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_extensions ?? true) ? 'Extensions: Filtered' : 'Extensions: Allowed'" />
+                </Pressable>
+              </View>
+              <View class="flex-row gap-[6px]">
+                <Pressable testID="rule-localhost" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_localhost ?? false) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_localhost')">
+                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_localhost ?? false) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_localhost ?? false) ? 'Localhost: Filtered' : 'Localhost: Allowed'" />
+                </Pressable>
+                <Pressable testID="rule-pii" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('pii_scrubbing')">
+                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.pii_scrubbing ?? true) ? 'PII Scrub: On' : 'PII Scrub: Off'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[14px]" style="color: label" :text="'Drop-In SDK, Sentry DSN & MCP'" />
+            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: label" :text="'Sentry Drop-In DSN'" />
+                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="sentryDsnText()" />
+              </View>
+              <Pressable testID="quotas-copy-dsn" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('dsn', sentryDsnText())">
+                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'dsn' ? 'Copied' : 'Copy DSN'" />
+              </Pressable>
+            </View>
+            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: label" :text="'BugHQ MCP Server (AI Agents)'" />
+                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="mcpEndpointText()" />
+              </View>
+              <Pressable testID="quotas-copy-mcp" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('mcp', mcpEndpointText())">
+                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'mcp' ? 'Copied' : 'Copy MCP'" />
+              </Pressable>
+            </View>
+            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: label" :text="'Browser SDK (<script>)'" />
+                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="browserSdkSnippet()" />
+              </View>
+              <Pressable testID="quotas-copy-sdk" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('sdk', browserSdkSnippet())">
+                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'sdk' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'sdk' ? 'Copied' : 'Copy SDK'" />
+              </Pressable>
             </View>
           </View>
         </View>
