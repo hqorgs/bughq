@@ -136,7 +136,7 @@ export function statusTone(status: string | null | undefined): { label: string, 
 }
 
 function isVendorFile(file: string): boolean {
-  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i.test(file)
+  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|[\\/]site-packages[\\/]|[\\/]dist-packages[\\/]|[\\/]usr[\\/]lib[\\/]python|[\\/]go[\\/]src[\\/]runtime[\\/]|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i.test(file)
 }
 
 function cleanFilePath(file: string): string {
@@ -212,30 +212,108 @@ export function parseStackTrace(
 
   const ensureGroup = (): ParsedStackException => current ?? pushHeader(`${fallbackType || 'Error'}: ${fallbackMessage || ''}`, false)
 
-  for (const rawLine of rawStack.split('\n')) {
+  const rawLines = rawStack.split('\n')
+  let pendingGoFunc = ''
+  let lastWasPythonFrame = false
+
+  for (const rawLine of rawLines) {
     const line = rawLine.replace(/\s+$/, '')
-    if (!line.trim())
+    if (!line.trim()) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
       continue
+    }
+    if (/^Traceback \(most recent call last\):$/i.test(line.trim())) {
+      lastWasPythonFrame = false
+      continue
+    }
     const cause = line.match(/^Caused by:\s*(.*)$/i)
     if (cause) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
       current = pushHeader(cause[1] ?? '', true)
+      continue
+    }
+    // Python: `  File "/app/views.py", line 42, in handle_request`
+    const pyFrame = line.match(/^\s*File "([^"]+)", line (\d+)(?:, in (.+))?$/)
+    if (pyFrame) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = true
+      current = ensureGroup()
+      current.frames.push(buildFrame(pyFrame[3] ?? '<module>', `${pyFrame[1]}:${pyFrame[2]}`))
+      continue
+    }
+    // PHP: `#0 /var/www/app/Order.php(42): OrderService->charge()`
+    const phpFrame = line.match(/^\s*#\d+\s+([^(\s]+)\((\d+)\):\s*(.+)$/)
+    if (phpFrame) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      current.frames.push(buildFrame(phpFrame[3] ?? '', `${phpFrame[1]}:${phpFrame[2]}`))
+      continue
+    }
+    // Swift / Apple crash frame: `0   MyApp  0x0000000104a1b2c0 MyApp.OrderView.submit() + 120 (OrderView.swift:42)`
+    const swiftFrame = line.match(/^\s*\d+\s+\S+\s+0x[0-9a-f]+\s+(.+?)(?:\s+\+\s+\d+)?\s+\(([^:()\s]+:\d+(?::\d+)?)\)\s*$/i)
+    if (swiftFrame) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      current.frames.push(buildFrame(swiftFrame[1] ?? '', swiftFrame[2] ?? ''))
+      continue
+    }
+    // Go file line: `\t/app/main.go:42 +0x1a`
+    const goFile = line.match(/^\s+([^\s:]+\.go):(\d+)(?:\s+\+0x[0-9a-f]+)?$/i)
+    if (goFile) {
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      current.frames.push(buildFrame(pendingGoFunc || '<go>', `${goFile[1]}:${goFile[2]}`))
+      pendingGoFunc = ''
       continue
     }
     const atParen = line.match(/^\s*at\s+(.*?)\s+\((.+)\)\s*$/)
     if (atParen) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
       current = ensureGroup()
       current.frames.push(buildFrame(atParen[1] ?? '', atParen[2] ?? ''))
       continue
     }
     const atBare = line.match(/^\s*at\s+(.+?)\s*$/)
     if (atBare) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
       current = ensureGroup()
       current.frames.push(buildFrame('', atBare[1] ?? ''))
       continue
     }
     const firefox = line.match(/^\s*(.+?)@(.+?)\s*$/)
     if (firefox && current) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
       current.frames.push(buildFrame(firefox[1] ?? '', firefox[2] ?? ''))
+      continue
+    }
+    // Go function header line preceding `\t/path/file.go:42`
+    if (/^[a-zA-Z0-9_./*-]+\([^)]*\)$/.test(line.trim())) {
+      pendingGoFunc = line.trim()
+      lastWasPythonFrame = false
+      continue
+    }
+    // Python trailing exception line (`ValueError: bad input`) after frames
+    if (lastWasPythonFrame && /^\s{4,}/.test(line)) {
+      lastWasPythonFrame = false
+      continue
+    }
+    lastWasPythonFrame = false
+    if (current && current.frames.length > 0 && /^[A-Z][A-Za-z0-9_.]*(?:Error|Exception|Warning|Exit)\b/.test(line.trim())) {
+      const idx = line.indexOf(': ')
+      if (idx > 0) {
+        current.type = line.slice(0, idx).trim()
+        current.message = line.slice(idx + 2).trim()
+      }
+      else {
+        current.type = line.trim()
+      }
       continue
     }
     if (!current)

@@ -103,7 +103,7 @@ const KEYWORDS_COMMON = new Set([
   'GROUP', 'AS', 'DISTINCT', 'NULL', 'NOT', 'IN', 'EXISTS',
 ])
 
-const VENDOR_RE = /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i
+const VENDOR_RE = /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|[\\/]site-packages[\\/]|[\\/]dist-packages[\\/]|[\\/]usr[\\/]lib[\\/]python|[\\/]go[\\/]src[\\/]runtime[\\/]|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i
 
 function tok(text: string, kind: TokenKind): HighlightToken {
   return { text, kind, color: TOKEN_COLORS[kind] }
@@ -354,6 +354,60 @@ export function tokenizeStackTrace(stack: string | null | undefined): Highlighte
         tokens.push(tok(cause[3], 'plain'))
       }
       return { number, kind: 'cause', tokens }
+    }
+
+    // Python frame: `  File "/app/views.py", line 42, in handle_request`
+    const pyFrame = line.match(/^(\s*File\s+")([^"]+)(")(,\s*line\s+)(\d+)(?:(,\s*in\s+)(.+))?$/)
+    if (pyFrame) {
+      const file = pyFrame[2] ?? ''
+      const vendor = VENDOR_RE.test(file)
+      const tokens: HighlightToken[] = [
+        tok(pyFrame[1] ?? '  File "', 'muted'),
+        ...tokenizeFrameLocation(`${file}:${pyFrame[5] ?? '1'}`, vendor).slice(0, -1),
+        tok(pyFrame[3] ?? '"', 'muted'),
+        tok(pyFrame[4] ?? ', line ', 'muted'),
+        tok(pyFrame[5] ?? '', vendor ? 'muted' : 'location'),
+      ]
+      if (pyFrame[6] && pyFrame[7]) {
+        tokens.push(tok(pyFrame[6], 'muted'))
+        tokens.push(tok(pyFrame[7], vendor ? 'muted' : 'function'))
+      }
+      return { number, kind: vendor ? 'vendor-frame' : 'app-frame', tokens }
+    }
+
+    // PHP frame: `#0 /var/www/app/Order.php(42): OrderService->charge()`
+    const phpFrame = line.match(/^(\s*#\d+\s+)([^(\s]+)(\()(\d+)(\):\s*)(.+)$/)
+    if (phpFrame) {
+      const file = phpFrame[2] ?? ''
+      const vendor = VENDOR_RE.test(file)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          tok(phpFrame[1] ?? '#0 ', 'muted'),
+          tok(file, vendor ? 'muted' : 'string'),
+          tok(phpFrame[3] ?? '(', 'operator'),
+          tok(phpFrame[4] ?? '', vendor ? 'muted' : 'location'),
+          tok(phpFrame[5] ?? '): ', 'operator'),
+          tok(phpFrame[6] ?? '', vendor ? 'muted' : 'function'),
+        ],
+      }
+    }
+
+    // Go file frame: `\t/app/main.go:42 +0x1a`
+    const goFile = line.match(/^(\s+)([^\s:]+\.go:\d+)(\s+\+0x[0-9a-f]+)?$/i)
+    if (goFile) {
+      const loc = goFile[2] ?? ''
+      const vendor = VENDOR_RE.test(loc)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          tok(goFile[1] ?? '\t', 'plain'),
+          ...tokenizeFrameLocation(loc, vendor),
+          ...(goFile[3] ? [tok(goFile[3], 'muted')] : []),
+        ],
+      }
     }
 
     // JS / TS / Native frame: `    at fnName (file:line:col)`

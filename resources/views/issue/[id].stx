@@ -386,17 +386,36 @@ function parseStack(stackStr: string, fbType: string | null | undefined, fbMsg: 
     return group
   }
   const ensure = (): ParsedException => cur ?? pushHeader(`${fbType || 'Error'}: ${fbMsg || ''}`, false)
+  let pendingGoFunc = ''
+  let lastWasPythonFrame = false
   for (const raw of String(stackStr || '').split('\n')) {
     const line = raw.replace(/\s+$/, '')
-    if (!line.trim()) continue
+    if (!line.trim()) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
+      continue
+    }
+    if (/^Traceback \(most recent call last\):$/i.test(line.trim()))
+      continue
     const cause = line.match(/^Caused by:\s*(.*)$/i)
-    if (cause) { cur = pushHeader(cause[1], true); continue }
+    if (cause) { cur = pushHeader(cause[1], true); pendingGoFunc = ''; lastWasPythonFrame = false; continue }
+    const pyFrame = line.match(/^\s*File "([^"]+)", line (\d+)(?:, in (.+))?$/)
+    if (pyFrame) { cur = ensure(); cur.frames.push(makeFrame(pyFrame[3] || '<module>', `${pyFrame[1]}:${pyFrame[2]}`)); lastWasPythonFrame = true; continue }
+    const phpFrame = line.match(/^\s*#\d+\s+([^(\s]+)\((\d+)\):\s*(.+)$/)
+    if (phpFrame) { cur = ensure(); cur.frames.push(makeFrame(phpFrame[3], `${phpFrame[1]}:${phpFrame[2]}`)); lastWasPythonFrame = false; continue }
+    const swiftFrame = line.match(/^\s*\d+\s+\S+\s+0x[0-9a-f]+\s+(.+?)(?:\s+\+\s+\d+)?\s+\(([^:()\s]+:\d+(?::\d+)?)\)\s*$/i)
+    if (swiftFrame) { cur = ensure(); cur.frames.push(makeFrame(swiftFrame[1], swiftFrame[2])); lastWasPythonFrame = false; continue }
+    const goFile = line.match(/^\s+([^\s:]+\.go):(\d+)(?:\s+\+0x[0-9a-f]+)?$/i)
+    if (goFile) { cur = ensure(); cur.frames.push(makeFrame(pendingGoFunc || '<go>', `${goFile[1]}:${goFile[2]}`)); pendingGoFunc = ''; lastWasPythonFrame = false; continue }
     const atParen = line.match(/^\s*at\s+(.*?)\s+\((.+)\)\s*$/)
-    if (atParen) { cur = ensure(); cur.frames.push(makeFrame(atParen[1], atParen[2])); continue }
+    if (atParen) { cur = ensure(); cur.frames.push(makeFrame(atParen[1], atParen[2])); lastWasPythonFrame = false; continue }
     const atBare = line.match(/^\s*at\s+(.+?)\s*$/)
-    if (atBare) { cur = ensure(); cur.frames.push(makeFrame('', atBare[1])); continue }
+    if (atBare) { cur = ensure(); cur.frames.push(makeFrame('', atBare[1])); lastWasPythonFrame = false; continue }
     const ffox = line.match(/^\s*(.+?)@(.+?)\s*$/)
-    if (ffox && cur) { cur.frames.push(makeFrame(ffox[1], ffox[2])); continue }
+    if (ffox && cur) { cur.frames.push(makeFrame(ffox[1], ffox[2])); lastWasPythonFrame = false; continue }
+    if (/^[a-zA-Z0-9_./*-]+\([^)]*\)$/.test(line.trim())) { pendingGoFunc = line.trim(); continue }
+    if (lastWasPythonFrame && /^\s{4,}/.test(line)) { lastWasPythonFrame = false; continue }
+    lastWasPythonFrame = false
     if (!cur) cur = pushHeader(line.trim(), false)
     else if (cur.frames.length === 0) cur.message = (cur.message ? `${cur.message} ` : '') + line.trim()
   }

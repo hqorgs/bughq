@@ -46,6 +46,41 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(primary?.line).toBe('142')
   })
 
+  it('parses Python, PHP, Go, and Swift stack frames accurately', () => {
+    const py = [
+      'Traceback (most recent call last):',
+      '  File "/srv/app/views.py", line 42, in handle_order',
+      '    return charge(order)',
+      '  File "/usr/lib/python3/site-packages/stripe/api.py", line 99, in charge',
+      'ValueError: Invalid amount',
+    ].join('\n')
+    const pyGroups = parseStackTrace(py)
+    expect(pyGroups[0]?.type).toBe('ValueError')
+    expect(pyGroups[0]?.frames).toHaveLength(2)
+    expect(pyGroups[0]?.frames[0]?.base).toBe('views.py')
+    expect(pyGroups[0]?.frames[0]?.line).toBe('42')
+    expect(pyGroups[0]?.frames[0]?.isApp).toBe(true)
+    expect(pyGroups[0]?.frames[1]?.isApp).toBe(false)
+
+    const php = 'RuntimeException: Disk full\n#0 /var/www/app/Order.php(88): OrderService->save()'
+    const phpGroups = parseStackTrace(php)
+    expect(phpGroups[0]?.frames[0]?.base).toBe('Order.php')
+    expect(phpGroups[0]?.frames[0]?.line).toBe('88')
+    expect(phpGroups[0]?.frames[0]?.func).toBe('OrderService->save()')
+
+    const go = 'panic: nil pointer\nmain.handleRequest(0x14000102000)\n\t/Users/chris/app/main.go:57 +0x1a'
+    const goGroups = parseStackTrace(go)
+    expect(goGroups[0]?.frames[0]?.base).toBe('main.go')
+    expect(goGroups[0]?.frames[0]?.line).toBe('57')
+    expect(goGroups[0]?.frames[0]?.func).toContain('main.handleRequest')
+
+    const swift = 'Fatal error: Unexpectedly found nil\n0   BugHQ  0x0000000104a1b2c0 BugHQ.IssueView.open() + 120 (IssueView.swift:64)'
+    const swiftGroups = parseStackTrace(swift)
+    expect(swiftGroups[0]?.frames[0]?.base).toBe('IssueView.swift')
+    expect(swiftGroups[0]?.frames[0]?.line).toBe('64')
+    expect(swiftGroups[0]?.frames[0]?.func).toBe('BugHQ.IssueView.open()')
+  })
+
   it('extracts tags, breadcrumbs, metadata rows, and user context from normalized events', () => {
     const event = normalizeIssueEvent({
       id: 'ev_1',
