@@ -2,10 +2,12 @@ import type { AiConfig } from '@stacksjs/types'
 import { env } from '@stacksjs/env'
 
 interface BugHqAiConfig extends AiConfig {
-  default: 'anthropic' | 'openai' | 'ollama'
+  default: 'anthropic' | 'openai' | 'ollama' | 'gemini' | 'antigravity'
   drivers: {
     anthropic: { apiKey: string, model: string, maxTokens: number }
     openai: { apiKey: string, model: string, maxTokens: number, baseUrl: string }
+    gemini: { apiKey: string, model: string, maxTokens: number, baseUrl: string }
+    antigravity: { apiKey: string, model: string, maxTokens: number, baseUrl: string }
     ollama: { host: string, model: string }
   }
   autofix: {
@@ -25,7 +27,7 @@ interface BugHqAiConfig extends AiConfig {
  * have any questions, feel free to reach out via Discord or GitHub Discussions.
  */
 export default {
-  default: String(env.AI_DRIVER || 'openai') as 'anthropic' | 'openai' | 'ollama',
+  default: String(env.AI_DRIVER || 'openai') as 'anthropic' | 'openai' | 'ollama' | 'gemini' | 'antigravity',
 
   drivers: {
     anthropic: {
@@ -38,6 +40,18 @@ export default {
       model: String(env.OPENAI_MODEL || 'gpt-4o'),
       maxTokens: Number(env.OPENAI_MAX_TOKENS || 8192),
       baseUrl: String(env.OPENAI_BASE_URL || 'https://api.openai.com/v1'),
+    },
+    gemini: {
+      apiKey: String(env.GEMINI_API_KEY || env.ANTIGRAVITY_API_KEY || ''),
+      model: String(env.GEMINI_MODEL || 'gemini-4-neon-high'),
+      maxTokens: Number(env.GEMINI_MAX_TOKENS || 8192),
+      baseUrl: String(env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai'),
+    },
+    antigravity: {
+      apiKey: String(env.ANTIGRAVITY_API_KEY || env.GEMINI_API_KEY || ''),
+      model: String(env.ANTIGRAVITY_MODEL || env.GEMINI_MODEL || 'gemini-4-neon-high'),
+      maxTokens: Number(env.ANTIGRAVITY_MAX_TOKENS || 8192),
+      baseUrl: String(env.ANTIGRAVITY_BASE_URL || env.GEMINI_BASE_URL || 'https://generativelanguage.googleapis.com/v1beta/openai'),
     },
     ollama: {
       host: String(env.OLLAMA_HOST || 'http://localhost:11434'),

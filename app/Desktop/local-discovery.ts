@@ -898,6 +898,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const payload = await request.json().catch(() => null) as {
         tool?: AiCliTool
         prompt?: string
+        model?: string
         localPath?: string
       } | null
       const tool: AiCliTool = payload?.tool === 'codex' ? 'codex' : (payload?.tool === 'agy' ? 'agy' : 'claude')
@@ -907,6 +908,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const result = launchAiCliInTerminal({
         tool,
         prompt,
+        model: payload?.model,
         localPath: payload?.localPath,
         allowedRoots: readAllowedRootsFast(),
       })
@@ -956,6 +958,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
     if (request.method === 'POST' && url.pathname === '/__desktop/editor/open') {
       const payload = await request.json().catch(() => null) as {
         editor?: PreferredEditor
+        customCommand?: string
         file?: string
         line?: number | string | null
         col?: number | string | null
@@ -966,6 +969,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         return jsonResponse({ error: 'file is required.' }, 400)
       const result = openLocalSourceInEditor({
         editor: payload?.editor,
+        customCommand: payload?.customCommand,
         file,
         line: payload?.line,
         col: payload?.col,

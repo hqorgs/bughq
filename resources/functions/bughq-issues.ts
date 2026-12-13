@@ -102,9 +102,56 @@ export interface AiPromptInput {
   recentCommits?: AiPromptCommitEntry[]
 }
 
-export type PreferredEditor = 'cursor' | 'vscode' | 'zed' | 'antigravity'
+export type PreferredEditor = 'zed' | 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'sublime' | 'webstorm' | 'custom'
 export type AiCliTool = 'claude' | 'codex' | 'agy'
+export type AntigravityNeonModel = 'gemini-4-neon-high' | 'gemini-4-neon-xhigh' | 'gemini-4-neon-medium' | 'gemini-4-neon-low'
 export type IssueSortMode = 'recent' | 'count' | 'velocity'
+
+export const DEFAULT_ANTIGRAVITY_MODEL: AntigravityNeonModel = 'gemini-4-neon-high'
+
+export const EDITOR_OPTIONS: ReadonlyArray<{ id: PreferredEditor, label: string }> = [
+  { id: 'zed', label: 'Zed' },
+  { id: 'antigravity', label: 'Antigravity' },
+  { id: 'cursor', label: 'Cursor' },
+  { id: 'vscode', label: 'VS Code' },
+  { id: 'windsurf', label: 'Windsurf' },
+  { id: 'sublime', label: 'Sublime' },
+  { id: 'webstorm', label: 'WebStorm' },
+  { id: 'custom', label: 'Custom' },
+]
+
+export const ANTIGRAVITY_MODEL_OPTIONS: ReadonlyArray<{ id: AntigravityNeonModel, label: string, shortLabel: string }> = [
+  { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)', shortLabel: 'Neon High' },
+  { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)', shortLabel: 'Neon XHigh' },
+  { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)', shortLabel: 'Neon Med' },
+  { id: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)', shortLabel: 'Neon Low' },
+]
+
+export function isPreferredEditor(value: unknown): value is PreferredEditor {
+  return value === 'zed'
+    || value === 'antigravity'
+    || value === 'cursor'
+    || value === 'vscode'
+    || value === 'windsurf'
+    || value === 'sublime'
+    || value === 'webstorm'
+    || value === 'custom'
+}
+
+export function isAntigravityNeonModel(value: unknown): value is AntigravityNeonModel {
+  return value === 'gemini-4-neon-high'
+    || value === 'gemini-4-neon-xhigh'
+    || value === 'gemini-4-neon-medium'
+    || value === 'gemini-4-neon-low'
+}
+
+export function formatEditorName(editor: PreferredEditor): string {
+  return EDITOR_OPTIONS.find(e => e.id === editor)?.label ?? 'Zed'
+}
+
+export function formatAntigravityModelShort(model: AntigravityNeonModel): string {
+  return ANTIGRAVITY_MODEL_OPTIONS.find(m => m.id === model)?.shortLabel ?? 'Neon High'
+}
 
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso)
@@ -524,6 +571,12 @@ export function buildEditorFileUrl(
     return `zed://file/${resolved.replace(/^\/+/, '')}${suffix}`
   if (editor === 'antigravity')
     return `antigravity://file/${resolved.replace(/^\/+/, '')}${suffix}`
+  if (editor === 'windsurf')
+    return `windsurf://file/${resolved.replace(/^\/+/, '')}${suffix}`
+  if (editor === 'sublime')
+    return `subl://open?url=file://${resolved}${line ? `&line=${line}` : ''}${col ? `&column=${col}` : ''}`
+  if (editor === 'webstorm')
+    return `webstorm://open?file=${encodeURIComponent(resolved)}${line ? `&line=${line}` : ''}`
   return `vscode://file/${resolved.replace(/^\/+/, '')}${suffix}`
 }
 
@@ -912,7 +965,11 @@ export function formatCodeSnippetCopyText(snippet: AiPromptSourceSnippet): strin
   return `${header}\n${body}`
 }
 
-export function buildAiCliCommand(tool: AiCliTool, input: AiPromptInput): string {
+export function buildAiCliCommand(
+  tool: AiCliTool,
+  input: AiPromptInput,
+  model?: AntigravityNeonModel,
+): string {
   const stack = input.event?.stackTrace || ''
   const exceptions = parseStackTrace(stack, input.issue.errorType, input.event?.message || input.issue.title)
   const primary = topAppFrame(exceptions)
@@ -932,7 +989,9 @@ export function buildAiCliCommand(tool: AiCliTool, input: AiPromptInput): string
   const cdPrefix = input.localPath ? `cd ${input.localPath} && ` : ''
   if (tool === 'codex')
     return `${cdPrefix}codex '${escaped}'`
-  if (tool === 'agy')
-    return `${cdPrefix}agy '${escaped}'`
+  if (tool === 'agy') {
+    const neonModel = isAntigravityNeonModel(model) ? model : DEFAULT_ANTIGRAVITY_MODEL
+    return `${cdPrefix}agy --model ${neonModel} '${escaped}'`
+  }
   return `${cdPrefix}claude '${escaped}'`
 }

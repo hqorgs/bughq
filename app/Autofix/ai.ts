@@ -13,6 +13,10 @@ function driver(): { instance: AIDriver, provider: string, model: string } {
     const config = aiConfig.drivers.anthropic
     return { instance: createAnthropicDriver(config), provider: 'anthropic', model: config.model }
   }
+  if (aiConfig.default === 'gemini' || aiConfig.default === 'antigravity') {
+    const config = aiConfig.default === 'antigravity' ? aiConfig.drivers.antigravity : aiConfig.drivers.gemini
+    return { instance: createOpenAIDriver(config), provider: aiConfig.default, model: config.model }
+  }
   if (aiConfig.default === 'ollama') {
     const config = aiConfig.drivers.ollama
     return { instance: createOllamaDriver(config), provider: 'ollama', model: config.model }

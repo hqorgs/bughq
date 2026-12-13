@@ -1,5 +1,6 @@
 import type { LocalDiscoverySnapshot } from './desktop-sync'
 import {
+  ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
   buildAiFixPrompt,
   buildCurlReplayCommand,
@@ -8,17 +9,20 @@ import {
   buildMarkdownBugReport,
   computeHealthScore,
   computeIssueBurnRate,
+  DEFAULT_ANTIGRAVITY_MODEL,
   detectIssueVelocity,
+  EDITOR_OPTIONS,
   extractEnvironmentBreakdown,
   extractEventContext,
   extractReleaseBreakdown,
   extractTopCrashingFiles,
+  formatAntigravityModelShort,
   formatCodeSnippetCopyText,
   formatCount,
+  formatEditorName,
   formatRelativeTime,
-  matchesIssueSearchQuery,
-  normalizeSparklineBuckets,
-  parseIssueSearchQuery,
+  isAntigravityNeonModel,
+  isPreferredEditor,
   parseStackTrace,
   resolveLocalFramePath,
   severityTone,
@@ -26,7 +30,7 @@ import {
   statusTone,
   topAppFrame,
 } from '../functions/bughq-issues'
-import type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
+import type { AiCliTool, AntigravityNeonModel, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
 import { matchesIssueSearchQuery, normalizeSparklineBuckets, parseIssueSearchQuery } from '../functions/bughq-search'
 import type { IssueSparkline, ParsedIssueSearch } from '../functions/bughq-search'
 import {
@@ -82,10 +86,12 @@ export interface LocalCommitDiffResult {
 export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
   aiClis: AiCliTool[]
+  antigravityApp?: boolean
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
 export {
+  ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
   buildAiFixPrompt,
   buildCurlReplayCommand,
@@ -94,14 +100,20 @@ export {
   buildMarkdownBugReport,
   computeHealthScore,
   computeIssueBurnRate,
+  DEFAULT_ANTIGRAVITY_MODEL,
   detectIssueVelocity,
+  EDITOR_OPTIONS,
   extractEnvironmentBreakdown,
   extractEventContext,
   extractReleaseBreakdown,
   extractTopCrashingFiles,
+  formatAntigravityModelShort,
   formatCodeSnippetCopyText,
   formatCount,
+  formatEditorName,
   formatRelativeTime,
+  isAntigravityNeonModel,
+  isPreferredEditor,
   matchesIssueSearchQuery,
   normalizeSparklineBuckets,
   parseIssueSearchQuery,
@@ -112,7 +124,7 @@ export {
   statusTone,
   topAppFrame,
 }
-export type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueSparkline, IssueVelocityBadge, ParsedIssueSearch, PreferredEditor }
+export type { AiCliTool, AntigravityNeonModel, CrashingFileHotspot, IssueSortMode, IssueSparkline, IssueVelocityBadge, ParsedIssueSearch, PreferredEditor }
 
 export interface BugProfile {
   id: string
@@ -219,14 +231,22 @@ export interface BugConnectSession {
 export const DEFAULT_BUG_URL = 'https://bughq.org'
 const STORAGE_KEY = 'bughq.native.profiles.v1'
 const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
+const CUSTOM_EDITOR_CMD_KEY = 'bughq.native.customEditorCommand.v1'
+const AGY_MODEL_KEY = 'bughq.native.antigravityModel.v1'
 
 const editorListeners = new Set<(editor: PreferredEditor) => void>()
+const agyModelListeners = new Set<(model: AntigravityNeonModel) => void>()
+let detectedDefaultEditor: PreferredEditor | null = null
+
+export function hasSavedPreferredEditor(): boolean {
+  return isPreferredEditor(readCraftStorage(EDITOR_KEY))
+}
 
 export function getPreferredEditor(): PreferredEditor {
   const raw = readCraftStorage(EDITOR_KEY)
-  if (raw === 'vscode' || raw === 'zed' || raw === 'antigravity' || raw === 'cursor')
+  if (isPreferredEditor(raw))
     return raw
-  return 'cursor'
+  return detectedDefaultEditor ?? 'zed'
 }
 
 export function setPreferredEditor(editor: PreferredEditor): void {
@@ -240,13 +260,73 @@ export function setPreferredEditor(editor: PreferredEditor): void {
   notifyOtherWindows({ type: 'hq:sync', reason: 'editor', editor })
 }
 
+export function cyclePreferredEditor(installedEditors?: PreferredEditor[]): PreferredEditor {
+  const base: PreferredEditor[] = installedEditors && installedEditors.length > 0
+    ? [...new Set([...installedEditors, 'zed', 'antigravity', 'cursor', 'vscode'] as PreferredEditor[])]
+    : ['zed', 'antigravity', 'cursor', 'vscode', 'windsurf', 'sublime', 'webstorm']
+  const cur = getPreferredEditor()
+  const idx = base.indexOf(cur)
+  const next = base[(idx + 1) % base.length] ?? 'zed'
+  setPreferredEditor(next)
+  return next
+}
+
+export function getCustomEditorCommand(): string {
+  return readCraftStorage(CUSTOM_EDITOR_CMD_KEY) || ''
+}
+
+export function setCustomEditorCommand(command: string): void {
+  const trimmed = String(command || '').trim()
+  writeCraftStorage(CUSTOM_EDITOR_CMD_KEY, trimmed)
+  notifyOtherWindows({ type: 'hq:sync', reason: 'editor', editor: getPreferredEditor() })
+}
+
+export function getAntigravityModel(): AntigravityNeonModel {
+  const raw = readCraftStorage(AGY_MODEL_KEY)
+  return isAntigravityNeonModel(raw) ? raw : DEFAULT_ANTIGRAVITY_MODEL
+}
+
+export function setAntigravityModel(model: AntigravityNeonModel): void {
+  writeCraftStorage(AGY_MODEL_KEY, model)
+  for (const listener of agyModelListeners) {
+    try {
+      listener(model)
+    }
+    catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'ai-model', model })
+}
+
+export function cycleAntigravityModel(): AntigravityNeonModel {
+  const order: AntigravityNeonModel[] = ['gemini-4-neon-high', 'gemini-4-neon-xhigh', 'gemini-4-neon-medium', 'gemini-4-neon-low']
+  const cur = getAntigravityModel()
+  const next = order[(order.indexOf(cur) + 1) % order.length] ?? DEFAULT_ANTIGRAVITY_MODEL
+  setAntigravityModel(next)
+  return next
+}
+
+export function onAntigravityModelChange(listener: (model: AntigravityNeonModel) => void): () => void {
+  agyModelListeners.add(listener)
+  return () => agyModelListeners.delete(listener)
+}
+
+export function notifyAntigravityModelSync(model?: AntigravityNeonModel): void {
+  const current = isAntigravityNeonModel(model) ? model : getAntigravityModel()
+  for (const listener of agyModelListeners) {
+    try {
+      listener(current)
+    }
+    catch {}
+  }
+}
+
 export function onPreferredEditorChange(listener: (editor: PreferredEditor) => void): () => void {
   editorListeners.add(listener)
   return () => editorListeners.delete(listener)
 }
 
 export function notifyPreferredEditorSync(editor?: PreferredEditor): void {
-  const current = editor ?? getPreferredEditor()
+  const current = isPreferredEditor(editor) ? editor : getPreferredEditor()
   for (const listener of editorListeners) {
     try {
       listener(current)
@@ -334,7 +414,13 @@ export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities
     if (!res.ok)
       return null
     const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
-    return body && Array.isArray(body.aiClis) ? body : null
+    if (!body || !Array.isArray(body.aiClis))
+      return null
+    if (!hasSavedPreferredEditor() && Array.isArray(body.editors) && body.editors.length > 0 && isPreferredEditor(body.editors[0])) {
+      detectedDefaultEditor = body.editors[0]
+      notifyPreferredEditorSync(detectedDefaultEditor)
+    }
+    return body
   }
   catch {
     return null
@@ -344,8 +430,9 @@ export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities
 export async function launchLocalAiCli(input: {
   tool: AiCliTool
   prompt: string
+  model?: AntigravityNeonModel
   localPath?: string
-}): Promise<{ ok: boolean, terminal?: string, error?: string }> {
+}): Promise<{ ok: boolean, mode?: 'terminal' | 'app', terminal?: string, app?: string, model?: string, error?: string }> {
   if (!canCallLocalDesktopEndpoints())
     return { ok: false, error: 'Local desktop agent unavailable.' }
   try {
@@ -354,10 +441,23 @@ export async function launchLocalAiCli(input: {
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(input),
     })
-    const body = await res.json().catch(() => null) as { ok?: boolean, terminal?: string, error?: string } | null
+    const body = await res.json().catch(() => null) as {
+      ok?: boolean
+      mode?: 'terminal' | 'app'
+      terminal?: string
+      app?: string
+      model?: string
+      error?: string
+    } | null
     if (!res.ok || !body?.ok)
       return { ok: false, error: body?.error || `HTTP ${res.status}` }
-    return { ok: true, terminal: body.terminal }
+    return {
+      ok: true,
+      mode: body.mode,
+      terminal: body.terminal,
+      app: body.app,
+      model: body.model,
+    }
   }
   catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Could not launch AI CLI.' }
@@ -366,24 +466,29 @@ export async function launchLocalAiCli(input: {
 
 export function openFileInEditor(filePath: string, line?: string | null, col?: string | null, localPath?: string): boolean {
   const editor = getPreferredEditor()
+  const customCommand = editor === 'custom' ? getCustomEditorCommand() : undefined
   if (filePath && canCallLocalDesktopEndpoints()) {
     void fetch('/__desktop/editor/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({ editor, file: filePath, line, col, localPath }),
+      body: JSON.stringify({ editor, customCommand, file: filePath, line, col, localPath }),
     }).then((res) => {
-      if (!res.ok) {
+      if (!res.ok && editor !== 'custom') {
         const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
         if (fallbackUrl)
           openExternalUrl(fallbackUrl)
       }
     }).catch(() => {
-      const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
-      if (fallbackUrl)
-        openExternalUrl(fallbackUrl)
+      if (editor !== 'custom') {
+        const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
+        if (fallbackUrl)
+          openExternalUrl(fallbackUrl)
+      }
     })
     return true
   }
+  if (editor === 'custom')
+    return false
   const url = buildEditorFileUrl(editor, filePath, line, col, localPath)
   if (!url)
     return false
@@ -884,6 +989,14 @@ export function summarizeIssueCounts(issues: BugIssue[]): {
   return { total: issues.length, unresolved, resolved, ignored, snoozed, events }
 }
 
+function formatShortClockTime(date: Date): string {
+  const h = date.getHours()
+  const m = String(date.getMinutes()).padStart(2, '0')
+  const suffix = h >= 12 ? 'PM' : 'AM'
+  const hour12 = h % 12 === 0 ? 12 : h % 12
+  return `${hour12}:${m} ${suffix}`
+}
+
 export async function fetchBugDashboard(
   profile: BugProfile,
   fetcher: typeof fetch = globalThis.fetch,
@@ -900,7 +1013,7 @@ export async function fetchBugDashboard(
     issues,
     usage: usageRes.ok ? parseUsageMeters(usageRes.body) : [],
     counts: summarizeIssueCounts(issues),
-    fetchedAt: new Date().toLocaleTimeString(),
+    fetchedAt: formatShortClockTime(new Date()),
   }
 }
 

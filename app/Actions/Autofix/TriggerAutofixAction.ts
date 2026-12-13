@@ -26,6 +26,8 @@ export default new Action({
       return json({ error: 'OPENAI_API_KEY is not configured on the server.' }, 503)
     if (aiConfig.default === 'anthropic' && !aiConfig.drivers.anthropic.apiKey)
       return json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' }, 503)
+    if ((aiConfig.default === 'gemini' || aiConfig.default === 'antigravity') && !aiConfig.drivers[aiConfig.default].apiKey)
+      return json({ error: 'GEMINI_API_KEY / ANTIGRAVITY_API_KEY is not configured on the server.' }, 503)
 
     const active = (await db.unsafe(
       `SELECT id FROM autofix_runs WHERE issue_id = $1

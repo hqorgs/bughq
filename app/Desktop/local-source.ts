@@ -3,7 +3,12 @@ import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { detectCodeLanguage, tokenizeCodeSnippet, tokenizeDiffLines } from '../../resources/functions/bughq-highlight'
 import type { HighlightedCodeLine, HighlightedDiffLine, HighlightLanguage } from '../../resources/functions/bughq-highlight'
-import type { AiCliTool, PreferredEditor } from '../../resources/functions/bughq-issues'
+import {
+  DEFAULT_ANTIGRAVITY_MODEL,
+  isAntigravityNeonModel,
+  isPreferredEditor,
+} from '../../resources/functions/bughq-issues'
+import type { AiCliTool, AntigravityNeonModel, PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export interface LocalSourceBlame {
   hash: string
@@ -43,6 +48,7 @@ export interface LocalCommitDiff {
 export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
   aiClis: AiCliTool[]
+  antigravityApp: boolean
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
@@ -423,15 +429,22 @@ function hasMacApp(appName: string): boolean {
 /** Detect installed editors, AI coding CLIs, and preferred macOS terminal. */
 export function detectLocalCapabilities(): LocalDesktopCapabilities {
   const editors: PreferredEditor[] = []
-  if (hasMacApp('Cursor') || whichBinary('cursor'))
-    editors.push('cursor')
-  if (hasMacApp('Visual Studio Code') || whichBinary('code'))
-    editors.push('vscode')
   if (hasMacApp('Zed') || whichBinary('zed'))
     editors.push('zed')
   if (hasMacApp('Antigravity') || whichBinary('agy'))
     editors.push('antigravity')
+  if (hasMacApp('Cursor') || whichBinary('cursor'))
+    editors.push('cursor')
+  if (hasMacApp('Visual Studio Code') || whichBinary('code'))
+    editors.push('vscode')
+  if (hasMacApp('Windsurf') || whichBinary('windsurf'))
+    editors.push('windsurf')
+  if (hasMacApp('Sublime Text') || whichBinary('subl'))
+    editors.push('sublime')
+  if (hasMacApp('WebStorm') || whichBinary('webstorm'))
+    editors.push('webstorm')
 
+  const antigravityApp = hasMacApp('Antigravity')
   const aiClis: AiCliTool[] = []
   if (whichBinary('claude'))
     aiClis.push('claude')
@@ -448,31 +461,59 @@ export function detectLocalCapabilities(): LocalDesktopCapabilities {
   else if (hasMacApp('iTerm'))
     terminal = 'iterm'
 
-  return { editors, aiClis, terminal }
+  return { editors, aiClis, antigravityApp, terminal }
 }
 
 function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
+function copyTextWithPbcopy(text: string): boolean {
+  try {
+    const res = Bun.spawnSync(['pbcopy'], {
+      stdin: new TextEncoder().encode(text),
+      stdout: 'ignore',
+      stderr: 'ignore',
+      timeout: 1500,
+    })
+    return res.exitCode === 0
+  }
+  catch {
+    return false
+  }
+}
+
 /**
- * Launch Claude Code or Codex CLI directly in the user's macOS terminal inside
- * the resolved project root with the enriched BugHQ fix prompt preloaded.
+ * Launch Claude Code, Codex CLI, or Antigravity (with Gemini 4 Neon model) directly
+ * in the user's macOS terminal inside the resolved project root with the enriched
+ * BugHQ fix prompt preloaded. When `tool === 'agy'` and the `agy` CLI is not installed
+ * but `Antigravity.app` is available, copies the prompt and opens Antigravity in the
+ * project workspace.
  */
 export function launchAiCliInTerminal(input: {
   tool: AiCliTool
   prompt: string
+  model?: AntigravityNeonModel | string
   localPath?: string
   allowedRoots?: string[]
-}): { ok: boolean, tool: AiCliTool, cwd: string, terminal?: string, error?: string } {
+}): {
+  ok: boolean
+  tool: AiCliTool
+  cwd: string
+  mode?: 'terminal' | 'app'
+  terminal?: string
+  app?: string
+  model?: string
+  error?: string
+} {
   const tool: AiCliTool = input.tool === 'codex' ? 'codex' : (input.tool === 'agy' ? 'agy' : 'claude')
   const prompt = String(input.prompt || '').trim()
   if (!prompt)
     return { ok: false, tool, cwd: '', error: 'Prompt text is required.' }
 
-  const cliBin = whichBinary(tool)
-  if (!cliBin)
-    return { ok: false, tool, cwd: '', error: `${tool} CLI was not found on PATH.` }
+  const neonModel: AntigravityNeonModel = isAntigravityNeonModel(input.model)
+    ? input.model
+    : DEFAULT_ANTIGRAVITY_MODEL
 
   const roots = normalizeRoots([
     ...(input.localPath ? [input.localPath] : []),
@@ -491,17 +532,39 @@ export function launchAiCliInTerminal(input: {
     }
   }
 
+  const cliBin = whichBinary(tool)
+  if (!cliBin) {
+    if (tool === 'agy' && hasMacApp('Antigravity')) {
+      const neonPrompt = `[Antigravity Model: ${neonModel}]\n\n${prompt}`
+      copyTextWithPbcopy(neonPrompt)
+      try {
+        const args = cwd && cwd !== homedir() ? ['open', '-a', 'Antigravity', cwd] : ['open', '-a', 'Antigravity']
+        const proc = Bun.spawn(args, { stdout: 'ignore', stderr: 'ignore' })
+        proc.unref?.()
+        return { ok: true, tool, cwd, mode: 'app', app: 'Antigravity', model: neonModel }
+      }
+      catch (err) {
+        return { ok: false, tool, cwd, error: err instanceof Error ? err.message : 'Could not open Antigravity.' }
+      }
+    }
+    return { ok: false, tool, cwd, error: `${tool} CLI was not found on PATH.` }
+  }
+
   const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const promptFile = join(tmpdir(), `bughq-prompt-${stamp}.md`)
   const scriptFile = join(tmpdir(), `bughq-ai-${tool}-${stamp}.command`)
   writeFileSync(promptFile, `${prompt}\n`, { mode: 0o600 })
+
+  const execLine = tool === 'agy'
+    ? `exec ${shellSingleQuote(cliBin)} --model ${shellSingleQuote(neonModel)} "$PROMPT_CONTENT"`
+    : `exec ${shellSingleQuote(cliBin)} "$PROMPT_CONTENT"`
 
   const scriptBody = [
     '#!/bin/zsh',
     `cd ${shellSingleQuote(cwd)} || exit 1`,
     `PROMPT_CONTENT=$(cat ${shellSingleQuote(promptFile)})`,
     `rm -f ${shellSingleQuote(promptFile)} ${shellSingleQuote(scriptFile)}`,
-    `exec ${shellSingleQuote(cliBin)} "$PROMPT_CONTENT"`,
+    execLine,
     '',
   ].join('\n')
   writeFileSync(scriptFile, scriptBody, { mode: 0o700 })
@@ -522,7 +585,14 @@ export function launchAiCliInTerminal(input: {
     const args = appName ? ['open', '-a', appName, scriptFile] : ['open', scriptFile]
     const proc = Bun.spawn(args, { stdout: 'ignore', stderr: 'ignore' })
     proc.unref?.()
-    return { ok: true, tool, cwd, terminal: appName || 'Terminal' }
+    return {
+      ok: true,
+      tool,
+      cwd,
+      mode: 'terminal',
+      terminal: appName || 'Terminal',
+      ...(tool === 'agy' ? { model: neonModel } : {}),
+    }
   }
   catch (err) {
     return { ok: false, tool, cwd, error: err instanceof Error ? err.message : 'Could not launch terminal.' }
@@ -548,23 +618,127 @@ export function buildAbsoluteEditorUri(
     return `zed://file${encodedPath}${suffix}`
   if (editor === 'antigravity')
     return `antigravity://file${encodedPath}${suffix}`
+  if (editor === 'windsurf')
+    return `windsurf://file${encodedPath}${suffix}`
+  if (editor === 'sublime')
+    return `subl://open?url=file://${encodedPath}${lineNum && Number.isFinite(lineNum) ? `&line=${Math.max(1, Math.floor(lineNum))}` : ''}${colNum && Number.isFinite(colNum) ? `&column=${Math.max(1, Math.floor(colNum))}` : ''}`
+  if (editor === 'webstorm')
+    return `webstorm://open?file=${encodeURIComponent(clean)}${lineNum && Number.isFinite(lineNum) ? `&line=${Math.max(1, Math.floor(lineNum))}` : ''}`
   return `vscode://file${encodedPath}${suffix}`
+}
+
+function splitCommandArgs(template: string): string[] {
+  const args: string[] = []
+  let current = ''
+  let quote: '"' | '\'' | null = null
+  for (let i = 0; i < template.length; i++) {
+    const ch = template[i]!
+    if (quote) {
+      if (ch === quote)
+        quote = null
+      else
+        current += ch
+      continue
+    }
+    if (ch === '"' || ch === '\'') {
+      quote = ch
+      continue
+    }
+    if (/\s/.test(ch)) {
+      if (current) {
+        args.push(current)
+        current = ''
+      }
+      continue
+    }
+    current += ch
+  }
+  if (current)
+    args.push(current)
+  return args
 }
 
 export function openLocalSourceInEditor(input: {
   editor?: PreferredEditor
+  customCommand?: string
   file: string
   line?: number | string | null
   col?: number | string | null
   localPath?: string
   allowedRoots?: string[]
 }): { ok: boolean, url?: string, resolvedPath?: string, fileName?: string, error?: string } {
-  const editor: PreferredEditor = (input.editor === 'vscode' || input.editor === 'zed' || input.editor === 'antigravity' || input.editor === 'cursor')
-    ? input.editor
-    : 'cursor'
+  const editor: PreferredEditor = isPreferredEditor(input.editor) ? input.editor : 'zed'
   const resolvedPath = resolveLocalSourceFile(input.file, input.localPath, input.allowedRoots)
   if (!resolvedPath)
     return { ok: false, error: 'Could not locate this file inside your discovered local projects.' }
+
+  const lineNum = input.line != null && String(input.line).trim() ? Number(input.line) : null
+  const colNum = input.col != null && String(input.col).trim() ? Number(input.col) : null
+  const safeLine = lineNum && Number.isFinite(lineNum) ? Math.max(1, Math.floor(lineNum)) : 1
+  const safeCol = colNum && Number.isFinite(colNum) ? Math.max(1, Math.floor(colNum)) : 1
+  const pathWithPos = `${resolvedPath}:${safeLine}${colNum && Number.isFinite(colNum) ? `:${safeCol}` : ''}`
+
+  if (editor === 'custom') {
+    const template = String(input.customCommand || '').trim()
+    if (!template)
+      return { ok: false, resolvedPath, fileName: basename(resolvedPath), error: 'Configure a custom IDE command in Settings first (e.g. zed {path}:{line}:{col}).' }
+    const rawParts = splitCommandArgs(template)
+    if (rawParts.length === 0)
+      return { ok: false, resolvedPath, fileName: basename(resolvedPath), error: 'Custom IDE command is empty.' }
+    const cmdBin = whichBinary(rawParts[0]!) || rawParts[0]!
+    const hasPlaceholder = rawParts.some(p => /\{(?:path|line|col)\}/.test(p))
+    const expandedArgs = rawParts.slice(1).map(part =>
+      part
+        .replace(/\{path\}/g, resolvedPath)
+        .replace(/\{line\}/g, String(safeLine))
+        .replace(/\{col\}/g, String(safeCol)),
+    )
+    if (!hasPlaceholder)
+      expandedArgs.push(pathWithPos)
+    try {
+      const proc = Bun.spawn([cmdBin, ...expandedArgs], { stdout: 'ignore', stderr: 'ignore' })
+      proc.unref?.()
+      return { ok: true, resolvedPath, fileName: basename(resolvedPath) }
+    }
+    catch (err) {
+      return { ok: false, resolvedPath, fileName: basename(resolvedPath), error: err instanceof Error ? err.message : 'Could not run custom IDE command.' }
+    }
+  }
+
+  // Prefer native CLI binaries where available (e.g. `zed path:line:col` focuses Zed cleanly).
+  if (editor === 'zed') {
+    const zedBin = whichBinary('zed')
+    if (zedBin) {
+      try {
+        const proc = Bun.spawn([zedBin, pathWithPos], { stdout: 'ignore', stderr: 'ignore' })
+        proc.unref?.()
+        return { ok: true, url: buildAbsoluteEditorUri('zed', resolvedPath, safeLine, colNum), resolvedPath, fileName: basename(resolvedPath) }
+      }
+      catch {}
+    }
+  }
+  else if (editor === 'sublime') {
+    const sublBin = whichBinary('subl')
+    if (sublBin) {
+      try {
+        const proc = Bun.spawn([sublBin, pathWithPos], { stdout: 'ignore', stderr: 'ignore' })
+        proc.unref?.()
+        return { ok: true, url: buildAbsoluteEditorUri('sublime', resolvedPath, safeLine, colNum), resolvedPath, fileName: basename(resolvedPath) }
+      }
+      catch {}
+    }
+  }
+  else if (editor === 'webstorm') {
+    const wsBin = whichBinary('webstorm')
+    if (wsBin) {
+      try {
+        const proc = Bun.spawn([wsBin, '--line', String(safeLine), resolvedPath], { stdout: 'ignore', stderr: 'ignore' })
+        proc.unref?.()
+        return { ok: true, url: buildAbsoluteEditorUri('webstorm', resolvedPath, safeLine, colNum), resolvedPath, fileName: basename(resolvedPath) }
+      }
+      catch {}
+    }
+  }
 
   const url = buildAbsoluteEditorUri(editor, resolvedPath, input.line, input.col)
   try {
