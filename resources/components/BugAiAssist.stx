@@ -9,6 +9,7 @@ export const compact = Boolean($props.compact)
 </script>
 
 <script client>
+import type { AiCliTool, PreferredEditor } from '../native/bug-client'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
@@ -17,6 +18,7 @@ import {
   fetchLocalSourceSnippet,
   getPreferredEditor,
   launchLocalAiCli,
+  onPreferredEditorChange,
   openExternalUrl,
   openFileInEditor,
   parseStackTrace,
@@ -33,8 +35,9 @@ const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
 
 const copiedKind = state('')
 const launchNotice = state('')
-const installedClis = state<Array<'claude' | 'codex'>>([])
+const installedClis = state<AiCliTool[]>([])
 const terminalName = state('')
+const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const resetCopied = useTimeout(() => {
   copiedKind.set('')
   launchNotice.set('')
@@ -42,12 +45,14 @@ const resetCopied = useTimeout(() => {
 resetCopied.stop()
 
 onMount(() => {
+  const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   void fetchLocalCapabilities().then((caps) => {
     if (!caps)
       return
     installedClis.set(caps.aiClis)
     terminalName.set(caps.terminal)
   }).catch(() => {})
+  return () => stopEditor()
 })
 
 const primaryFrame = derived(() => {
@@ -68,7 +73,7 @@ const crashingFileLabel = derived(() => {
 })
 
 const editorBadgeLabel = derived(() => {
-  const ed = getPreferredEditor()
+  const ed = activeEditor()
   if (ed === 'vscode')
     return 'VS Code'
   if (ed === 'zed')
@@ -108,7 +113,7 @@ async function buildEnrichedPrompt(contextLines = 5): Promise<string | null> {
     : null
   return buildAiFixPrompt({
     ...input,
-    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null } : {}),
+    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null, recentCommits: snippet.recentCommits } : {}),
   })
 }
 
@@ -136,7 +141,7 @@ async function copyReport(): Promise<void> {
     flashCopied('report')
 }
 
-async function runOrCopyCli(tool: 'claude' | 'codex'): Promise<void> {
+async function runOrCopyCli(tool: AiCliTool): Promise<void> {
   const input = promptInput()
   if (!input)
     return
@@ -205,6 +210,10 @@ function openWebAutofix(): void {
       <Icon :symbol="copiedKind().startsWith('codex') ? 'checkmark' : (installedClis().includes('codex') ? 'play.fill' : 'terminal')" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('codex') ? 'color: #059669' : (installedClis().includes('codex') ? 'color: #7c3aed' : 'color: secondaryLabel')" />
       <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))" />
     </Pressable>
+    <Pressable :if="installedClis().includes('agy')" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('agy')">
+      <Icon :symbol="copiedKind().startsWith('agy') ? 'checkmark' : 'play.fill'" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('agy') ? 'color: #059669' : 'color: #7c3aed'" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('agy') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'agy:launched' ? 'Launched' : (copiedKind() === 'agy' ? 'Copied' : 'Run Agy')" />
+    </Pressable>
   </View>
 
   <Text :if="launchNotice()" class="font-medium text-[10px]" style="color: #059669" :text="launchNotice()" />
@@ -259,6 +268,15 @@ function openWebAutofix(): void {
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
       <span :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))"></span>
+    </button>
+    <button
+      :if="installedClis().includes('agy')"
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
+      @click="runOrCopyCli('agy')"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
+      <span :text="copiedKind() === 'agy:launched' ? 'Launched' : (copiedKind() === 'agy' ? 'Copied' : 'Run Agy')"></span>
     </button>
     <button
       type="button"

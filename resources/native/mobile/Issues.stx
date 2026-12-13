@@ -1,7 +1,8 @@
 <script client>
-import type { BugIssue, BugIssueEvent, BugProfile } from '../bug-client'
+import type { BugIssue, BugIssueEvent, BugProfile, IssueSortMode } from '../bug-client'
 import {
   activeProfile,
+  buildIssuesDigestMarkdown,
   DEFAULT_BUG_URL,
   detectIssueVelocity,
   fetchBugDashboard,
@@ -13,10 +14,12 @@ import {
   readEventText,
   selectProfile,
   snoozeIssue,
+  sortIssues,
   summarizeIssueCounts,
   triggerHaptic,
   updateIssueStatus,
 } from '../bug-client'
+import { copyToClipboard } from '../desktop-sync'
 
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
@@ -27,7 +30,10 @@ const issues = state<BugIssue[]>([])
 const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed: 0, events: 0 })
 const statusFilter = state<'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all'>('unresolved')
 const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
-const sortBy = state<'recent' | 'count'>('recent')
+const sortBy = state<IssueSortMode>('recent')
+const digestCopied = state(false)
+const resetDigest = useTimeout(() => digestCopied.set(false), 1800)
+resetDigest.stop()
 const searchQuery = state('')
 const selectedId = state('')
 const selectedEvents = state<BugIssueEvent[]>([])
@@ -57,10 +63,43 @@ const filteredIssues = derived(() => {
       return false
     return true
   })
-  if (sort === 'count')
-    return [...list].sort((a, b) => (b.count || 0) - (a.count || 0))
-  return list
+  return sortIssues(list, sort)
 })
+
+function cycleMobileSort(): void {
+  triggerHaptic('selection')
+  const cur = sortBy()
+  sortBy.set(cur === 'recent' ? 'count' : (cur === 'count' ? 'velocity' : 'recent'))
+}
+
+const mobileSortLabel = derived(() => {
+  const cur = sortBy()
+  if (cur === 'count')
+    return 'Sort: Events'
+  if (cur === 'velocity')
+    return 'Sort: Velocity'
+  return 'Sort: Recent'
+})
+
+async function copyMobileDigest(): Promise<void> {
+  const md = buildIssuesDigestMarkdown(filteredIssues(), {
+    projectName: profile()?.name || profile()?.project || 'BugHQ',
+    baseUrl: profile()?.url || DEFAULT_BUG_URL,
+    filterLabel: statusFilter(),
+  })
+  if (await copyToClipboard(md)) {
+    triggerHaptic('success')
+    digestCopied.set(true)
+    resetDigest.start()
+  }
+}
+
+function selectMobileEventAt(idx: number): void {
+  if (idx >= 0 && idx < selectedEvents().length) {
+    triggerHaptic('selection')
+    selectedEventIndex.set(idx)
+  }
+}
 
 const selectedIssue = derived(() => issues().find(i => i.id === selectedId()) ?? null)
 const latestSelectedEvent = derived(() => {
@@ -309,9 +348,14 @@ onMount(() => {
         <a class="px-3 py-1.5 rounded-lg" :class="levelFilter() === 'warning' ? 'bg-amber-600' : 'bg-white dark:bg-neutral-900'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
           <text class="font-medium text-[11px]" :class="levelFilter() === 'warning' ? 'text-white' : 'text-neutral-600 dark:text-neutral-300'">Warning</text>
         </a>
-        <a class="px-3 py-1.5 bg-white dark:bg-neutral-900 rounded-lg" @click="sortBy.set(sortBy() === 'recent' ? 'count' : 'recent')">
-          <text class="font-medium text-[11px] text-neutral-700 dark:text-neutral-200" :text="sortBy() === 'recent' ? 'Sort: Recent' : 'Sort: Events'"></text>
+        <a class="px-3 py-1.5 bg-white dark:bg-neutral-900 rounded-lg" @click="cycleMobileSort()">
+          <text class="font-medium text-[11px] text-neutral-700 dark:text-neutral-200" :text="mobileSortLabel()"></text>
         </a>
+        @if(filteredIssues().length > 0)
+          <a class="px-3 py-1.5 bg-white dark:bg-neutral-900 rounded-lg" @click="copyMobileDigest()">
+            <text class="font-medium text-[11px]" :class="digestCopied() ? 'text-emerald-600' : 'text-neutral-700 dark:text-neutral-200'" :text="digestCopied() ? 'Digest Copied' : 'Copy Digest'"></text>
+          </a>
+        @endif
       </view>
 
       <text-input class="mb-3 px-3.5 py-2.5 text-neutral-900 text-sm dark:text-neutral-100 bg-white dark:bg-neutral-900 rounded-xl" placeholder="Search issues or culprits..." :value="searchQuery()" @input="searchQuery.set(readEventText($event))"></text-input>
@@ -400,6 +444,7 @@ onMount(() => {
                     :issue="issue"
                     :event="latestSelectedEvent()"
                     :events="selectedEvents()"
+                    :onSelectEvent="selectMobileEventAt"
                   />
                 </view>
               @endif

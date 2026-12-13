@@ -1,19 +1,22 @@
 <script client>
-import type { BugIssue, BugIssueEvent, BugProfile, BugUsageMeter } from '../bug-client'
+import type { BugIssue, BugIssueEvent, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
   buildAiFixPrompt,
   buildIssuesDigestMarkdown,
   bulkUpdateIssueStatus,
   computeHealthScore,
+  computeIssueBurnRate,
   DEFAULT_BUG_URL,
   detectIssueVelocity,
+  extractTopCrashingFiles,
   fetchBugDashboard,
   fetchIssueDetail,
   formatCount,
   formatRelativeTime,
   loadProfiles,
   maskBugKey,
+  notifyPreferredEditorSync,
   openBugSettings,
   openExternalUrl,
   openFileInEditor,
@@ -23,6 +26,7 @@ import {
   removeProfile,
   selectProfile,
   snoozeIssue,
+  sortIssues,
   startBrowserConnect,
   summarizeIssueCounts,
   syncLocalBugProjects,
@@ -112,7 +116,7 @@ const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed
 
 const statusFilter = state<'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all'>('unresolved')
 const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
-const sortBy = state<'recent' | 'count'>('recent')
+const sortBy = state<IssueSortMode>('recent')
 const searchQuery = state('')
 const digestCopied = state(false)
 const resetDigestCopied = useTimeout(() => digestCopied.set(false), 1800)
@@ -187,6 +191,31 @@ function stepSelectedEvent(delta: number): void {
   selectedEventIndex.set(Math.max(0, Math.min(total - 1, selectedEventIndex() + delta)))
 }
 
+function selectEventAt(index: number): void {
+  const total = selectedEvents().length
+  if (index >= 0 && index < total)
+    selectedEventIndex.set(index)
+}
+
+function cycleSortMode(): void {
+  const cur = sortBy()
+  if (cur === 'recent')
+    sortBy.set('count')
+  else if (cur === 'count')
+    sortBy.set('velocity')
+  else
+    sortBy.set('recent')
+}
+
+const sortByLabel = derived(() => {
+  const cur = sortBy()
+  if (cur === 'count')
+    return 'Sort: Events'
+  if (cur === 'velocity')
+    return 'Sort: Velocity'
+  return 'Sort: Recent'
+})
+
 const healthScore = derived(() => computeHealthScore(counts().unresolved, counts().total))
 const healthLabel = derived(() => {
   const score = healthScore()
@@ -220,12 +249,10 @@ const filteredIssues = derived(() => {
     }
     return true
   })
-  return [...list].sort((a, b) => {
-    if (sort === 'count')
-      return b.count - a.count
-    return String(b.lastSeen || '').localeCompare(String(a.lastSeen || ''))
-  })
+  return sortIssues(list, sort)
 })
+
+const totalCapturedEvents = derived(() => Math.max(1, issues().reduce((sum, i) => sum + (Number(i.count) || 0), 0)))
 
 const topErrorTypes = derived(() => {
   const map = new Map<string, { name: string, events: number, issues: number }>()
@@ -238,7 +265,12 @@ const topErrorTypes = derived(() => {
   }
   const list = [...map.values()].sort((a, b) => b.events - a.events).slice(0, 8)
   const max = Math.max(1, list[0]?.events ?? 1)
-  return list.map(row => ({ ...row, pct: Math.max(8, Math.round((row.events / max) * 100)) }))
+  const total = totalCapturedEvents()
+  return list.map(row => ({
+    ...row,
+    pct: Math.max(8, Math.round((row.events / max) * 100)),
+    sharePct: Math.max(1, Math.round((row.events / total) * 100)),
+  }))
 })
 
 const topCulprits = derived(() => {
@@ -252,8 +284,36 @@ const topCulprits = derived(() => {
   }
   const list = [...map.values()].sort((a, b) => b.events - a.events).slice(0, 8)
   const max = Math.max(1, list[0]?.events ?? 1)
-  return list.map(row => ({ ...row, pct: Math.max(8, Math.round((row.events / max) * 100)) }))
+  const total = totalCapturedEvents()
+  return list.map(row => ({
+    ...row,
+    pct: Math.max(8, Math.round((row.events / max) * 100)),
+    sharePct: Math.max(1, Math.round((row.events / total) * 100)),
+  }))
 })
+
+const topCrashingFiles = derived(() => extractTopCrashingFiles(issues(), 8))
+
+const velocityLeaders = derived(() => {
+  const open = issues()
+    .filter(i => i.status !== 'resolved' && i.status !== 'ignored')
+    .map(item => ({
+      issue: item,
+      rate: computeIssueBurnRate(item),
+      badge: detectIssueVelocity(item),
+    }))
+    .filter(row => row.rate > 0)
+    .sort((a, b) => b.rate - a.rate)
+    .slice(0, 6)
+  const max = Math.max(1, open[0]?.rate ?? 1)
+  return open.map(row => ({
+    ...row,
+    pct: Math.max(10, Math.round((row.rate / max) * 100)),
+    rateLabel: row.rate >= 1 ? `${formatCount(Math.round(row.rate))}/h` : '<1/h',
+  }))
+})
+
+const spikingIssues = derived(() => issues().filter(item => Boolean(detectIssueVelocity(item))).slice(0, 3))
 
 const recentIssues = derived(() => issues().slice(0, 5))
 
@@ -696,6 +756,9 @@ onMount(() => {
         { id: 'open-editor', label: 'Open Crashing File in Editor', shortcut: 'cmd+shift+e', icon: 'chevron.left.forwardslash.chevron.right' },
         { id: 'copy-ai-prompt', label: 'Copy AI Fix Prompt', shortcut: 'cmd+shift+c', icon: 'sparkles' },
         { id: 'toggle-resolve', label: 'Resolve / Reopen Issue', shortcut: 'cmd+shift+r', icon: 'checkmark.circle' },
+        { id: 'snooze-issue', label: 'Snooze Issue (24h)', shortcut: 'cmd+shift+s', icon: 'moon.zzz' },
+        { id: 'ignore-issue', label: 'Ignore Issue', shortcut: 'cmd+shift+i', icon: 'eye.slash' },
+        { id: 'copy-digest', label: 'Copy Filtered Triage Digest', shortcut: 'cmd+shift+d', icon: 'doc.on.clipboard' },
         { id: 'copy-link', label: 'Copy Issue Link', shortcut: 'cmd+shift+l', icon: 'link' },
         { separator: true },
         { id: 'refresh', label: 'Refresh Data', shortcut: 'cmd+r', icon: 'arrow.clockwise' },
@@ -722,6 +785,12 @@ onMount(() => {
       openSelectedCrashInEditor()
     else if (id === 'toggle-resolve')
       toggleSelectedStatus()
+    else if (id === 'snooze-issue')
+      void snoozeSelected('1d')
+    else if (id === 'ignore-issue')
+      void setSelectedStatus('ignored')
+    else if (id === 'copy-digest')
+      void copyFilteredDigest()
     else if (id === 'copy-link')
       void copySelectedIssueLink()
     else if (id === 'prev-issue') {
@@ -753,6 +822,10 @@ onMount(() => {
   })
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:sync') {
+      if (msg.reason === 'editor') {
+        notifyPreferredEditorSync(msg.editor as PreferredEditor | undefined)
+        return
+      }
       const store = loadProfiles()
       profiles.set(store.profiles)
       const nextActive = activeProfile()
@@ -1089,6 +1162,10 @@ onMount(() => {
                   <Icon symbol="checkmark.circle.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
                   <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().resolved) + ' resolved'" />
                 </View>
+                <Pressable :if="counts().snoozed > 0" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #7c3aed66" @click="statusFilter.set('snoozed'); activeSection.set('issues')">
+                  <Icon symbol="moon.zzz.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
+                  <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().snoozed) + ' snoozed'" />
+                </Pressable>
               </View>
               <View class="flex-row gap-[10px] items-center pt-[4px]">
                 <Pressable class="flex-row gap-[6px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('issues')">
@@ -1202,6 +1279,32 @@ onMount(() => {
             </View>
           </View>
 
+          <!-- Active Spikes / New Issues Alert Strip -->
+          <View :if="spikingIssues().length > 0" class="flex-col gap-[8px] p-[16px] border rounded-[16px]" style="background-color: #00000034; border-color: #fda4af50">
+            <View class="flex-row items-center justify-between">
+              <View class="flex-row gap-[8px] items-center">
+                <Icon symbol="bolt.fill" class="h-[13px] w-[13px]" style="color: #fda4af" />
+                <Text class="font-bold text-[12px]" style="color: #ffffff" :text="'Active Spikes & Newly Introduced'" />
+              </View>
+              <Text class="text-[11px]" style="color: #ffffffa8" :text="spikingIssues().length + ' flagged'" />
+            </View>
+            <Pressable
+              :for="spike in spikingIssues()"
+              :key="'sp-' + spike.id"
+              class="flex-row items-center justify-between px-[10px] py-[8px] rounded-[10px]"
+              style="background-color: #ffffff12"
+              @click="openIssue(spike)"
+            >
+              <View class="flex-1 flex-row gap-[8px] items-center pr-[10px] min-w-0">
+                <View class="shrink-0 px-[6px] py-[2px] rounded-[4px]" :style="issueVelocityKind(spike) === 'spike' ? 'background-color: #e11d48' : 'background-color: #2563eb'">
+                  <Text class="font-bold text-[9px]" style="color: #ffffff" :text="issueVelocityLabel(spike)" />
+                </View>
+                <Text class="flex-1 font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="spike.title" />
+              </View>
+              <Text class="font-semibold text-[11px]" style="color: #fda4af" :text="formatCount(spike.count) + 'x'" />
+            </Pressable>
+          </View>
+
           <!-- Severity Breakdown Strip -->
           <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[14px]" style="background-color: #ffffff12; border-color: #ffffff22">
             <Text class="font-semibold text-[12px]" style="color: #ffffffcc" :text="'Open by Severity'" />
@@ -1244,6 +1347,9 @@ onMount(() => {
                 </View>
               </View>
               <View class="flex-row gap-[8px] items-center shrink-0">
+                <View :if="issueVelocityLabel(item)" class="px-[5px] py-[1px] rounded-[4px]" :style="issueVelocityKind(item) === 'spike' ? 'background-color: #e11d48' : 'background-color: #2563eb'">
+                  <Text class="font-bold text-[9px]" style="color: #ffffff" :text="issueVelocityLabel(item)" />
+                </View>
                 <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="formatCount(item.count) + 'x'" />
                 <Icon symbol="chevron.right" class="h-[10px] w-[10px]" style="color: #ffffff80" />
               </View>
@@ -1307,8 +1413,8 @@ onMount(() => {
           <Pressable class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
             <Text class="font-medium text-[11px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warning'" />
           </Pressable>
-          <Pressable class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="sortBy.set(sortBy() === 'recent' ? 'count' : 'recent')">
-            <Text class="font-medium text-[11px] text-center" style="color: label" :text="sortBy() === 'recent' ? 'Sort: Recent' : 'Sort: Events'" />
+          <Pressable testID="sort-toggle" class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
+            <Text class="font-medium text-[11px] text-center" style="color: label" :text="sortByLabel()" />
           </Pressable>
           <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="flex-row gap-[4px] items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
             <Icon :symbol="digestCopied() ? 'checkmark' : 'doc.on.clipboard'" class="h-[10px] w-[10px]" :style="digestCopied() ? 'color: #059669' : 'color: secondaryLabel'" />
@@ -1469,6 +1575,15 @@ onMount(() => {
                 >
                   <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Ignore'" />
                 </Pressable>
+                <Pressable
+                  testID="btn-unignore"
+                  :if="selectedStatus() === 'ignored'"
+                  class="items-center justify-center px-[12px] h-[32px] border rounded-[8px]"
+                  style="border-color: separator; background-color: windowBackground"
+                  @click="setSelectedStatus('unresolved')"
+                >
+                  <Text class="font-semibold text-[12px] text-center" style="color: label" :text="'Unignore'" />
+                </Pressable>
               </View>
 
               <Text :if="actionFeedback()" class="font-medium text-[11px]" style="color: #ea580c" :text="actionFeedback()" />
@@ -1508,6 +1623,7 @@ onMount(() => {
                 :issue="selectedIssue()"
                 :event="latestSelectedEvent()"
                 :events="selectedEvents()"
+                :onSelectEvent="selectEventAt"
               />
             </View>
           </ScrollView>
@@ -1525,7 +1641,7 @@ onMount(() => {
             <Pressable :for="row in topErrorTypes()" :key="row.name" class="flex-col gap-[5px] py-[6px]" @click="filterByQuery(row.name)">
               <View class="flex-row items-center justify-between">
                 <Text class="flex-1 pr-[8px] font-medium text-[13px]" style="color: label" :numberOfLines="1" :text="row.name" />
-                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="formatCount(row.events) + ' events'" />
+                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
               </View>
               <View class="overflow-hidden h-[6px] rounded-full" style="background-color: windowBackground">
                 <View class="h-[6px] rounded-full" :style="'background-color: #7c3aed; width: ' + row.pct + '%'" />
@@ -1539,10 +1655,47 @@ onMount(() => {
             <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] py-[6px]" @click="filterByQuery(row.name)">
               <View class="flex-row items-center justify-between">
                 <Text class="flex-1 pr-[8px] font-medium text-[13px]" style="color: label" :numberOfLines="1" :text="row.name" />
-                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="row.issues + ' issues'" />
+                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="row.issues + ' issues · ' + row.sharePct + '%'" />
               </View>
               <View class="overflow-hidden h-[6px] rounded-full" style="background-color: windowBackground">
                 <View class="h-[6px] rounded-full" :style="'background-color: #7c3aed; width: ' + row.pct + '%'" />
+              </View>
+            </Pressable>
+          </View>
+        </View>
+
+        <View class="flex-row gap-[16px]">
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[14px]" style="color: label" :text="'Top Crashing Files'" />
+            <Text :if="topCrashingFiles().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No source files extracted from issue culprits yet.'" />
+            <View :for="row in topCrashingFiles()" :key="row.file" class="flex-col gap-[5px] py-[6px]">
+              <View class="flex-row gap-[8px] items-center justify-between">
+                <Pressable class="flex-1 min-w-0" @click="filterByQuery(row.base)">
+                  <Text class="font-mono font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="row.base + (row.line ? (':' + row.line) : '')" />
+                </Pressable>
+                <View class="flex-row gap-[6px] items-center shrink-0">
+                  <Text class="font-semibold text-[11px]" style="color: #7c3aed" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
+                  <Pressable class="px-[7px] h-[20px] items-center justify-center border rounded-[5px]" style="border-color: separator; background-color: windowBackground" @click="openFileInEditor(row.file, row.line, null, profile()?.localPath || '')">
+                    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Open'" />
+                  </Pressable>
+                </View>
+              </View>
+              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: windowBackground">
+                <View class="h-[5px] rounded-full" :style="'background-color: #ea580c; width: ' + row.pct + '%'" />
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+            <Text class="font-semibold text-[14px]" style="color: label" :text="'Velocity Leaders'" />
+            <Text :if="velocityLeaders().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No active open issues burning right now.'" />
+            <Pressable :for="row in velocityLeaders()" :key="row.issue.id" class="flex-col gap-[5px] py-[6px]" @click="openIssue(row.issue)">
+              <View class="flex-row gap-[8px] items-center justify-between">
+                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="row.issue.title" />
+                <Text class="font-bold font-mono text-[11px]" :style="row.badge?.kind === 'spike' ? 'color: #e11d48' : 'color: #7c3aed'" :text="row.rateLabel" />
+              </View>
+              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: windowBackground">
+                <View class="h-[5px] rounded-full" :style="(row.badge?.kind === 'spike' ? 'background-color: #e11d48' : 'background-color: #7c3aed') + '; width: ' + row.pct + '%'" />
               </View>
             </Pressable>
           </View>

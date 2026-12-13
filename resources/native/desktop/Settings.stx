@@ -1,8 +1,9 @@
 <script client>
-import type { BugProfile, PreferredEditor } from '../bug-client'
+import type { BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
   DEFAULT_BUG_URL,
+  fetchLocalCapabilities,
   getPreferredEditor,
   loadProfiles,
   maskBugKey,
@@ -10,11 +11,13 @@ import {
   pollBrowserConnect,
   readEventText,
   removeProfile,
+  saveProfileLocalPath,
   saveProfileTriageToken,
   selectProfile,
   setPreferredEditor,
   startBrowserConnect,
   syncLocalBugProjects,
+  testBugConnection,
   updateBugDiscoverySettings,
   verifyAndSaveKey,
 } from '../bug-client'
@@ -55,6 +58,10 @@ const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const preferredEditor = state<PreferredEditor>(getPreferredEditor())
 const triageTokenInput = state('')
+const localPathInput = state(profile()?.localPath || '')
+const pingBusy = state(false)
+const pingSummary = state('')
+const localCaps = state<LocalDesktopCapabilities | null>(null)
 const launchAtLogin = state(false)
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
@@ -167,6 +174,46 @@ function saveTriageToken(): void {
   }
 }
 
+function saveLocalRepoPath(): void {
+  const p = profile()
+  if (!p)
+    return
+  const updated = saveProfileLocalPath(p.id, localPathInput())
+  if (updated) {
+    profile.set(updated)
+    profiles.set(loadProfiles().profiles)
+    localPathInput.set(updated.localPath || '')
+    statusNotice.set(updated.localPath ? `Linked local repo ${updated.localPath}.` : 'Cleared custom local repo path.')
+  }
+}
+
+async function runConnectionTest(): Promise<void> {
+  const p = profile()
+  if (!p || pingBusy())
+    return
+  pingBusy.set(true)
+  pingSummary.set('')
+  try {
+    const res = await testBugConnection(p)
+    if (res.ok)
+      pingSummary.set(`Connected (${res.latencyMs}ms · ${res.issueCount ?? 0} issues)`)
+    else
+      pingSummary.set(`Failed (${res.latencyMs}ms): ${res.error || 'Error'}`)
+  }
+  finally {
+    pingBusy.set(false)
+  }
+}
+
+const detectedToolsSummary = derived(() => {
+  const caps = localCaps()
+  if (!caps)
+    return 'Detecting installed editors and AI CLIs...'
+  const edText = caps.editors.length > 0 ? caps.editors.join(', ') : 'none'
+  const cliText = caps.aiClis.length > 0 ? caps.aiClis.join(', ') : 'none'
+  return `Editors: ${edText} · AI CLIs: ${cliText} · Terminal: ${caps.terminal}`
+})
+
 function isProfileActive(item: BugProfile): boolean {
   return profile()?.id === item.id
 }
@@ -205,6 +252,8 @@ function chooseWorkspace(id: string): void {
     return
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
+  localPathInput.set(picked.localPath || '')
+  pingSummary.set('')
   statusNotice.set(`Switched to ${picked.name}.`)
 }
 
@@ -318,13 +367,16 @@ onMount(() => {
   void refreshDiscovery(false)
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
+  void fetchLocalCapabilities().then(caps => localCaps.set(caps)).catch(() => {})
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
       currentPane.set(msg.pane)
     if (msg.type === 'hq:sync') {
       profiles.set(loadProfiles().profiles)
-      profile.set(activeProfile())
+      const next = activeProfile()
+      profile.set(next)
+      localPathInput.set(next?.localPath || '')
     }
   })
   return () => {
@@ -369,16 +421,40 @@ onMount(() => {
       <SettingsRow
         :if="profile()"
         label="Read key"
-        :description="profile() ? maskBugKey(profile()?.readKey || '') : ''"
+        :description="pingSummary() || (profile() ? maskBugKey(profile()?.readKey || '') : '')"
         setting="active-key"
-        keywords="read key token copy"
+        keywords="read key token copy test ping"
       >
         <View class="flex-row gap-[6px] items-center">
+          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="runConnectionTest()">
+            <Text class="font-medium text-[12px] text-center" style="color: label" :text="pingBusy() ? 'Testing...' : 'Test'" />
+          </Pressable>
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
             <Text class="font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
           </Pressable>
           <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="refreshDiscovery(true)">
             <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow
+        :if="profile()"
+        label="Local Repo Folder (optional)"
+        :description="profile()?.localPath ? ('Linked to ' + profile()?.localPath + ' for inline source snippets, git blame, and editor jump.') : 'Set a local project folder path (e.g. ~/Code/Apps/my-app) to unlock inline source snippets and git blame.'"
+        setting="local-repo-path"
+        keywords="local repo path folder git blame source snippet"
+        multiline
+      >
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
+            style="border-color: separator"
+            placeholder="~/Code/Apps/my-app"
+            :value="localPathInput()"
+            @input="localPathInput.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveLocalRepoPath()">
+            <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -638,6 +714,7 @@ onMount(() => {
           </Pressable>
         </View>
       </SettingsRow>
+      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy terminal cursor vscode zed antigravity" multiline />
       <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
         <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
       </SettingsRow>
@@ -670,6 +747,12 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Resolve or reopen issue" description="Toggle the selected issue between resolved and unresolved." setting="shortcut-resolve" keywords="keyboard shortcut resolve reopen status">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧R'" />
+      </SettingsRow>
+      <SettingsRow label="Snooze or ignore issue" description="Snooze the selected issue for 24 hours or mark it ignored." setting="shortcut-snooze-ignore" keywords="keyboard shortcut snooze ignore">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧S / ⌘⇧I'" />
+      </SettingsRow>
+      <SettingsRow label="Copy filtered triage digest" description="Copy a Markdown table summary of the currently visible issues." setting="shortcut-digest" keywords="keyboard shortcut digest markdown copy">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧D'" />
       </SettingsRow>
       <SettingsRow label="Next or previous issue" description="Step quickly through the filtered issue stream." setting="shortcut-step-issues" keywords="keyboard shortcut next previous issue">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘↑ / ⌘↓'" />

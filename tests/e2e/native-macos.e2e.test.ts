@@ -115,6 +115,19 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
       expect(snip.body.snippet.blame?.shortHash.length).toBeGreaterThanOrEqual(5)
       expect(snip.body.snippet.git?.branch.length).toBeGreaterThan(0)
 
+      // Inline suspect commit diff endpoint returns unified diff lines for valid commit hashes
+      const blameHash = (snip.body.snippet as any).blame?.hash as string | undefined
+      if (blameHash && !/^0+$/.test(blameHash)) {
+        const diffRes = await agent.post<{ found: boolean, commit?: { shortHash: string, lines: unknown[] } }>('/__desktop/source/commit', {
+          file: 'app/Desktop/local-source.ts',
+          hash: blameHash,
+          localPath: ROOT,
+        })
+        expect(diffRes.status).toBe(200)
+        expect(diffRes.body.found).toBe(true)
+        expect(diffRes.body.commit?.lines.length).toBeGreaterThan(0)
+      }
+
       // Security boundary: .env and path traversal must be refused
       const envProbe = await agent.post('/__desktop/source/snippet', { file: '.env', line: 1, localPath: ROOT })
       expect(envProbe.status).toBe(404)
@@ -195,6 +208,18 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
               { category: 'ui', message: 'Opened issue iss_range', level: 'info', timestamp: nowIso },
             ],
           },
+        },
+        {
+          id: 'ev_range_2',
+          timestamp: recentIso,
+          environment: 'staging',
+          release: '0.9.9',
+          message: 'Resource serialization exceeded the maximum depth',
+          url: 'https://staging.bughq.org/api/issues/iss_range',
+          stack: [
+            'RangeError: Resource serialization exceeded the maximum depth',
+            `    at readGitBlameLine (${join(ROOT, 'app/Desktop/local-source.ts')}:170:12)`,
+          ].join('\n'),
         },
       ],
       iss_sql: [
@@ -352,12 +377,23 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(Math.abs(afterWide[0]! - 520)).toBeLessThan(20)
           expect(afterWide[0]!).toBeGreaterThan(afterNarrow[0]! + 120)
 
-          // 4. Open first issue and verify AI panel, Stack Trace, local source snippet, git blame, and releases!
+          // 4. Open first issue and verify AI panel, Stack Trace, local source snippet, git blame, commit diff, clickable recent events, and releases!
           await app.press('issue-row-iss_range')
           await app.waitForText('AI ISSUE RESOLUTION')
           await app.waitForText('STACK TRACE')
           await app.waitForText('RELEASES & ENVIRONMENTS')
           await app.waitForText('local-source.ts:170')
+          await app.waitForText('Event 1 of 2')
+
+          // Wait for async local source snippet + git blame bar, then toggle inline suspect commit diff preview
+          await app.waitForNode('commit-diff-toggle')
+          await app.press('commit-diff-toggle')
+          await app.waitForText('Hide Diff')
+          await app.press('commit-diff-toggle')
+
+          // Click second occurrence in Recent Events -> Event Stepper jumps to Event 2 of 2
+          await app.press('recent-event-ev_range_2')
+          await app.waitForText('Event 2 of 2')
 
           // 5. Test Snooze -> Snoozed tab -> Unsnooze lifecycle E2E
           await app.press('btn-snooze')
@@ -369,7 +405,16 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('filter-unresolved')
           await app.waitForNode('issue-row-iss_range')
 
-          // 6. Test Resolve -> Resolved tab -> Reopen lifecycle E2E
+          // 6. Test Ignore -> Ignored tab -> Unignore AND Resolve -> Resolved -> Reopen lifecycle E2E
+          await app.press('btn-ignore')
+          await app.waitForText('Marked as ignored')
+          await app.press('filter-ignored')
+          await app.waitForNode('issue-row-iss_range')
+          await app.press('btn-unignore')
+          await app.waitForText('Marked as unresolved')
+          await app.press('filter-unresolved')
+          await app.waitForNode('issue-row-iss_range')
+
           await app.press('btn-resolve')
           await app.waitForText('Marked as resolved')
           await app.press('filter-resolved')
@@ -378,7 +423,14 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForText('Marked as unresolved')
           await app.press('filter-unresolved')
 
-          // 7. Test live search filter + Copy Digest (verifies real NSPasteboard write via craft.clipboard.write)
+          // 7. Test Sort: Velocity cycle + live search filter + Copy Digest (verifies real NSPasteboard write via craft.clipboard.write)
+          await app.press('sort-toggle')
+          await app.waitForText('Sort: Events')
+          await app.press('sort-toggle')
+          await app.waitForText('Sort: Velocity')
+          await app.press('sort-toggle')
+          await app.waitForText('Sort: Recent')
+
           await app.fill('issues-search', 'PostgresError')
           await app.waitForNode('issue-row-iss_sql')
           await app.fill('issues-search', '')
@@ -394,14 +446,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             Bun.spawnSync(['pbcopy'], { stdin: new TextEncoder().encode(prevClipboard) })
           }
 
-          // 8. Test appearance toggle + screenshot + Hotspots / Quotas tabs with ZERO JS errors
+          // 8. Test appearance toggle + screenshot + Hotspots (Top Crashing Files + Velocity Leaders) + Quotas with ZERO JS errors
           await app.setAppearance('dark')
           app.assertAppearance('dark')
           const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
           expect(statSync(shotPath).size).toBeGreaterThan(10_000)
 
           await app.press('nav-hotspots')
-          await app.waitForText('Hotspots')
+          await app.waitForText('Top Crashing Files')
+          await app.waitForText('Velocity Leaders')
           await app.press('nav-quotas')
           await app.waitForText('Quotas')
           app.assertNoErrors().assertNoSessionError().assertPureNative()

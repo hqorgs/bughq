@@ -2,6 +2,7 @@
 export const issue = $props.issue ?? null
 export const event = $props.event ?? null
 export const events = Array.isArray($props.events) ? $props.events : []
+export const onSelectEvent = typeof $props.onSelectEvent === 'function' ? $props.onSelectEvent : null
 </script>
 
 <script client>
@@ -20,6 +21,7 @@ import { tokenCssClass, tokenizeJson } from '../functions/bughq-highlight'
 const propIssue = useReactiveProp('issue', {{ issue }})
 const propEvent = useReactiveProp('event', {{ event }})
 const propEvents = useReactiveProp('events', {{ events }})
+const propOnSelectEvent = useReactiveProp('onSelectEvent', {{ onSelectEvent }})
 
 const showJson = state(false)
 const crumbCategory = state('all')
@@ -114,6 +116,18 @@ async function copyPayloadJson(): Promise<void> {
   }
   catch {}
 }
+
+function selectRecentEvent(ev: { id?: string }): void {
+  const fn = propOnSelectEvent()
+  if (typeof fn !== 'function' || !ev?.id)
+    return
+  const list = propEvents()
+  if (!Array.isArray(list))
+    return
+  const idx = list.findIndex((item: any) => item?.id === ev.id)
+  if (idx >= 0)
+    fn(idx)
+}
 </script>
 
 @if($native)
@@ -178,10 +192,16 @@ async function copyPayloadJson(): Promise<void> {
   <View :if="context().tags.length > 0" class="flex-col gap-[6px]">
     <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'TAGS'" />
     <View class="flex-row flex-wrap gap-[6px]">
-      <View :for="tag in context().tags" :key="tag.key" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator">
+      <Pressable
+        :for="tag in context().tags"
+        :key="tag.key"
+        class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full"
+        style="background-color: windowBackground; border-color: separator"
+        @click="copyValue('tag:' + tag.key, tag.key + ':' + tag.value)"
+      >
         <Text class="text-[10px]" style="color: secondaryLabel" :text="tag.key + ':'" />
-        <Text class="font-semibold text-[10px]" style="color: label" :text="tag.value" />
-      </View>
+        <Text class="font-semibold text-[10px]" :style="copiedField() === ('tag:' + tag.key) ? 'color: #059669' : 'color: label'" :text="copiedField() === ('tag:' + tag.key) ? 'Copied' : tag.value" />
+      </Pressable>
     </View>
   </View>
 
@@ -234,10 +254,17 @@ async function copyPayloadJson(): Promise<void> {
   <View :if="recentEvents().length > 0" class="flex-col gap-[6px]">
     <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'RECENT EVENTS (' + (propEvents()?.length || 0) + ')'" />
     <View class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
-      <View :for="ev in recentEvents()" :key="ev.id" class="flex-row items-center justify-between px-[10px] py-[8px] border-b" style="border-color: separator">
-        <Text class="flex-1 font-medium text-[11px]" style="color: label" :numberOfLines="1" :text="(ev.environment || 'production') + (ev.release ? (' · ' + ev.release) : '')" />
+      <Pressable
+        :for="ev in recentEvents()"
+        :key="ev.id"
+        :testID="'recent-event-' + ev.id"
+        class="flex-row items-center justify-between px-[10px] py-[8px] border-b"
+        :style="propEvent()?.id === ev.id ? 'border-color: separator; background-color: #ea580c14' : 'border-color: separator'"
+        @click="selectRecentEvent(ev)"
+      >
+        <Text class="flex-1 font-medium text-[11px]" :style="propEvent()?.id === ev.id ? 'color: #ea580c' : 'color: label'" :numberOfLines="1" :text="(ev.environment || 'production') + (ev.release ? (' · ' + ev.release) : '')" />
         <Text class="text-[10px]" style="color: secondaryLabel" :text="formatRelativeTime(ev.timestamp)" />
-      </View>
+      </Pressable>
     </View>
   </View>
 </View>
@@ -327,10 +354,16 @@ async function copyPayloadJson(): Promise<void> {
   </div>
 
   <div :if="context().tags.length > 0" class="flex flex-wrap gap-1.5">
-    <span :for="tag in context().tags" :key="tag.key" class="inline-flex gap-1 items-center px-2 py-0.5 text-[11px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 rounded-full dark:border-zinc-700">
+    <button
+      :for="tag in context().tags"
+      :key="tag.key"
+      type="button"
+      class="inline-flex gap-1 items-center px-2 py-0.5 text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700 transition-colors"
+      @click="copyValue('tag:' + tag.key, tag.key + ':' + tag.value)"
+    >
       <span class="text-zinc-500" :text="tag.key + ':'"></span>
-      <span class="font-medium" :text="tag.value"></span>
-    </span>
+      <span class="font-medium" :class="copiedField() === ('tag:' + tag.key) ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === ('tag:' + tag.key) ? 'Copied' : tag.value"></span>
+    </button>
   </div>
 
   <div :if="context().breadcrumbs.length > 0" class="space-y-1.5">

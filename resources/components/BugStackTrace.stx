@@ -7,10 +7,13 @@ export const localPath = $props.localPath ?? ''
 </script>
 
 <script client>
-import type { LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
+import type { LocalCommitDiffResult, LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
 import {
+  fetchLocalCommitDiff,
   fetchLocalSourceSnippet,
+  formatCodeSnippetCopyText,
   getPreferredEditor,
+  onPreferredEditorChange,
   openFileInEditor,
   parseStackTrace,
 } from '../native/bug-client'
@@ -26,18 +29,29 @@ const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const showAllFrames = state(false)
 const showRaw = state(false)
 const copied = state(false)
+const copiedSnippet = state(false)
 const copiedBlame = state(false)
 const contextRadius = state(5)
 const selectedFrameKey = state('')
 const snippet = state<LocalSourceSnippetResult | null>(null)
 const snippetLoading = state(false)
+const commitDiffOpen = state(false)
+const commitDiffLoading = state(false)
+const commitDiff = state<LocalCommitDiffResult | null>(null)
+const activeEditor = state<PreferredEditor>(getPreferredEditor())
 let snippetSeq = 0
 
 const resetCopied = useTimeout(() => {
   copied.set(false)
+  copiedSnippet.set(false)
   copiedBlame.set(false)
 }, 1800)
 resetCopied.stop()
+
+onMount(() => {
+  const stop = onPreferredEditorChange(ed => activeEditor.set(ed))
+  return () => stop()
+})
 
 function editorDisplayName(ed: PreferredEditor): string {
   if (ed === 'vscode')
@@ -49,7 +63,7 @@ function editorDisplayName(ed: PreferredEditor): string {
   return 'Cursor'
 }
 
-const activeEditorLabel = derived(() => editorDisplayName(getPreferredEditor()))
+const activeEditorLabel = derived(() => editorDisplayName(activeEditor()))
 
 const parsedExceptions = derived(() => parseStackTrace(
   String(propStack() || ''),
@@ -69,12 +83,21 @@ const allFrames = derived(() => {
     locSuffix: string
     isApp: boolean
     isCrash: boolean
+    causeHeader: string
   }> = []
   let idx = 0
   for (const ex of parsedExceptions()) {
+    const causeText = ex.isCause ? `Caused by: ${ex.type}${ex.message ? `: ${ex.message}` : ''}` : ''
+    let firstInGroup = true
     for (const fr of ex.frames) {
       const locSuffix = fr.line ? `:${fr.line}${fr.col ? `:${fr.col}` : ''}` : ''
-      out.push({ ...fr, locSuffix, key: `${idx++}-${fr.file}-${fr.line ?? ''}` })
+      out.push({
+        ...fr,
+        locSuffix,
+        causeHeader: firstInGroup ? causeText : '',
+        key: `${idx++}-${fr.file}-${fr.line ?? ''}`,
+      })
+      firstInGroup = false
     }
   }
   return out
@@ -139,6 +162,8 @@ effect(() => {
   const root = String(propLocalPath() || '')
   const radius = contextRadius()
   const seq = ++snippetSeq
+  commitDiffOpen.set(false)
+  commitDiff.set(null)
   if (!fr?.file) {
     snippet.set(null)
     snippetLoading.set(false)
@@ -160,6 +185,47 @@ effect(() => {
 
 function toggleContextRadius(): void {
   contextRadius.set(contextRadius() > 5 ? 5 : 12)
+}
+
+async function copySnippet(): Promise<void> {
+  const sn = snippet()
+  if (!sn)
+    return
+  if (await copyToClipboard(formatCodeSnippetCopyText(sn))) {
+    copiedSnippet.set(true)
+    resetCopied.start()
+  }
+}
+
+async function toggleCommitDiff(): Promise<void> {
+  if (commitDiffOpen()) {
+    commitDiffOpen.set(false)
+    return
+  }
+  const sn = snippet()
+  const hash = sn?.blame?.hash || ''
+  if (!sn || !hash || hash === 'local' || /^0+$/.test(hash))
+    return
+  commitDiffOpen.set(true)
+  if (commitDiff()?.hash === hash)
+    return
+  commitDiffLoading.set(true)
+  try {
+    const res = await fetchLocalCommitDiff(sn.resolvedPath, hash, String(propLocalPath() || ''))
+    commitDiff.set(res)
+  }
+  finally {
+    commitDiffLoading.set(false)
+  }
+}
+
+function openSnippetLine(lineNum: string | number): void {
+  const sn = snippet()
+  if (!sn?.resolvedPath) {
+    openFrame(activeFrame())
+    return
+  }
+  openFileInEditor(sn.resolvedPath, String(lineNum), null, String(propLocalPath() || ''))
 }
 
 async function copySuspectCommit(): Promise<void> {
@@ -228,6 +294,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         </View>
       </View>
       <View class="flex-row gap-[4px] items-center shrink-0">
+        <Pressable class="items-center justify-center px-[6px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySnippet()">
+          <Text class="font-medium text-[9px]" :style="copiedSnippet() ? 'color: #059669' : 'color: secondaryLabel'" :text="copiedSnippet() ? 'Copied' : 'Copy'" />
+        </Pressable>
         <Pressable class="items-center justify-center px-[6px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="toggleContextRadius()">
           <Text class="font-medium font-mono text-[9px]" style="color: secondaryLabel" :text="contextRadius() > 5 ? 'Less' : '±12'" />
         </Pressable>
@@ -244,18 +313,34 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       </Pressable>
       <Text :if="snippet()?.blame?.author" class="font-medium text-[10px]" style="color: label" :text="snippet()?.blame?.author || ''" />
       <Text :if="snippet()?.blame?.summary" class="flex-1 text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="snippet()?.blame?.summary || ''" />
+      <Pressable :if="snippet()?.blame?.hash && snippet()?.blame?.shortHash !== 'local'" testID="commit-diff-toggle" class="px-[6px] py-[1px] border rounded-[4px]" :style="commitDiffOpen() ? 'background-color: #7c3aed28; border-color: #7c3aed' : 'border-color: separator; background-color: windowBackground'" @click="toggleCommitDiff()">
+        <Text class="font-semibold text-[9px]" :style="commitDiffOpen() ? 'color: #a78bfa' : 'color: secondaryLabel'" :text="commitDiffOpen() ? 'Hide Diff' : 'Diff'" />
+      </Pressable>
       <View :if="snippet()?.git?.dirty" class="px-[5px] py-[1px] rounded-[4px]" style="background-color: #d9770624">
         <Text class="font-semibold text-[9px]" style="color: #f59e0b" :text="'Modified locally'" />
       </View>
       <Text :if="snippet()?.git?.branch" class="font-mono text-[9px]" style="color: secondaryLabel" :text="snippet()?.git?.branch || ''" />
       <Text :if="snippet()?.blame?.relativeTime" class="text-[10px]" style="color: secondaryLabel" :text="snippet()?.blame?.relativeTime || ''" />
     </View>
-    <View class="flex-col py-[4px]">
+    <View :if="commitDiffOpen()" class="flex-col py-[4px] border-b" style="border-color: separator; background-color: controlBackground">
+      <Text :if="commitDiffLoading()" class="px-[10px] py-[4px] font-mono text-[10px]" style="color: secondaryLabel" :text="'Loading commit diff...'" />
+      <Text :if="!commitDiffLoading() && (!commitDiff() || commitDiff()!.lines.length === 0)" class="px-[10px] py-[4px] font-mono text-[10px]" style="color: secondaryLabel" :text="'No diff available for this commit.'" />
       <View
+        :for="dl in (commitDiff()?.lines || [])"
+        :key="'dl-' + dl.number"
+        class="px-[10px] py-[1px]"
+        :style="dl.bg ? ('background-color: ' + dl.bg) : ''"
+      >
+        <Text class="font-mono text-[10px]" :style="'color: ' + dl.color" :text="dl.text" />
+      </View>
+    </View>
+    <View class="flex-col py-[4px]">
+      <Pressable
         :for="ln in highlightedSnippetLines()"
         :key="ln.key"
         class="flex-row items-center px-[8px] py-[2px]"
         :style="ln.isError ? 'background-color: #e11d4822' : ''"
+        @click="openSnippetLine(ln.number)"
       >
         <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.isError ? '>' : ' '" />
         <Text class="shrink-0 pr-[8px] w-[36px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.number" />
@@ -268,7 +353,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
             :text="tk.text"
           />
         </View>
-      </View>
+      </Pressable>
     </View>
   </View>
 
@@ -302,26 +387,34 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <View
         :for="fr in visibleFrames()"
         :key="fr.key"
-        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] border-b"
-        :style="activeFrame()?.key === fr.key ? 'border-color: separator; background-color: #ea580c16' : (fr.isCrash ? 'border-color: separator; background-color: #e11d4810' : 'border-color: separator')"
+        class="flex-col border-b"
+        style="border-color: separator"
       >
-        <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectOrOpenFrame(fr)">
-          <View class="flex-row gap-[6px] items-center">
-            <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #e11d48' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
-            <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: #60a5fa' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
-          </View>
-          <View class="flex-row items-center min-w-0">
-            <Text :if="fr.dir" class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="fr.dir" />
-            <Text class="font-medium font-mono text-[10px]" :style="fr.isApp ? 'color: #34d399' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.base || fr.file" />
-            <Text :if="fr.locSuffix" class="font-mono font-semibold text-[10px]" style="color: #fb923c" :text="fr.locSuffix" />
-          </View>
-        </Pressable>
-        <View class="flex-row gap-[5px] items-center shrink-0">
-          <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
-          <Pressable :if="fr.file" class="flex-row gap-[3px] items-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="openFrame(fr)">
-            <Icon symbol="arrow.up.forward.app" class="h-[9px] w-[9px]" style="color: #ea580c" />
-            <Text class="font-semibold text-[10px]" style="color: label" :text="'Open'" />
+        <View :if="fr.causeHeader" class="px-[10px] py-[4px] border-b" style="border-color: separator; background-color: #d977061a">
+          <Text class="font-bold font-mono text-[10px]" style="color: #f59e0b" :numberOfLines="1" :text="fr.causeHeader" />
+        </View>
+        <View
+          class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px]"
+          :style="activeFrame()?.key === fr.key ? 'background-color: #ea580c16' : (fr.isCrash ? 'background-color: #e11d4810' : '')"
+        >
+          <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectOrOpenFrame(fr)">
+            <View class="flex-row gap-[6px] items-center">
+              <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #e11d48' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
+              <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: #60a5fa' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
+            </View>
+            <View class="flex-row items-center min-w-0">
+              <Text :if="fr.dir" class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="fr.dir" />
+              <Text class="font-medium font-mono text-[10px]" :style="fr.isApp ? 'color: #34d399' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.base || fr.file" />
+              <Text :if="fr.locSuffix" class="font-mono font-semibold text-[10px]" style="color: #fb923c" :text="fr.locSuffix" />
+            </View>
           </Pressable>
+          <View class="flex-row gap-[5px] items-center shrink-0">
+            <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
+            <Pressable :if="fr.file" class="flex-row gap-[3px] items-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="openFrame(fr)">
+              <Icon symbol="arrow.up.forward.app" class="h-[9px] w-[9px]" style="color: #ea580c" />
+              <Text class="font-semibold text-[10px]" style="color: label" :text="'Open'" />
+            </Pressable>
+          </View>
         </View>
       </View>
     </View>
@@ -369,6 +462,12 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <div class="flex gap-1.5 items-center shrink-0">
         <button
           type="button"
+          class="px-2 h-6 font-medium text-[10px] text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+          @click="copySnippet()"
+          :text="copiedSnippet() ? 'Copied' : 'Copy'"
+        ></button>
+        <button
+          type="button"
           class="px-2 h-6 font-mono text-[10px] text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
           @click="toggleContextRadius()"
           :text="contextRadius() > 5 ? 'Less' : '±12 lines'"
@@ -394,16 +493,36 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       ></button>
       <span :if="snippet()?.blame?.author" class="shrink-0 font-medium text-zinc-700 dark:text-zinc-200" :text="snippet()?.blame?.author || ''"></span>
       <span :if="snippet()?.blame?.summary" class="flex-1 text-zinc-500 truncate dark:text-zinc-400" :text="snippet()?.blame?.summary || ''"></span>
+      <button
+        :if="snippet()?.blame?.hash && snippet()?.blame?.shortHash !== 'local'"
+        type="button"
+        class="shrink-0 px-1.5 py-0.5 font-semibold text-[10px] border rounded transition-colors"
+        :class="commitDiffOpen() ? 'bg-violet-500/20 text-violet-600 dark:text-violet-300 border-violet-500/40' : 'text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-700'"
+        @click="toggleCommitDiff()"
+        :text="commitDiffOpen() ? 'Hide diff' : 'Diff'"
+      ></button>
       <span :if="snippet()?.git?.dirty" class="shrink-0 px-1.5 py-0.5 font-semibold text-[10px] text-amber-600 dark:text-amber-400 bg-amber-500/15 rounded">Modified locally</span>
       <span :if="snippet()?.git?.branch" class="shrink-0 font-mono text-[10px] text-zinc-500 dark:text-zinc-400" :text="snippet()?.git?.branch || ''"></span>
       <span :if="snippet()?.blame?.relativeTime" class="shrink-0 text-[10px] text-zinc-400" :text="snippet()?.blame?.relativeTime || ''"></span>
+    </div>
+    <div :if="commitDiffOpen()" class="overflow-x-auto py-1.5 font-mono leading-5 text-[11px] bg-zinc-950/5 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800">
+      <div :if="commitDiffLoading()" class="px-3 py-1 text-zinc-500">Loading commit diff...</div>
+      <div :if="!commitDiffLoading() && (!commitDiff() || commitDiff()!.lines.length === 0)" class="px-3 py-1 text-zinc-500">No diff available for this commit.</div>
+      <div
+        :for="dl in (commitDiff()?.lines || [])"
+        :key="'wdl-' + dl.number"
+        class="px-3 whitespace-pre"
+        :style="(dl.bg ? ('background: ' + dl.bg + '; ') : '') + 'color: ' + (dl.color === 'secondaryLabel' ? 'inherit' : dl.color)"
+        :text="dl.text"
+      ></div>
     </div>
     <div class="overflow-x-auto py-1.5 font-mono leading-5 text-[11.5px]">
       <div
         :for="ln in highlightedSnippetLines()"
         :key="ln.key"
-        class="flex items-start px-2"
+        class="flex items-start px-2 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/40 cursor-pointer"
         :class="ln.isError ? 'bg-rose-500/15 border-l-2 border-rose-500' : 'border-l-2 border-transparent'"
+        @click="openSnippetLine(ln.number)"
       >
         <span class="shrink-0 pr-3 w-10 text-[10.5px] text-right select-none" :class="ln.isError ? 'text-rose-500 font-bold' : 'text-zinc-400 dark:text-zinc-600'" :text="ln.number"></span>
         <span class="whitespace-pre">
