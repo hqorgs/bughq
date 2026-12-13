@@ -93,6 +93,11 @@
   "devDependencies": {
     "better-dx": "^0.2.38"
   },
+  "overrides": {
+    "@stacksjs/stx": "0.2.1034",
+    "@stacksjs/components": "0.2.1034",
+    "bun-plugin-stx": "0.2.1034"
+  },
   "git-hooks": {
     "pre-commit": {
       "staged-lint": {
