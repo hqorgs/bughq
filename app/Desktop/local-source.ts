@@ -50,6 +50,8 @@ export interface LocalDesktopCapabilities {
   aiClis: AiCliTool[]
   antigravityApp: boolean
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
+  homeDir: string
+  tzOffsetMinutes: number
 }
 
 const MAX_SNIPPET_FILE_BYTES = 512 * 1024
@@ -426,6 +428,33 @@ function hasMacApp(appName: string): boolean {
   return existsSync(`/Applications/${appName}.app`) || existsSync(join(homedir(), 'Applications', `${appName}.app`))
 }
 
+let cachedTzOffsetMinutes: number | null = null
+
+function readSystemTzOffsetMinutes(): number {
+  if (cachedTzOffsetMinutes !== null)
+    return cachedTzOffsetMinutes
+  const jsOffset = -new Date().getTimezoneOffset()
+  if (jsOffset !== 0) {
+    cachedTzOffsetMinutes = jsOffset
+    return jsOffset
+  }
+  try {
+    const res = Bun.spawnSync(['date', '+%z'], { stdout: 'pipe', stderr: 'ignore', timeout: 250 })
+    if (res.exitCode === 0) {
+      const text = new TextDecoder().decode(res.stdout).trim()
+      const m = text.match(/^([+-])(\d{2})(\d{2})$/)
+      if (m) {
+        const sign = m[1] === '-' ? -1 : 1
+        cachedTzOffsetMinutes = sign * (Number(m[2]) * 60 + Number(m[3]))
+        return cachedTzOffsetMinutes
+      }
+    }
+  }
+  catch {}
+  cachedTzOffsetMinutes = 0
+  return 0
+}
+
 /** Detect installed editors, AI coding CLIs, and preferred macOS terminal. */
 export function detectLocalCapabilities(): LocalDesktopCapabilities {
   const editors: PreferredEditor[] = []
@@ -461,7 +490,14 @@ export function detectLocalCapabilities(): LocalDesktopCapabilities {
   else if (hasMacApp('iTerm'))
     terminal = 'iterm'
 
-  return { editors, aiClis, antigravityApp, terminal }
+  return {
+    editors,
+    aiClis,
+    antigravityApp,
+    terminal,
+    homeDir: homedir(),
+    tzOffsetMinutes: readSystemTzOffsetMinutes(),
+  }
 }
 
 function shellSingleQuote(value: string): string {

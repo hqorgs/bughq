@@ -88,6 +88,18 @@ export interface LocalDesktopCapabilities {
   aiClis: AiCliTool[]
   antigravityApp?: boolean
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
+  homeDir?: string
+  tzOffsetMinutes?: number
+}
+
+export interface ProjectIngestRules {
+  filter_bots: boolean
+  filter_extensions: boolean
+  filter_localhost: boolean
+  filter_legacy_browsers: boolean
+  pii_scrubbing: boolean
+  spike_limit_per_min: number
+  sample_rate: number
 }
 
 export {
@@ -237,6 +249,20 @@ const AGY_MODEL_KEY = 'bughq.native.antigravityModel.v1'
 const editorListeners = new Set<(editor: PreferredEditor) => void>()
 const agyModelListeners = new Set<(model: AntigravityNeonModel) => void>()
 let detectedDefaultEditor: PreferredEditor | null = null
+let detectedHomeDir = ''
+let detectedTzOffsetMinutes: number | null = null
+
+export function abbreviateLocalPath(raw: string | null | undefined): string {
+  const text = String(raw || '').trim()
+  if (!text)
+    return ''
+  if (detectedHomeDir && text.startsWith(`${detectedHomeDir}/`))
+    return `~${text.slice(detectedHomeDir.length)}`
+  const macMatch = text.match(/^\/Users\/[^/]+(\/.*)$/)
+  if (macMatch)
+    return `~${macMatch[1]}`
+  return text
+}
 
 export function hasSavedPreferredEditor(): boolean {
   return isPreferredEditor(readCraftStorage(EDITOR_KEY))
@@ -416,6 +442,10 @@ export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities
     const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
     if (!body || !Array.isArray(body.aiClis))
       return null
+    if (typeof body.homeDir === 'string' && body.homeDir)
+      detectedHomeDir = body.homeDir
+    if (typeof body.tzOffsetMinutes === 'number' && Number.isFinite(body.tzOffsetMinutes))
+      detectedTzOffsetMinutes = body.tzOffsetMinutes
     if (!hasSavedPreferredEditor() && Array.isArray(body.editors) && body.editors.length > 0 && isPreferredEditor(body.editors[0])) {
       detectedDefaultEditor = body.editors[0]
       notifyPreferredEditorSync(detectedDefaultEditor)
@@ -990,11 +1020,18 @@ export function summarizeIssueCounts(issues: BugIssue[]): {
 }
 
 function formatShortClockTime(date: Date): string {
-  const h = date.getHours()
-  const m = String(date.getMinutes()).padStart(2, '0')
+  let h = date.getHours()
+  let m = date.getMinutes()
+  // ZigJS returns UTC from getHours(); apply real macOS timezone offset from local agent when known.
+  if (detectedTzOffsetMinutes !== null && date.getTimezoneOffset() === 0 && detectedTzOffsetMinutes !== 0) {
+    const shifted = new Date(date.getTime() + detectedTzOffsetMinutes * 60_000)
+    h = shifted.getUTCHours()
+    m = shifted.getUTCMinutes()
+  }
+  const mm = String(m).padStart(2, '0')
   const suffix = h >= 12 ? 'PM' : 'AM'
   const hour12 = h % 12 === 0 ? 12 : h % 12
-  return `${hour12}:${m} ${suffix}`
+  return `${hour12}:${mm} ${suffix}`
 }
 
 export async function fetchBugDashboard(
@@ -1246,4 +1283,132 @@ export async function fetchProjectObservability(
     replays: replays.ok && Array.isArray(replays.body?.replays) ? replays.body.replays : [],
     feedback: feedback.ok && Array.isArray(feedback.body?.feedback) ? feedback.body.feedback : [],
   }
+}
+
+export async function fetchProjectIngestRules(
+  profile: BugProfile,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<ProjectIngestRules | null> {
+  try {
+    const slug = encodeURIComponent(profile.project)
+    const res = await apiGet(profile.url, `/api/projects/${slug}/ingest-rules`, profile.triageToken || profile.readKey, fetcher)
+    if (!res.ok || !res.body)
+      return null
+    const r = res.body.rules ?? res.body
+    return {
+      filter_bots: Boolean(r.filter_bots ?? true),
+      filter_extensions: Boolean(r.filter_extensions ?? true),
+      filter_localhost: Boolean(r.filter_localhost ?? false),
+      filter_legacy_browsers: Boolean(r.filter_legacy_browsers ?? false),
+      pii_scrubbing: Boolean(r.pii_scrubbing ?? true),
+      spike_limit_per_min: Number(r.spike_limit_per_min ?? 0) || 0,
+      sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : 1,
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+export async function updateProjectIngestRules(
+  profile: BugProfile,
+  patch: Partial<ProjectIngestRules>,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<ProjectIngestRules> {
+  const token = profile.triageToken || profile.readKey
+  const slug = encodeURIComponent(profile.project)
+  const res = await fetcher(`${profile.url}/api/projects/${slug}/ingest-rules`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(patch),
+  })
+  const body = await res.json().catch(() => null) as any
+  if (!res.ok)
+    throw new Error(body?.error || `Could not update ingest rules (HTTP ${res.status}).`)
+  const r = body?.rules ?? body ?? patch
+  return {
+    filter_bots: Boolean(r.filter_bots ?? true),
+    filter_extensions: Boolean(r.filter_extensions ?? true),
+    filter_localhost: Boolean(r.filter_localhost ?? false),
+    filter_legacy_browsers: Boolean(r.filter_legacy_browsers ?? false),
+    pii_scrubbing: Boolean(r.pii_scrubbing ?? true),
+    spike_limit_per_min: Number(r.spike_limit_per_min ?? 0) || 0,
+    sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : 1,
+  }
+}
+
+export async function createProjectUptimeMonitor(
+  profile: BugProfile,
+  input: { name: string, url: string, interval_seconds?: number },
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<boolean> {
+  const token = profile.triageToken || profile.readKey
+  const slug = encodeURIComponent(profile.project)
+  const res = await apiPost(profile.url, `/api/projects/${slug}/uptime-monitors`, token, input, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not create uptime monitor (HTTP ${res.status}).`)
+  return true
+}
+
+export async function createProjectCronMonitor(
+  profile: BugProfile,
+  input: { slug: string, name: string, schedule: string },
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<boolean> {
+  const token = profile.triageToken || profile.readKey
+  const slug = encodeURIComponent(profile.project)
+  const res = await apiPost(profile.url, `/api/projects/${slug}/cron-monitors`, token, input, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not create cron monitor (HTTP ${res.status}).`)
+  return true
+}
+
+export async function triggerProjectUptimeCheck(
+  profile: BugProfile,
+  monitorId: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<{ status: string, latencyMs: number | null }> {
+  const token = profile.triageToken || profile.readKey
+  const slug = encodeURIComponent(profile.project)
+  const res = await apiPost(profile.url, `/api/projects/${slug}/uptime-monitors/${encodeURIComponent(monitorId)}/check`, token, {}, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Uptime check failed (HTTP ${res.status}).`)
+  return {
+    status: String(res.body?.status ?? res.body?.monitor?.status ?? 'up'),
+    latencyMs: typeof res.body?.latency_ms === 'number' ? res.body.latency_ms : (typeof res.body?.monitor?.last_latency_ms === 'number' ? res.body.monitor.last_latency_ms : null),
+  }
+}
+
+export function buildBrowserSdkSnippet(profile: BugProfile | null): string {
+  if (!profile)
+    return ''
+  const host = profile.url.replace(/\/+$/, '')
+  return `<script src="${host}/sdk.js" data-key="${profile.readKey}" data-project="${profile.project}" async></script>`
+}
+
+export function buildNPlusOneFixPrompt(input: {
+  query: string
+  count: number
+  totalDurationMs: number
+  projectName?: string
+  localPath?: string
+}): string {
+  return [
+    `Fix this N+1 SQL query detected by BugHQ APM:`,
+    '',
+    '## Finding',
+    `- Project: ${input.projectName || 'BugHQ workspace'}`,
+    ...(input.localPath ? [`- Local repo: ${input.localPath}`] : []),
+    `- Repeated SQL pattern: \`${input.query}\``,
+    `- Execution count per trace: ${input.count}x (${Math.round(input.totalDurationMs)}ms total)`,
+    '',
+    '## Instructions',
+    '1. Locate where this query executes inside a loop or per-record resolver.',
+    '2. Replace the N+1 queries with a single batched IN(...) query, JOIN, or eager-loaded relation.',
+    '3. Add or update a regression test verifying bounded query count.',
+  ].join('\n')
 }

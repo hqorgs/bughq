@@ -3,6 +3,7 @@ export const issue = $props.issue ?? null
 export const event = $props.event ?? null
 export const events = Array.isArray($props.events) ? $props.events : []
 export const onSelectEvent = typeof $props.onSelectEvent === 'function' ? $props.onSelectEvent : null
+export const onFilterQuery = typeof $props.onFilterQuery === 'function' ? $props.onFilterQuery : null
 </script>
 
 <script client>
@@ -22,6 +23,13 @@ const propIssue = useReactiveProp('issue', {{ issue }})
 const propEvent = useReactiveProp('event', {{ event }})
 const propEvents = useReactiveProp('events', {{ events }})
 const propOnSelectEvent = useReactiveProp('onSelectEvent', {{ onSelectEvent }})
+const propOnFilterQuery = useReactiveProp('onFilterQuery', {{ onFilterQuery }})
+
+function triggerFilter(query: string): void {
+  const cb = propOnFilterQuery()
+  if (typeof cb === 'function' && query.trim())
+    cb(query.trim())
+}
 
 const showJson = state(false)
 const crumbCategory = state('all')
@@ -169,14 +177,14 @@ function selectRecentEvent(ev: { id?: string }): void {
   <View :if="releaseBreakdown().length > 0 || envBreakdown().length > 0" class="flex-col gap-[6px]">
     <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'RELEASES & ENVIRONMENTS'" />
     <View class="flex-row flex-wrap gap-[6px]">
-      <View :for="env in envBreakdown()" :key="'env-' + env.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #2563eb1c">
+      <Pressable :for="env in envBreakdown()" :key="'env-' + env.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #2563eb1c" @click="triggerFilter('env:' + env.label)">
         <Text class="font-semibold text-[10px]" style="color: #60a5fa" :text="env.label" />
         <Text class="font-mono text-[9px]" style="color: secondaryLabel" :text="'×' + env.count" />
-      </View>
-      <View :for="rel in releaseBreakdown()" :key="'rel-' + rel.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator">
+      </Pressable>
+      <Pressable :for="rel in releaseBreakdown()" :key="'rel-' + rel.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="triggerFilter('release:' + rel.label)">
         <Text class="font-mono font-semibold text-[10px]" style="color: label" :text="rel.label" />
         <Text class="font-mono text-[9px]" style="color: secondaryLabel" :text="'×' + rel.count" />
-      </View>
+      </Pressable>
     </View>
   </View>
 
