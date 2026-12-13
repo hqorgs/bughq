@@ -316,7 +316,8 @@ async function storeIngestEvent(
          assignee_email = COALESCE(issues.assignee_email, EXCLUDED.assignee_email),
          status     = CASE
                         WHEN issues.status IS NULL THEN 'unresolved'
-                        WHEN issues.status = 'resolved' AND $10 = TRUE THEN 'unresolved'
+                        WHEN issues.status = 'resolved' AND $10 = FALSE THEN 'resolved'
+                        WHEN issues.status = 'resolved' THEN 'unresolved'
                         ELSE issues.status
                       END,
          substatus  = CASE
@@ -1183,17 +1184,25 @@ function sdkScript(request: any): Response {
   var s=document.currentScript,project=s&&s.getAttribute('data-project'),key=s&&s.getAttribute('data-key');
   if(!key)return;
   var release=s&&s.getAttribute('data-release'),env=s&&s.getAttribute('data-environment'),fw=s&&s.getAttribute('data-framework');
+  function post(path,payload){try{
+    fetch('${origin}'+path,{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-BugHQ-Key':key},body:JSON.stringify(payload)});
+  }catch(_){}}
   function report(err,extra){try{
     var e=err&&err.error?err.error:err;
-    fetch('${origin}/errors',{method:'POST',keepalive:true,headers:{'Content-Type':'application/json','X-BugHQ-Key':key},
-      body:JSON.stringify({project:project||undefined,type:(e&&e.name)||'Error',message:(e&&e.message)||String(e),
-        stack:e&&e.stack,url:location.href,release:release||undefined,environment:env||undefined,
-        framework:fw||'script',timestamp:new Date().toISOString(),
-        sdk:{name:'bughq.js.loader',version:'0.2.0'},extra:extra||null})});
+    post('/errors',{project:project||undefined,type:(e&&e.name)||'Error',message:(e&&e.message)||String(e),
+      stack:e&&e.stack,url:location.href,release:release||undefined,environment:env||undefined,
+      framework:fw||'script',timestamp:new Date().toISOString(),
+      sdk:{name:'bughq.js.loader',version:'0.3.0'},extra:extra||null});
   }catch(_){}}
   window.addEventListener('error',function(ev){report(ev)});
   window.addEventListener('unhandledrejection',function(ev){report(ev.reason||ev)});
-  window.bughq={capture:function(err,extra){report(err,extra)}};
+  window.bughq={
+    capture:function(err,extra){report(err,extra)},
+    captureFeedback:function(fb){if(!fb||!fb.message)return;post('/api/feedback',{project:project||undefined,issue_id:fb.issueId||undefined,event_id:fb.eventId||undefined,name:fb.name||undefined,email:fb.email||undefined,message:fb.message,url:location.href})},
+    startTransaction:function(name,op){var t0=Date.now();return{finish:function(status,measurements,spans){post('/api/traces',{project:project||undefined,name:name||location.pathname,op:op||'pageload',status:status||'ok',duration_ms:Math.max(0,Date.now()-t0),environment:env||'production',release:release||undefined,url:location.href,measurements:measurements||undefined,spans:spans||[]})}}},
+    checkIn:function(slug,status,durationMs){if(!slug)return;post('/api/monitors/'+encodeURIComponent(slug)+'/checkins',{project:project||undefined,status:status||'ok',duration_ms:durationMs,environment:env||'production'})},
+    captureReplay:function(sessionId,events,issueId){post('/api/replays',{project:project||undefined,session_id:sessionId,issue_id:issueId||undefined,events:events||[],url:location.href,environment:env||'production',release:release||undefined})}
+  };
 })();`
   return new Response(script, {
     headers: { 'Content-Type': 'application/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...CORS },
