@@ -26,6 +26,7 @@ import { buildDesktopSdkScript } from '../Errors/desktop-sdk'
 import { scrubDesktopText, scrubValue } from '../Errors/scrub'
 import { recordCronCheckin } from '../Monitors/monitors'
 import { normalizeTransaction, recordTransaction } from '../Performance/tracing'
+import { recordEventAttachment, recordReplaySegment, recordUserFeedback } from '../Replay/replay'
 import { sessionFromEvent } from '../Releases/health'
 import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
@@ -679,6 +680,33 @@ async function sentryEnvelopeIngest(request: any): Promise<Response> {
         }).catch(err => console.error('[sentry-envelope] check_in failed:', err instanceof Error ? err.message : err))
         accepted++
       }
+    }
+    else if ((kind === 'user_report' || kind === 'feedback') && item.json) {
+      const fb = item.json.contexts?.feedback ?? item.json
+      if (fb?.message || fb?.comments) {
+        await recordUserFeedback(projectId, {
+          event_id: item.json.event_id ?? lastEventId,
+          name: fb.name,
+          email: fb.contact_email ?? fb.email,
+          message: fb.message ?? fb.comments,
+          url: fb.url,
+        }).catch(() => {})
+        accepted++
+      }
+    }
+    else if (kind === 'attachment' && item.payload.byteLength > 0) {
+      await recordEventAttachment({
+        projectId,
+        eventId: lastEventId || randomId(),
+        filename: String(item.header.filename || 'attachment.bin'),
+        contentType: item.header.content_type ? String(item.header.content_type) : undefined,
+        bytes: item.payload,
+      }).catch(() => {})
+      accepted++
+    }
+    else if ((kind === 'replay_event' || kind === 'replay_recording') && item.json) {
+      await recordReplaySegment(projectId, item.json).catch(() => {})
+      accepted++
     }
   }
 

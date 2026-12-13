@@ -18,6 +18,7 @@ export default {
   issues: { path: 'issues', prefix: '' },
   platform: { path: 'platform', prefix: '' },
   observability: { path: 'observability', prefix: '' },
+  replayDiscover: { path: 'replay-discover', prefix: '' },
   mcp: { path: 'mcp', prefix: '' },
   autofix: { path: 'autofix', prefix: '' },
   auth: { path: 'auth', prefix: '' },
