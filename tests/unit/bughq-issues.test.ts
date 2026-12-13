@@ -14,6 +14,7 @@ import {
   topAppFrame,
 } from '../../resources/functions/bughq-issues'
 import { normalizeIssueEvent, updateIssueStatus } from '../../resources/native/bug-client'
+import { buildIssuePromptResponse } from '../../app/Errors/http'
 
 const ROOT = join(import.meta.dir, '../..')
 
@@ -177,5 +178,36 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(mobileIssues).toContain('<BugIssueMeta')
 
     expect(webAutofix).toContain('<BugAiAssist')
+  })
+
+  it('builds structured AI prompt API payloads for GET /api/issues/{issueId}/prompt', () => {
+    const payload = buildIssuePromptResponse(
+      {
+        id: 'iss_55',
+        project_id: 'stacks-56d0ce',
+        title: 'RangeError: Resource serialization exceeded the maximum depth',
+        culprit: 'resolveValue (resource.ts:142)',
+        error_type: 'RangeError',
+        level: 'error',
+        status: 'unresolved',
+        count: 9,
+      },
+      {
+        id: 'ev_55',
+        timestamp: '2026-12-12T10:00:00.000Z',
+        environment: 'production',
+        release: '2.1.0',
+        stack: sampleStack,
+        message: 'Resource serialization exceeded the maximum depth',
+      },
+      { origin: 'https://bughq.org', projectName: 'Stacks' },
+    )
+    expect(payload.issue_id).toBe('iss_55')
+    expect(payload.issue_url).toBe('https://bughq.org/issue/iss_55')
+    expect(payload.prompt).toContain('RangeError')
+    expect(payload.claude_command).toContain('claude ')
+    expect(payload.codex_command).toContain('codex ')
+    expect(payload.top_frame?.func).toBe('resolveValue')
+    expect(payload.top_frame?.line).toBe('142')
   })
 })

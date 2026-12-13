@@ -27,6 +27,12 @@ import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
 import { bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
 import { ingestUrl } from '../Support/urls'
+import {
+  buildAiCliCommand,
+  buildAiFixPrompt,
+  parseStackTrace,
+  topAppFrame,
+} from '../../resources/functions/bughq-issues'
 
 // Ingest abuse bounds. The public key gate is not enough on its own - a script
 // with the key (readable from any bundle) could flood the ingest.
@@ -480,6 +486,103 @@ async function showIssue(request: any): Promise<Response> {
   return json({ issue, events: events ?? [] })
 }
 
+export function buildIssuePromptResponse(
+  issue: Record<string, any>,
+  latestEvent: Record<string, any> | null,
+  options: { origin?: string, projectName?: string } = {},
+) {
+  const issueId = String(issue.id ?? '')
+  const projectSlug = String(issue.project_id ?? '')
+  const issueUrl = options.origin && issueId ? `${options.origin.replace(/\/+$/, '')}/issue/${encodeURIComponent(issueId)}` : ''
+  const normIssue = {
+    id: issueId,
+    title: String(issue.title ?? 'Untitled error'),
+    culprit: String(issue.culprit ?? ''),
+    errorType: String(issue.error_type ?? 'Error'),
+    level: String(issue.level ?? 'error'),
+    status: String(issue.status ?? 'unresolved'),
+    count: Number(issue.count ?? 1),
+    firstSeen: issue.first_seen ? String(issue.first_seen) : null,
+    lastSeen: issue.last_seen ? String(issue.last_seen) : null,
+  }
+  const normEvent = latestEvent
+    ? {
+        id: String(latestEvent.id ?? ''),
+        timestamp: String(latestEvent.timestamp ?? ''),
+        environment: String(latestEvent.environment ?? 'production'),
+        release: String(latestEvent.release ?? ''),
+        stackTrace: String(latestEvent.stack ?? ''),
+        message: String(latestEvent.message ?? ''),
+        url: latestEvent.url ? String(latestEvent.url) : undefined,
+        browser: latestEvent.browser ? String(latestEvent.browser) : undefined,
+        os: latestEvent.os ? String(latestEvent.os) : undefined,
+        framework: latestEvent.framework ? String(latestEvent.framework) : undefined,
+        metadata: latestEvent.metadata,
+        userContext: latestEvent.user_context,
+      }
+    : null
+  const input = {
+    issue: normIssue,
+    event: normEvent,
+    projectName: options.projectName || projectSlug,
+    projectSlug,
+    issueUrl,
+  }
+  const prompt = buildAiFixPrompt(input)
+  const topFrame = topAppFrame(parseStackTrace(normEvent?.stackTrace || '', normIssue.errorType, normEvent?.message || normIssue.title))
+  return {
+    issue_id: issueId,
+    project_id: projectSlug,
+    issue_url: issueUrl,
+    prompt,
+    claude_command: buildAiCliCommand('claude', input),
+    codex_command: buildAiCliCommand('codex', input),
+    top_frame: topFrame
+      ? { file: topFrame.file, func: topFrame.func, line: topFrame.line, col: topFrame.col, is_app: topFrame.isApp }
+      : null,
+  }
+}
+
+async function showIssuePrompt(request: any): Promise<Response> {
+  const issueId = request.params.issueId
+  const issue = (await db.unsafe('SELECT * FROM issues WHERE id = $1 LIMIT 1', [issueId]))?.[0]
+  const access = await projectReadAccess(request, issue ? String(issue.project_id) : '')
+  if (!access.ok)
+    return json({ error: access.error }, access.status)
+  if (!issue)
+    return json({ error: 'not found' }, 404)
+
+  const [latestRows, projectRows] = await Promise.all([
+    db.unsafe('SELECT * FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 1', [issueId]),
+    db.unsafe('SELECT name FROM projects WHERE id = $1 LIMIT 1', [String(issue.project_id)]),
+  ])
+  const latest = latestRows?.[0] ?? null
+  const projectName = projectRows?.[0]?.name ? String(projectRows[0].name) : String(issue.project_id)
+
+  let origin = ''
+  let format = ''
+  try {
+    const parsed = new URL(String(request.url ?? 'https://bughq.org'))
+    origin = parsed.origin
+    format = (parsed.searchParams.get('format') || '').toLowerCase()
+  }
+  catch {}
+
+  const payload = buildIssuePromptResponse(issue, latest, { origin, projectName })
+  const accept = String(request.headers?.get?.('accept') || '').toLowerCase()
+  if (format === 'json' || (!format && accept.includes('application/json') && !accept.includes('text/plain') && !accept.includes('text/markdown'))) {
+    return json(payload)
+  }
+
+  return new Response(`${payload.prompt}\n`, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/markdown; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  })
+}
+
 /**
  * The only statuses an issue may hold. Both the JSON endpoint and the form
  * endpoint validate against this, and the ingest's regression branch depends on
@@ -769,6 +872,7 @@ const ERROR_HANDLERS = {
   'sessions.ingest': sessionIngest,
   'issues.list': listProjectIssues,
   'issues.show': showIssue,
+  'issues.prompt': showIssuePrompt,
   'issues.resolve': resolveIssue,
   'issues.status-form': updateIssueStatusForm,
   'issues.triage': triageIssue,

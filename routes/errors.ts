@@ -20,6 +20,7 @@ route.post('/api/sessions', errorAction('sessions.ingest', 'POST')).skipCsrf()
 
 route.get('/api/projects/{projectId}/issues', errorAction('issues.list', 'GET'))
 route.get('/api/issues/{issueId}', errorAction('issues.show', 'GET'))
+route.get('/api/issues/{issueId}/prompt', errorAction('issues.prompt', 'GET'))
 route.post('/api/issues/{issueId}/resolve', errorAction('issues.resolve', 'POST')).skipCsrf()
 route.post('/issue/{issueId}/status', errorAction('issues.status-form', 'POST')).skipCsrf()
 route.post('/api/projects/{projectId}/issues/{issueId}/status', errorAction('issues.triage', 'POST')).skipCsrf()
