@@ -679,6 +679,31 @@ export async function updateIssueStatus(
   return true
 }
 
+export async function bulkUpdateIssueStatus(
+  profile: BugProfile,
+  issueIds: string[],
+  status: 'resolved' | 'unresolved' | 'ignored',
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<number> {
+  const ids = issueIds.map(String).filter(Boolean).slice(0, 50)
+  if (ids.length === 0)
+    return 0
+  const token = profile.triageToken || profile.readKey
+  const res = await apiPost(
+    profile.url,
+    `/api/projects/${encodeURIComponent(profile.project)}/issues/status`,
+    token,
+    { ids, status },
+    fetcher,
+  )
+  if (!res.ok) {
+    if (res.status === 401 && !profile.triageToken)
+      throw new Error('Read-only key cannot bulk triage. Add a Triage API Token in Settings or resolve in Web.')
+    throw new Error(res.body?.error || `Could not bulk update issues (HTTP ${res.status}).`)
+  }
+  return Number(res.body?.updated ?? ids.length)
+}
+
 export async function fetchIssueAutofix(
   profile: BugProfile,
   issueId: string,

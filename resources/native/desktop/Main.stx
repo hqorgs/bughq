@@ -3,6 +3,7 @@ import type { BugIssue, BugIssueEvent, BugProfile, BugUsageMeter } from '../bug-
 import {
   activeProfile,
   buildAiFixPrompt,
+  bulkUpdateIssueStatus,
   computeHealthScore,
   DEFAULT_BUG_URL,
   fetchBugDashboard,
@@ -115,6 +116,7 @@ const selectedEventIndex = state(0)
 const detailLoading = state(false)
 const actionBusy = state(false)
 const actionFeedback = state('')
+const bulkConfirm = state(false)
 
 const formUrl = state(profile()?.url || DEFAULT_BUG_URL)
 const formProject = state(profile()?.project || '')
@@ -550,6 +552,45 @@ function toggleSelectedStatus(): void {
   if (!issue)
     return
   void setSelectedStatus(issue.status === 'resolved' ? 'unresolved' : 'resolved')
+}
+
+const unresolvedVisibleCount = derived(() => filteredIssues().filter(i => i.status !== 'resolved').length)
+
+async function resolveAllVisible(): Promise<void> {
+  const current = profile()
+  const targets = filteredIssues().filter(i => i.status !== 'resolved')
+  if (!current || targets.length === 0 || actionBusy())
+    return
+  if (!bulkConfirm()) {
+    bulkConfirm.set(true)
+    return
+  }
+  bulkConfirm.set(false)
+  actionBusy.set(true)
+  actionFeedback.set('')
+  try {
+    const ids = targets.slice(0, 50).map(i => i.id)
+    const count = await bulkUpdateIssueStatus(current, ids, 'resolved')
+    const idSet = new Set(ids)
+    const nextIssues = issues().map(item => idSet.has(item.id) ? { ...item, status: 'resolved' } : item)
+    issues.set(nextIssues)
+    counts.set({
+      total: nextIssues.length,
+      unresolved: nextIssues.filter(i => i.status !== 'resolved' && i.status !== 'ignored').length,
+      resolved: nextIssues.filter(i => i.status === 'resolved').length,
+      ignored: nextIssues.filter(i => i.status === 'ignored').length,
+      events: nextIssues.reduce((acc, i) => acc + i.count, 0),
+    })
+    if (selectedIssue() && idSet.has(selectedIssue()!.id))
+      selectedIssue.set({ ...selectedIssue()!, status: 'resolved' })
+    actionFeedback.set(`Resolved ${count} visible issue${count === 1 ? '' : 's'}.`)
+  }
+  catch (err) {
+    actionFeedback.set(err instanceof Error ? err.message : 'Bulk resolve failed.')
+  }
+  finally {
+    actionBusy.set(false)
+  }
 }
 
 const severityBreakdown = derived(() => {
@@ -1222,6 +1263,14 @@ onMount(() => {
           </Pressable>
           <Pressable class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="sortBy.set(sortBy() === 'recent' ? 'count' : 'recent')">
             <Text class="font-medium text-[11px] text-center" style="color: label" :text="sortBy() === 'recent' ? 'Sort: Recent' : 'Sort: Events'" />
+          </Pressable>
+          <Pressable
+            :if="unresolvedVisibleCount() > 0"
+            class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]"
+            :style="bulkConfirm() ? 'background-color: #e11d48; border-color: #e11d48' : 'border-color: separator; background-color: controlBackground'"
+            @click="resolveAllVisible()"
+          >
+            <Text class="font-semibold text-[11px] text-center" :style="bulkConfirm() ? 'color: #ffffff' : 'color: label'" :text="bulkConfirm() ? ('Confirm Resolve ' + unresolvedVisibleCount()) : 'Resolve Visible'" />
           </Pressable>
         </View>
         <View class="flex-row gap-[6px] items-center shrink-0 px-[10px] h-[30px] w-[230px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground">

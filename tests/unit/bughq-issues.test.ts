@@ -13,7 +13,7 @@ import {
   statusTone,
   topAppFrame,
 } from '../../resources/functions/bughq-issues'
-import { normalizeIssueEvent, updateIssueStatus } from '../../resources/native/bug-client'
+import { bulkUpdateIssueStatus, normalizeIssueEvent, updateIssueStatus } from '../../resources/native/bug-client'
 import { buildIssuePromptResponse } from '../../app/Errors/http'
 
 const ROOT = join(import.meta.dir, '../..')
@@ -146,6 +146,11 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     await expect(updateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, 'iss_1', 'resolved', okFetch))
       .resolves.toBe(true)
     expect(usedHeader).toBe('Bearer pat_triage_123')
+
+    await expect(bulkUpdateIssueStatus(readOnlyProfile, ['iss_1', 'iss_2'], 'resolved', failFetch))
+      .rejects.toThrow('Read-only key cannot bulk triage')
+    const bulkCount = await bulkUpdateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, ['iss_1', 'iss_2'], 'resolved', (async () => Response.json({ updated: 2 })) as typeof fetch)
+    expect(bulkCount).toBe(2)
   })
 
   it('formats metrics and severity/status tones consistently', () => {

@@ -1,8 +1,9 @@
 <script client>
-import type { BugProfile } from '../bug-client'
+import type { BugProfile, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
   DEFAULT_BUG_URL,
+  getPreferredEditor,
   loadProfiles,
   maskBugKey,
   openExternalUrl,
@@ -11,10 +12,12 @@ import {
   removeProfile,
   saveProfileTriageToken,
   selectProfile,
+  setPreferredEditor,
   startBrowserConnect,
   triggerHaptic,
   verifyAndSaveKey,
 } from '../bug-client'
+import { copyToClipboard } from '../desktop-sync'
 
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
@@ -22,9 +25,14 @@ const hostUrl = state(profile()?.url || DEFAULT_BUG_URL)
 const projectSlug = state(profile()?.project || '')
 const readKey = state('')
 const triageToken = state('')
+const activeTriageToken = state('')
+const preferredEditor = state<PreferredEditor>(getPreferredEditor())
+const copiedKey = state(false)
 const busy = state(false)
 const notice = state('')
 const activeConnectSession = state<{ host: string, code: string, approveUrl: string } | null>(null)
+const resetCopiedKey = useTimeout(() => copiedKey.set(false), 1800)
+resetCopiedKey.stop()
 
 const connectPoller = useInterval(async () => {
   const session = activeConnectSession()
@@ -112,11 +120,85 @@ function deleteProfile(id: string): void {
   notice.set('Removed project.')
 }
 
+function updateActiveTriageToken(): void {
+  const p = profile()
+  if (!p)
+    return
+  triggerHaptic('selection')
+  const updated = saveProfileTriageToken(p.id, activeTriageToken())
+  if (updated) {
+    profile.set(updated)
+    profiles.set(loadProfiles().profiles)
+    activeTriageToken.set('')
+    notice.set(updated.triageToken ? 'Saved triage API token for active project.' : 'Cleared triage API token.')
+    triggerHaptic('success')
+  }
+}
+
+async function copyActiveReadKey(): Promise<void> {
+  const key = profile()?.readKey || ''
+  if (!key)
+    return
+  if (await copyToClipboard(key)) {
+    copiedKey.set(true)
+    resetCopiedKey.start()
+    triggerHaptic('success')
+  }
+}
+
+function chooseEditor(ed: PreferredEditor): void {
+  triggerHaptic('selection')
+  preferredEditor.set(ed)
+  setPreferredEditor(ed)
+  notice.set(`Preferred editor set to ${ed}.`)
+}
+
 onMount(() => () => stopPolling())
 </script>
 
 <div data-native="KeyboardAvoidingView" class="flex-1 bg-stone-100 dark:bg-neutral-950">
   <scroll-view class="flex-1 px-4">
+    @if(profile())
+      <text class="pb-2 pt-4 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Active Project</text>
+      <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
+        <view class="flex-row items-center justify-between px-4 py-3">
+          <view class="flex-1 pr-3">
+            <text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="profile()?.name || ''"></text>
+            <text class="text-neutral-500 text-xs dark:text-neutral-400" :text="(profile()?.project || '') + ' · ' + maskBugKey(profile()?.readKey || '')"></text>
+          </view>
+          <a class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="copyActiveReadKey">
+            <text class="font-medium text-xs" :class="copiedKey() ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-800 dark:text-neutral-200'" :text="copiedKey() ? 'Copied' : 'Copy Key'"></text>
+          </a>
+        </view>
+        <view class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+          <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400" :text="profile()?.triageToken ? ('Triage Token: ' + maskBugKey(profile()?.triageToken || '')) : 'Add Triage API Token (issues:triage) to resolve issues from mobile'"></text>
+          <view class="flex-row gap-2 items-center">
+            <text-input class="flex-1 px-3 py-2 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="Paste API token..." :value="activeTriageToken()" @input="activeTriageToken.set(readEventText($event))"></text-input>
+            <a class="px-3.5 py-2 bg-rose-600 rounded-xl" @click="updateActiveTriageToken">
+              <text class="font-semibold text-white text-xs">Save</text>
+            </a>
+          </view>
+        </view>
+        <view class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+          <text class="pb-2 text-neutral-500 text-xs dark:text-neutral-400">Preferred Code Editor</text>
+          <view class="flex-row flex-wrap gap-1.5">
+            <a class="px-3 py-1.5 rounded-lg" :class="preferredEditor() === 'cursor' ? 'bg-rose-600' : 'bg-stone-100 dark:bg-neutral-800'" @click="chooseEditor('cursor')">
+              <text class="font-medium text-xs" :class="preferredEditor() === 'cursor' ? 'text-white' : 'text-neutral-800 dark:text-neutral-200'">Cursor</text>
+            </a>
+            <a class="px-3 py-1.5 rounded-lg" :class="preferredEditor() === 'vscode' ? 'bg-rose-600' : 'bg-stone-100 dark:bg-neutral-800'" @click="chooseEditor('vscode')">
+              <text class="font-medium text-xs" :class="preferredEditor() === 'vscode' ? 'text-white' : 'text-neutral-800 dark:text-neutral-200'">VS Code</text>
+            </a>
+            <a class="px-3 py-1.5 rounded-lg" :class="preferredEditor() === 'zed' ? 'bg-rose-600' : 'bg-stone-100 dark:bg-neutral-800'" @click="chooseEditor('zed')">
+              <text class="font-medium text-xs" :class="preferredEditor() === 'zed' ? 'text-white' : 'text-neutral-800 dark:text-neutral-200'">Zed</text>
+            </a>
+            <a class="px-3 py-1.5 rounded-lg" :class="preferredEditor() === 'antigravity' ? 'bg-rose-600' : 'bg-stone-100 dark:bg-neutral-800'" @click="chooseEditor('antigravity')">
+              <text class="font-medium text-xs" :class="preferredEditor() === 'antigravity' ? 'text-white' : 'text-neutral-800 dark:text-neutral-200'">Antigravity</text>
+            </a>
+          </view>
+        </view>
+      </view>
+    @endif
+
     <text class="pb-2 pt-4 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Connect Project</text>
     <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
       <view class="px-4 py-3">
