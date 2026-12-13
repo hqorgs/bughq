@@ -4,9 +4,13 @@ import {
   buildAiFixPrompt,
   buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  detectIssueVelocity,
+  extractEnvironmentBreakdown,
   extractEventContext,
+  extractReleaseBreakdown,
   formatCount,
   formatRelativeTime,
   parseStackTrace,
@@ -15,7 +19,7 @@ import {
   statusTone,
   topAppFrame,
 } from '../functions/bughq-issues'
-import type { PreferredEditor } from '../functions/bughq-issues'
+import type { IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
 import {
   deleteLocalProject,
   fetchLocalDiscoverySnapshot,
@@ -65,9 +69,13 @@ export {
   buildAiFixPrompt,
   buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  detectIssueVelocity,
+  extractEnvironmentBreakdown,
   extractEventContext,
+  extractReleaseBreakdown,
   formatCount,
   formatRelativeTime,
   parseStackTrace,
@@ -76,7 +84,7 @@ export {
   statusTone,
   topAppFrame,
 }
-export type { PreferredEditor }
+export type { IssueVelocityBadge, PreferredEditor }
 
 export interface BugProfile {
   id: string

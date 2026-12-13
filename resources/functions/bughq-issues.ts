@@ -152,7 +152,7 @@ export function statusTone(status: string | null | undefined): { label: string, 
 }
 
 function isVendorFile(file: string): boolean {
-  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|[\\/]site-packages[\\/]|[\\/]dist-packages[\\/]|[\\/]usr[\\/]lib[\\/]python|[\\/]go[\\/]src[\\/]runtime[\\/]|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework/i.test(file)
+  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server|[\\/]site-packages[\\/]|[\\/]dist-packages[\\/]|[\\/]usr[\\/]lib[\\/]python|[\\/]go[\\/]src[\\/]runtime[\\/]|libsystem_|AppKit|UIKit|CoreFoundation|Foundation\.framework|[\\/]\.cargo[\\/]registry|[\\/]rustc[\\/]|[\\/]gems[\\/]|[\\/]zig[\\/]lib[\\/]std[\\/]/i.test(file)
 }
 
 function cleanFilePath(file: string): string {
@@ -230,12 +230,14 @@ export function parseStackTrace(
 
   const rawLines = rawStack.split('\n')
   let pendingGoFunc = ''
+  let pendingRustFunc = ''
   let lastWasPythonFrame = false
 
   for (const rawLine of rawLines) {
     const line = rawLine.replace(/\s+$/, '')
     if (!line.trim()) {
       pendingGoFunc = ''
+      pendingRustFunc = ''
       lastWasPythonFrame = false
       continue
     }
@@ -246,8 +248,48 @@ export function parseStackTrace(
     const cause = line.match(/^Caused by:\s*(.*)$/i)
     if (cause) {
       pendingGoFunc = ''
+      pendingRustFunc = ''
       lastWasPythonFrame = false
       current = pushHeader(cause[1] ?? '', true)
+      continue
+    }
+    // Zig stack frame: `/path/to/file.zig:42:19: 0x104a in handle (app)`
+    const zigFrame = line.match(/^\s*([^\s:]+\.zig):(\d+):(\d+):\s+0x[0-9a-f]+\s+in\s+([^\s(]+)/i)
+    if (zigFrame) {
+      pendingGoFunc = ''
+      pendingRustFunc = ''
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      current.frames.push(buildFrame(zigFrame[4] ?? '<zig>', `${zigFrame[1]}:${zigFrame[2]}:${zigFrame[3]}`))
+      continue
+    }
+    // Ruby / Rails frame: `app/controllers/orders_controller.rb:88:in `create'`
+    const rubyFrame = line.match(/^\s*(?:from\s+)?([^\s:]+\.rb):(\d+):in\s+[`']([^`']+)[`']\s*$/i)
+    if (rubyFrame) {
+      pendingGoFunc = ''
+      pendingRustFunc = ''
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      current.frames.push(buildFrame(rubyFrame[3] ?? '<ruby>', `${rubyFrame[1]}:${rubyFrame[2]}`))
+      continue
+    }
+    // Rust backtrace numbered function header: `   0: my_crate::orders::charge`
+    const rustFunc = line.match(/^\s*\d+:\s+(?:0x[0-9a-f]+\s+-\s+)?([a-zA-Z0-9_<>:]+(?:::[a-zA-Z0-9_<>:{}]+)+)\s*$/)
+    if (rustFunc) {
+      pendingGoFunc = ''
+      pendingRustFunc = rustFunc[1] ?? ''
+      lastWasPythonFrame = false
+      continue
+    }
+    // Rust backtrace location line: `             at ./src/orders.rs:42:13`
+    const rustLoc = line.match(/^\s*at\s+([^\s:]+\.rs):(\d+)(?::(\d+))?\s*$/i)
+    if (rustLoc) {
+      pendingGoFunc = ''
+      lastWasPythonFrame = false
+      current = ensureGroup()
+      const loc = rustLoc[3] ? `${rustLoc[1]}:${rustLoc[2]}:${rustLoc[3]}` : `${rustLoc[1]}:${rustLoc[2]}`
+      current.frames.push(buildFrame(pendingRustFunc || '<rust>', loc))
+      pendingRustFunc = ''
       continue
     }
     // Python: `  File "/app/views.py", line 42, in handle_request`
@@ -638,6 +680,123 @@ export function buildMarkdownBugReport(input: AiPromptInput): string {
     lines.push(`| BugHQ | ${issueUrl} |`)
   if (stack)
     lines.push('', '```', stack.split('\n').slice(0, 25).join('\n'), '```')
+  return lines.join('\n')
+}
+
+export interface IssueVelocityBadge {
+  kind: 'spike' | 'new' | 'steady'
+  label: string
+  color: string
+  softBg: string
+  eventsPerHour: number
+}
+
+/**
+ * Compute an issue's burn rate and classify active spikes or newly introduced
+ * issues so triage lists surface urgent regressions immediately.
+ */
+export function detectIssueVelocity(
+  issue: Pick<SharedIssue, 'count' | 'firstSeen' | 'lastSeen' | 'status'>,
+  nowMs = Date.now(),
+): IssueVelocityBadge | null {
+  if (issue.status === 'resolved' || issue.status === 'ignored')
+    return null
+  const count = Math.max(0, Number(issue.count) || 0)
+  const firstMs = issue.firstSeen ? Date.parse(issue.firstSeen) : Number.NaN
+  const lastMs = issue.lastSeen ? Date.parse(issue.lastSeen) : Number.NaN
+  const lastAgeHours = Number.isFinite(lastMs) ? Math.max(0, (nowMs - lastMs) / 3_600_000) : Number.POSITIVE_INFINITY
+  const firstAgeHours = Number.isFinite(firstMs) ? Math.max(0, (nowMs - firstMs) / 3_600_000) : Number.POSITIVE_INFINITY
+  const spanHours = (Number.isFinite(firstMs) && Number.isFinite(lastMs))
+    ? Math.max(0.25, (lastMs - firstMs) / 3_600_000)
+    : Math.max(0.25, firstAgeHours)
+  const eventsPerHour = Number.isFinite(spanHours) && spanHours > 0 ? count / spanHours : count
+
+  if (count >= 25 && lastAgeHours <= 24 && eventsPerHour >= 5) {
+    return {
+      kind: 'spike',
+      label: `SPIKE · ${formatCount(Math.round(eventsPerHour))}/h`,
+      color: '#e11d48',
+      softBg: '#e11d4822',
+      eventsPerHour,
+    }
+  }
+  if (firstAgeHours <= 24 && count >= 1) {
+    return {
+      kind: 'new',
+      label: 'NEW',
+      color: '#2563eb',
+      softBg: '#2563eb20',
+      eventsPerHour,
+    }
+  }
+  return null
+}
+
+/** Summarize affected releases across loaded issue occurrences, sorted by count. */
+export function extractReleaseBreakdown(events: SharedIssueEvent[]): Array<{ label: string, count: number }> {
+  const counts = new Map<string, number>()
+  for (const ev of events) {
+    const rel = String(ev?.release || '').trim()
+    if (!rel)
+      continue
+    counts.set(rel, (counts.get(rel) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6)
+}
+
+/** Summarize affected environments across loaded issue occurrences, sorted by count. */
+export function extractEnvironmentBreakdown(events: SharedIssueEvent[]): Array<{ label: string, count: number }> {
+  const counts = new Map<string, number>()
+  for (const ev of events) {
+    const env = String(ev?.environment || '').trim()
+    if (!env)
+      continue
+    counts.set(env, (counts.get(env) ?? 0) + 1)
+  }
+  return [...counts.entries()]
+    .map(([label, count]) => ({ label, count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6)
+}
+
+/**
+ * Build a concise Markdown triage digest of the currently filtered issues for
+ * standups, Slack, Linear, or AI triage sessions.
+ */
+export function buildIssuesDigestMarkdown(
+  issues: SharedIssue[],
+  options: { projectName?: string, baseUrl?: string, filterLabel?: string } = {},
+): string {
+  const title = options.projectName ? `BugHQ Triage Digest (${options.projectName})` : 'BugHQ Triage Digest'
+  const totalEvents = issues.reduce((sum, item) => sum + (Number(item.count) || 0), 0)
+  const lines: string[] = [
+    `## ${title}`,
+    '',
+    `- **Issues:** ${issues.length}${options.filterLabel ? ` (${options.filterLabel})` : ''}`,
+    `- **Total Events:** ${formatCount(totalEvents)}`,
+    '',
+  ]
+
+  if (issues.length === 0) {
+    lines.push('_No matching issues._')
+    return lines.join('\n')
+  }
+
+  lines.push('| Level | Issue | Events | Status | Last Seen |')
+  lines.push('| --- | --- | ---: | --- | --- |')
+  const base = options.baseUrl ? options.baseUrl.replace(/\/+$/, '') : ''
+  for (const item of issues.slice(0, 30)) {
+    const vel = detectIssueVelocity(item)
+    const cleanTitle = String(item.title || 'Untitled').replace(/\|/g, '\\|').slice(0, 96)
+    const link = base ? `[${cleanTitle}](${base}/issue/${encodeURIComponent(item.id)})` : cleanTitle
+    const tag = vel ? ` [${vel.kind.toUpperCase()}]` : ''
+    lines.push(`| ${(item.level || 'error').toUpperCase()} | ${link}${tag} | ${formatCount(item.count)} | ${item.status || 'unresolved'} | ${formatRelativeTime(item.lastSeen)} |`)
+  }
+  if (issues.length > 30)
+    lines.push('', `_...and ${issues.length - 30} more issues._`)
   return lines.join('\n')
 }
 

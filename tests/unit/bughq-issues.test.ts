@@ -7,9 +7,13 @@ import {
   buildAiFixPrompt,
   buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  detectIssueVelocity,
+  extractEnvironmentBreakdown,
   extractEventContext,
+  extractReleaseBreakdown,
   formatCount,
   parseStackTrace,
   severityTone,
@@ -306,5 +310,99 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(payload.codex_command).toContain('codex ')
     expect(payload.top_frame?.func).toBe('resolveValue')
     expect(payload.top_frame?.line).toBe('142')
+  })
+
+  it('parses Rust, Ruby, and Zig stack traces with vendor frame classification', () => {
+    const rust = parseStackTrace([
+      'thread \'main\' panicked at \'index out of bounds\'',
+      '   0: bughq_ingest::pipeline::store_event',
+      '             at ./src/pipeline.rs:84:13',
+      '   1: tokio::runtime::task::raw::poll',
+      '             at /Users/chris/.cargo/registry/src/tokio/task.rs:201:9',
+    ].join('\n'))
+    expect(rust[0]?.frames[0]?.func).toBe('bughq_ingest::pipeline::store_event')
+    expect(rust[0]?.frames[0]?.file).toBe('src/pipeline.rs')
+    expect(rust[0]?.frames[0]?.line).toBe('84')
+    expect(rust[0]?.frames[0]?.isApp).toBe(true)
+    expect(rust[0]?.frames[1]?.isApp).toBe(false)
+
+    const ruby = parseStackTrace([
+      'NoMethodError: undefined method `id\' for nil:NilClass',
+      'app/controllers/orders_controller.rb:88:in `create\'',
+      '/usr/local/bundle/gems/actionpack-7.1/lib/action_controller.rb:42:in `dispatch\'',
+    ].join('\n'))
+    expect(ruby[0]?.frames[0]?.func).toBe('create')
+    expect(ruby[0]?.frames[0]?.line).toBe('88')
+    expect(ruby[0]?.frames[0]?.isApp).toBe(true)
+    expect(ruby[0]?.frames[1]?.isApp).toBe(false)
+
+    const zig = parseStackTrace([
+      'error.OutOfMemory',
+      '/Users/chris/Code/Home/lang/src/http.zig:142:19: 0x104a1b2c0 in handleRequest (home)',
+      '/opt/zig/lib/std/heap.zig:99:5: 0x104a1b000 in alloc (home)',
+    ].join('\n'))
+    expect(zig[0]?.frames[0]?.func).toBe('handleRequest')
+    expect(zig[0]?.frames[0]?.line).toBe('142')
+    expect(zig[0]?.frames[0]?.col).toBe('19')
+    expect(zig[0]?.frames[0]?.isApp).toBe(true)
+    expect(zig[0]?.frames[1]?.isApp).toBe(false)
+  })
+
+  it('detects spikes/new issues, extracts release/env breakdowns, and formats Markdown triage digests', () => {
+    const now = Date.parse('2026-12-13T18:00:00.000Z')
+    const spike = detectIssueVelocity({
+      count: 120,
+      firstSeen: '2026-12-13T16:00:00.000Z',
+      lastSeen: '2026-12-13T17:55:00.000Z',
+      status: 'unresolved',
+    }, now)
+    expect(spike?.kind).toBe('spike')
+    expect(spike?.label).toContain('SPIKE')
+
+    const fresh = detectIssueVelocity({
+      count: 3,
+      firstSeen: '2026-12-13T15:00:00.000Z',
+      lastSeen: '2026-12-13T17:00:00.000Z',
+      status: 'unresolved',
+    }, now)
+    expect(fresh?.kind).toBe('new')
+
+    expect(detectIssueVelocity({
+      count: 500,
+      firstSeen: '2026-12-13T16:00:00.000Z',
+      lastSeen: '2026-12-13T17:55:00.000Z',
+      status: 'resolved',
+    }, now)).toBeNull()
+
+    const events = [
+      { id: 'e1', timestamp: '2026-12-13T17:00:00Z', environment: 'production', release: '1.0.2', stackTrace: '', message: '' },
+      { id: 'e2', timestamp: '2026-12-13T16:00:00Z', environment: 'production', release: '1.0.2', stackTrace: '', message: '' },
+      { id: 'e3', timestamp: '2026-12-13T15:00:00Z', environment: 'staging', release: '1.0.1', stackTrace: '', message: '' },
+    ]
+    expect(extractReleaseBreakdown(events)).toEqual([
+      { label: '1.0.2', count: 2 },
+      { label: '1.0.1', count: 1 },
+    ])
+    expect(extractEnvironmentBreakdown(events)).toEqual([
+      { label: 'production', count: 2 },
+      { label: 'staging', count: 1 },
+    ])
+
+    const digest = buildIssuesDigestMarkdown([
+      {
+        id: 'iss_1',
+        title: 'TypeError: Cannot read properties of undefined',
+        culprit: 'checkout.ts:44',
+        errorType: 'TypeError',
+        level: 'fatal',
+        status: 'unresolved',
+        count: 42,
+        firstSeen: '2026-12-13T16:00:00.000Z',
+        lastSeen: '2026-12-13T17:50:00.000Z',
+      },
+    ], { projectName: 'BugHQ', baseUrl: 'https://bughq.org', filterLabel: 'unresolved' })
+    expect(digest).toContain('## BugHQ Triage Digest (BugHQ)')
+    expect(digest).toContain('https://bughq.org/issue/iss_1')
+    expect(digest).toContain('| FATAL |')
   })
 })
