@@ -653,6 +653,15 @@ function updateQuickSearch(event: Event): void {
   quickSearch.set(target instanceof HTMLInputElement ? target.value : '')
 }
 
+function clearQuickFilters(): void {
+  quickSearch.set('')
+  levelFilter.set('all')
+}
+
+function hasQuickFilters(): boolean {
+  return levelFilter() !== 'all' || quickSearch().trim().length > 0
+}
+
 function rowHidden(id: string): boolean {
   const to = triaged()[id]
   if (to) {
@@ -1014,14 +1023,22 @@ fetch('/api/me', { credentials: 'same-origin' })
           <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'error' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('error')">Error</button>
           <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'warning' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('warning')">Warning</button>
         </div>
-        <input
-          type="search"
-          class="px-3 py-1.5 w-full sm:w-64 text-xs bg-transparent border border-line rounded-lg"
-          placeholder="Filter title, type, or file..."
-          :value="quickSearch()"
-          @input="updateQuickSearch"
-          aria-label="Filter issues"
-        >
+        <div class="flex flex-1 gap-2 items-center justify-end min-w-[200px]">
+          <input
+            type="search"
+            class="px-3 py-1.5 w-full sm:w-64 text-xs bg-transparent border border-line rounded-lg"
+            placeholder="Filter title, type, or file..."
+            :value="quickSearch()"
+            @input="updateQuickSearch"
+            aria-label="Filter issues"
+          >
+          <button
+            :if="hasQuickFilters()"
+            type="button"
+            class="shrink-0 px-2.5 py-1.5 font-medium text-subtle text-xs hover:text-ink border border-line rounded-lg"
+            @click="clearQuickFilters"
+          >Clear</button>
+        </div>
       </div>
       <div class="flex gap-4 items-center px-5 py-3.5 border-b border-line issue-columns">
         <span class="shrink-0 w-1"></span>

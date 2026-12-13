@@ -118,6 +118,13 @@ function currentBranchName() {
   return currentRun()?.branch_name || ''
 }
 
+function currentProviderLabel() {
+  const provider = String(currentAutofix().provider || '').trim()
+  if (!provider)
+    return ''
+  return provider.charAt(0).toUpperCase() + provider.slice(1)
+}
+
 function autofixProgressStyle() {
   // Partial<Record<…>> because only three of the seven statuses have a bar
   // width; the rest deliberately fall through to the .9 default.
@@ -323,6 +330,7 @@ loadAutofix(true)
       <div class="mt-1 autofix-status">Copy an AI fix prompt instantly or generate a reviewable GitHub pull request</div>
     </div>
     <div class="flex gap-2 items-center">
+      <span :if="currentProviderLabel()" class="px-2 py-0.5 font-mono text-[11px] text-subtle border border-line rounded-full" :text="currentProviderLabel()"></span>
       <button type="button" class="btn-outline" @click="loadAutofix(false)" :disabled="autofixLoading()" :aria-busy="autofixLoading()" aria-label="Refresh Autofix">
         <i class="h-4 w-4 i-hugeicons-refresh"></i>
       </button>
@@ -412,7 +420,12 @@ loadAutofix(true)
         <i class="h-4 w-4 i-hugeicons-arrow-right-01 step-chevron"></i>
       </summary>
       <div class="autofix-detail">
-        <a :class="pullRequestLinkClass()" :href="currentPullRequestUrl()" target="_blank" rel="noopener noreferrer"><i class="h-4 w-4 i-hugeicons-git-pull-request"></i> Review pull request</a>
+        <div class="flex flex-wrap gap-2 items-center">
+          <a :class="pullRequestLinkClass()" :href="currentPullRequestUrl()" target="_blank" rel="noopener noreferrer"><i class="h-4 w-4 i-hugeicons-git-pull-request"></i> Review pull request</a>
+          <form :if="currentPullRequestUrl()" method="POST" action="/issue/{{ issueId }}/status?to=resolved">
+            <Button type="submit" variant="ghost" className="btn-resolve">&#10003; Mark Issue Resolved</Button>
+          </form>
+        </div>
         <div class="autofix-branch" :class="pullRequestLinkClass()" aria-label="Autofix branch"><span class="autofix-value" :data-value="currentBranchName()"></span></div>
         <span :class="pullRequestWaitingClass()">The draft pull request will stay unmerged until a human reviews it.</span>
       </div>

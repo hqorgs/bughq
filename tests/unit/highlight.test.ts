@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { highlightCode, repairShellComments } from '../../app/Support/highlight'
+import { highlightCode, highlightJson, repairShellComments } from '../../app/Support/highlight'
 
 /** The text a reader sees: tags stripped, entities decoded. */
 function text(html: string): string {
@@ -42,5 +42,21 @@ describe('shell comments (ts-syntax-highlighter reads // as a comment)', () => {
   test('only bash is repaired: // is a real comment in TypeScript', async () => {
     expect(await highlightCode('// note', 'typescript')).toContain('<span class="tok-comment">// note</span>')
     expect(repairShellComments('<span class="tok-comment">// x</span>')).toBe('// x')
+  })
+})
+
+describe('stacktrace and json helpers', () => {
+  test('highlightCode supports stacktrace and preserves escaped source text', async () => {
+    const stack = 'TypeError: Cannot read <x>\n    at handle (/Users/chris/Code/Apps/bughq/app/foo.ts:42:9)'
+    const html = await highlightCode(stack, 'stacktrace')
+    expect(html).toContain('<span')
+    expect(text(html)).toBe(stack)
+  })
+
+  test('highlightJson formats and highlights objects with tok-* spans', async () => {
+    const html = await highlightJson({ status: 500, ok: false, path: '/api/issues' })
+    expect(html).toContain('tok-')
+    expect(html).toContain('500')
+    expect(html).toContain('/api/issues')
   })
 })

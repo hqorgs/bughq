@@ -1,4 +1,5 @@
 import { highlightToHtml } from '@stacksjs/components'
+import { stackTraceToHtml } from '../../resources/functions/bughq-highlight'
 
 /**
  * Syntax highlighting for the code this app shows: install snippets in
@@ -14,7 +15,7 @@ import { highlightToHtml } from '@stacksjs/components'
  * panel, its own `<pre>` and its own copy button, which copies the source text
  * and never this markup.
  */
-export type CodeLanguage = 'bash' | 'html' | 'json' | 'php' | 'typescript'
+export type CodeLanguage = 'bash' | 'html' | 'json' | 'php' | 'stacktrace' | 'typescript'
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -27,6 +28,20 @@ function escapeHtml(text: string): string {
  * escaped text rather than taking the block with it.
  */
 export async function highlightCode(code: string, language: CodeLanguage): Promise<string> {
+  if (language === 'stacktrace') {
+    const html = await highlightToHtml(code, { language: 'stacktrace' }).catch(() => null)
+    if (html !== null) {
+      const start = html.indexOf('<code>')
+      const end = html.lastIndexOf('</code>')
+      if (start !== -1 && end !== -1) {
+        const inner = html.slice(start + '<code>'.length, end)
+        if (inner.includes('class="tok-'))
+          return inner
+      }
+    }
+    return stackTraceToHtml(code)
+  }
+
   const html = await highlightToHtml(code, { language }).catch(() => null)
   if (html === null)
     return escapeHtml(code)
@@ -38,6 +53,24 @@ export async function highlightCode(code: string, language: CodeLanguage): Promi
 
   const inner = html.slice(start + '<code>'.length, end)
   return language === 'bash' ? repairShellComments(inner) : inner
+}
+
+/**
+ * Pretty-print any JSON-serializable value and syntax-highlight it with
+ * BugHQ's `.tok-*` token classes so it follows Light/Dark `--stx-syntax-*`
+ * variables automatically.
+ */
+export async function highlightJson(value: unknown): Promise<string> {
+  let formatted = ''
+  try {
+    formatted = typeof value === 'string'
+      ? JSON.stringify(JSON.parse(value), null, 2)
+      : (JSON.stringify(value, null, 2) ?? '')
+  }
+  catch {
+    formatted = typeof value === 'string' ? value : String(value ?? '')
+  }
+  return highlightCode(formatted, 'json')
 }
 
 /**

@@ -304,11 +304,12 @@ function parseLocation(loc: string): { file: string, line: string | null, col: s
   if (m) return { file: m[1], line: m[2], col: m[3] || null }
   return { file: String(loc), line: null, col: null }
 }
-function makeFrame(func: string, loc: string): StackFrame {
+function makeFrame(func: string, loc: string): ParsedFrame {
   const { file, line, col } = parseLocation(loc)
-  const { base, dir } = shortPath(cleanFile(file))
+  const cleaned = cleanFile(file)
+  const { base, dir } = shortPath(cleaned)
   const cleanFunc = String(func || '').replace(/^\{|\}$/g, '').trim() || '<anonymous>'
-  return { func: cleanFunc, base, dir, line, col, isApp: !!file && !isVendor(file) }
+  return { func: cleanFunc, file: cleaned, base, dir, line, col, isApp: !!file && !isVendor(file) }
 }
 /**
  * A frame plus the one flag this page adds after the fact. Which frame crashed
@@ -317,6 +318,7 @@ function makeFrame(func: string, loc: string): StackFrame {
  */
 interface ParsedFrame extends StackFrame {
   isCrash?: boolean
+  file?: string
 }
 /**
  * A run of adjacent frames as the trace renders them: one app frame on its own,
@@ -461,11 +463,12 @@ function nativeFrame(f: NativeWireFrame): ParsedFrame {
   const offset = typeof f.image_offset === 'number' ? `0x${f.image_offset.toString(16)}` : ''
   if (f.module) {
     // JVM: the class is the location, the file and line come from the frame.
-    return { func: f.function || '<unknown>', base: f.file || 'Unknown Source', dir: `${f.module}.`, line: f.line ? String(f.line) : null, col: null, isApp: !!f.in_app }
+    return { func: f.function || '<unknown>', file: f.file || '', base: f.file || 'Unknown Source', dir: `${f.module}.`, line: f.line ? String(f.line) : null, col: null, isApp: !!f.in_app }
   }
   const named = f.function || f.symbol || ''
   return {
     func: named || (offset ? `+ ${offset}` : '<unknown>'),
+    file: f.file || '',
     base: f.file ? shortPath(f.file).base : (f.image || '???'),
     dir: f.file ? '' : (offset && named ? `+ ${offset} ` : ''),
     line: f.line ? String(f.line) : null,
@@ -604,9 +607,20 @@ const statRows = issue ? [
 const lastSeenAgo = issue ? fromNow(issue.last_seen) : ''
 const firstSeenAgo = issue ? fromNow(issue.first_seen) : ''
 
-// The one value the client block reads off the bridge. Declared so the checker
-// can see it — see the note in dashboard.stx.
-defineClientPayload({ stack })
+const { highlightCode, highlightJson } = await import('../../../app/Support/highlight')
+const rawStackHtml = stack ? await highlightCode(stack, 'stacktrace') : ''
+const extraHtml = extra ? await highlightJson(extra) : ''
+const primaryFrame = exceptions[0]?.frames.find(f => f.isCrash && f.file)
+  ?? exceptions[0]?.frames.find(f => f.isApp && f.file)
+  ?? exceptions[0]?.frames.find(f => f.file)
+  ?? null
+const crashFile = primaryFrame?.file || ''
+const crashLine = primaryFrame?.line || ''
+const crashCol = primaryFrame?.col || ''
+
+// Values the client block reads off the bridge. Declared so the checker
+// can see them -- see the note in dashboard.stx.
+defineClientPayload({ stack, projectId, crashFile, crashLine, crashCol })
 </script>
 
 <script client>
@@ -623,10 +637,60 @@ function toggleTheme(): void {
 // no longer reads it back out of a hidden <pre>.
 const stackText = stack
 const copyLabel = state('Copy')
+const showRawStack = state(false)
+const showRepoRootInput = state(false)
+const preferredEditor = useLocalStorage('bughq:webEditor', 'cursor')
+const repoRoot = useLocalStorage(`bughq:repoRoot:${projectId}`, '')
 
 // Restores the idle label after a flash. Debounced so a second copy restarts
 // the window rather than stacking a timer, and so it is dropped on destroy.
 const resetCopyLabel = useDebounce(() => copyLabel.set('Copy'), 1200)
+
+function setEditor(ed: string): void {
+  preferredEditor.set(ed)
+}
+
+function updateRepoRoot(event: Event): void {
+  const target = event.target
+  repoRoot.set(target instanceof HTMLInputElement ? target.value : '')
+}
+
+function editorLabel(ed: string): string {
+  if (ed === 'vscode')
+    return 'VS Code'
+  if (ed === 'zed')
+    return 'Zed'
+  if (ed === 'antigravity')
+    return 'Antigravity'
+  return 'Cursor'
+}
+
+function editorHref(file: string, line?: string | null, col?: string | null): string {
+  let clean = String(file || '').trim().replace(/^file:\/\//i, '').replace(/[?#].*$/, '')
+  if (!clean)
+    return '#'
+  const root = String(repoRoot() || '').trim().replace(/\/+$/, '')
+  if (root) {
+    if (!clean.startsWith('/') && !clean.startsWith('~') && !/^[a-z]:/i.test(clean)) {
+      clean = `${root}/${clean.replace(/^\.?\//, '')}`
+    }
+    else if (/^\/(?:srv|var|app|workspace|home|opt)\//i.test(clean)) {
+      const m = clean.match(/\/((?:app|src|resources|packages|routes|config|lib|pages|components|server|client|api|web)\/.+)$/i)
+      if (m?.[1])
+        clean = `${root}/${m[1]}`
+    }
+  }
+  const suffix = line ? `:${line}${col ? `:${col}` : ''}` : ''
+  const pathPart = clean.startsWith('/') ? clean : `/${clean}`
+  const ed = preferredEditor()
+  if (ed === 'vscode')
+    return `vscode://file${pathPart}${suffix}`
+  if (ed === 'zed')
+    return `zed://file${pathPart}${suffix}`
+  if (ed === 'antigravity')
+    return `antigravity://file${pathPart}${suffix}`
+  return `cursor://file${pathPart}${suffix}`
+}
 
 function copyStack() {
   // The failure branch says so. This was `.then(restore, restore)` — the same
@@ -778,16 +842,55 @@ function copyStack() {
 
             @if (exceptions.length)
               <section class="overflow-hidden card">
-                <div class="card-head justify-between">
-                  <span>Stack trace</span>
-                  <button type="button" class="btn-copy !px-[.55rem] !py-1" @click="copyStack">{{ copyLabel() }}</button>
+                <div class="card-head flex-wrap gap-2 justify-between">
+                  <div class="flex gap-2 items-center">
+                    <span>Stack trace</span>
+                    @if (crashFile)
+                      <a
+                        :href="editorHref(crashFile, crashLine, crashCol)"
+                        class="inline-flex gap-1 items-center px-2 py-0.5 font-semibold text-[11px] text-orange-500 bg-orange-500/10 hover:bg-orange-500/20 rounded-md transition-colors"
+                        :title="'Open crashing line in ' + editorLabel(preferredEditor())"
+                      >
+                        <span class="inline-block h-3 w-3 i-hugeicons-source-code" aria-hidden="true"></span>
+                        <span :text="'Open in ' + editorLabel(preferredEditor())"></span>
+                      </a>
+                    @endif
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 items-center">
+                    <div class="inline-flex gap-0.5 items-center p-0.5 border border-line rounded-md">
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'cursor' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('cursor')">Cursor</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'vscode' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('vscode')">VS Code</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'zed' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('zed')">Zed</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'antigravity' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('antigravity')">Antigravity</button>
+                    </div>
+                    <button type="button" class="btn-copy !px-[.5rem] !py-1" @click="showRepoRootInput.set(!showRepoRootInput())" title="Set local repo folder for relative or deployed stack paths">Repo path</button>
+                    @if (rawStackHtml)
+                      <button type="button" class="btn-copy !px-[.5rem] !py-1" @click="showRawStack.set(!showRawStack())" :text="showRawStack() ? 'Frames' : 'Raw'"></button>
+                    @endif
+                    <button type="button" class="btn-copy !px-[.55rem] !py-1" @click="copyStack">{{ copyLabel() }}</button>
+                  </div>
+                </div>
+                <div :if="showRepoRootInput()" class="flex flex-wrap gap-2 items-center px-3 py-2 text-xs border-b border-line">
+                  <label for="bughq-repo-root" class="shrink-0 text-subtle">Local repo root:</label>
+                  <input
+                    id="bughq-repo-root"
+                    type="text"
+                    class="flex-1 min-w-[200px] px-2.5 py-1 font-mono text-xs bg-transparent border border-line rounded-md"
+                    placeholder="/Users/you/Code/my-app"
+                    :value="repoRoot()"
+                    @input="updateRepoRoot"
+                  >
+                  <span class="text-[11px] text-subtle">Saved per project in this browser.</span>
                 </div>
                 @if (missingSymbols.length)
                   <div class="px-3 py-2 text-subtle text-xs border-b border-line">
                     Some frames are {{ missingSourcemaps ? 'minified' : 'addresses' }} because these {{ missingSourcemaps ? 'sourcemaps' : 'symbols' }} were not uploaded yet: <span class="mono">{{ missingSymbols.join(', ') }}</span>. See <a href="{{ symbolsDoc }}">uploading {{ missingSourcemaps ? 'sourcemaps' : 'symbols' }}</a>.
                   </div>
                 @endif
-                <div class="p-2">
+                @if (rawStackHtml)
+                  <pre :if="showRawStack()" class="jsonblock overflow-x-auto leading-relaxed"><code>{!! rawStackHtml !!}</code></pre>
+                @endif
+                <div :if="!showRawStack()" class="p-2">
                   @foreach (exceptions as ex)
                     <div class="card exc !border-[var(--border-2)] shadow-none">
                       @if (ex.isCause)
@@ -808,11 +911,23 @@ function copyStack() {
                           @if (seg.kind === 'app')
                             <div class="frame is-app {{ seg.frame.isCrash ? 'is-crash' : '' }}">
                               <div class="fr-main">
-                                <span class="fr-base">{{ seg.frame.base || '<anonymous>' }}</span>
+                                <span class="fr-base tok-string">{{ seg.frame.base || '<anonymous>' }}</span>
                                 <span class="fr-dir">{{ seg.frame.dir }}</span>
-                                <span class="fr-fn">{{ seg.frame.func && seg.frame.func !== '<anonymous>' ? 'in ' : '' }}<b>{{ seg.frame.func && seg.frame.func !== '<anonymous>' ? seg.frame.func : '' }}</b></span>
+                                <span class="fr-fn">{{ seg.frame.func && seg.frame.func !== '<anonymous>' ? 'in ' : '' }}<b class="tok-function">{{ seg.frame.func && seg.frame.func !== '<anonymous>' ? seg.frame.func : '' }}</b></span>
                               </div>
-                              <span class="fr-loc">{{ seg.frame.line ? (seg.frame.col ? seg.frame.line + ':' + seg.frame.col : seg.frame.line) : '' }}</span>
+                              <div class="flex shrink-0 gap-2 items-center">
+                                <span class="fr-loc text-amber-500">{{ seg.frame.line ? (seg.frame.col ? seg.frame.line + ':' + seg.frame.col : seg.frame.line) : '' }}</span>
+                                @if (seg.frame.file)
+                                  <a
+                                    :href="editorHref({{ JSON.stringify(seg.frame.file) }}, {{ JSON.stringify(seg.frame.line || '') }}, {{ JSON.stringify(seg.frame.col || '') }})"
+                                    class="inline-flex gap-1 items-center px-1.5 py-0.5 font-medium text-[10px] text-subtle hover:text-orange-500 border border-line hover:border-orange-500/40 rounded transition-colors"
+                                    :title="'Open in ' + editorLabel(preferredEditor())"
+                                  >
+                                    <span class="inline-block h-3 w-3 i-hugeicons-source-code" aria-hidden="true"></span>
+                                    <span>Open</span>
+                                  </a>
+                                @endif
+                              </div>
                             </div>
                           @else
                             <details class="sysgroup">
@@ -843,8 +958,11 @@ function copyStack() {
             @else
               @if (stack)
                 <section class="overflow-hidden card">
-                  <div class="card-head">Stack trace</div>
-                  <pre class="jsonblock">{{ stack }}</pre>
+                  <div class="card-head justify-between">
+                    <span>Stack trace</span>
+                    <button type="button" class="btn-copy !px-[.55rem] !py-1" @click="copyStack">{{ copyLabel() }}</button>
+                  </div>
+                  <pre class="jsonblock"><code>{!! rawStackHtml !!}</code></pre>
                 </section>
               @endif
             @endif
@@ -962,7 +1080,7 @@ function copyStack() {
             @if (extra)
               <section class="overflow-hidden card">
                 <div class="card-head">Additional data</div>
-                <pre class="jsonblock">{{ JSON.stringify(extra, null, 2) }}</pre>
+                <pre class="jsonblock"><code>{!! extraHtml !!}</code></pre>
               </section>
             @endif
 
