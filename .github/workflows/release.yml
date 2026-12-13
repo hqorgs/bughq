@@ -216,6 +216,7 @@ jobs:
         id: mas_pkg
         if: steps.flags.outputs.has_store_signing == 'true'
         env:
+          DESKTOP_DISTRIBUTION: app-store
           CRAFT_MACOS_SRC: ${{ github.workspace }}/node_modules/craft-native/dist/macos/src/index.js
           VERSION: ${{ needs.meta.outputs.version }}
           BUILD_NUM: ${{ needs.meta.outputs.build_number }}
