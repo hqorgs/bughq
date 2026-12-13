@@ -1287,7 +1287,7 @@ function unarchive(): void {
             </div>
           @endif
           <div class="relative">
-            <div class="code-block [white-space:pre]">{!! guideCodeHtml !!}</div>
+            <div class="[white-space:pre] code-block">{!! guideCodeHtml !!}</div>
             <button type="button" class="copy-btn" @click="copyCode" :text="copyLabel('code')">Copy</button>
           </div>
         </div>
@@ -1363,6 +1363,23 @@ function unarchive(): void {
           @if (readKeyNote() && !readKeyNote()?.ok)
             <span class="mt-2 text-xs note note-err show" :text="noteText(readKeyNote())"></span>
           @endif
+
+          <div class="mt-5 pt-4 border-line border-t">
+            <div class="flex gap-2 items-center justify-between mb-2">
+              <span class="font-semibold text-subtle text-xs tracking-wide uppercase">Native Desktop Auto-Discovery & AI CLI</span>
+              <button
+                type="button"
+                class="px-2.5 py-1 font-medium text-xs bg-panel btn-ghost"
+                @click="copyText('aicliprompt', `BUGHQ_PROJECT_ID={{ activeProject?.id || '' }}\nBUGHQ_READ_KEY=${readKeyOnce() || 'YOUR_READ_KEY'}\n# Pipe any issue directly into Claude Code:\ncurl -sH 'Authorization: Bearer $BUGHQ_READ_KEY' https://bughq.org/api/issues/ISSUE_ID/prompt | claude -p`)"
+                :text="copyLabel('aicliprompt')"
+              >Copy</button>
+            </div>
+            <pre class="overflow-x-auto m-0 px-3.5 py-2.5 font-mono text-xs bg-black/5 dark:bg-white/5 border border-line rounded-lg"><code>BUGHQ_PROJECT_ID={{ activeProject?.id || '' }}
+BUGHQ_READ_KEY=&lt;your-read-key&gt;
+
+# Pipe any issue straight into Claude Code or Codex:
+curl -sH "Authorization: Bearer $BUGHQ_READ_KEY" https://bughq.org/api/issues/&lt;issue-id&gt;/prompt | claude -p</code></pre>
+          </div>
         </div>
       </section>
 
@@ -1392,7 +1409,7 @@ function unarchive(): void {
           @if (tokenView.length)
             <div class="mt-4">
               @foreach (tokenView as t)
-                <div class="flex gap-3 items-center justify-between py-2 text-sm border-t border-line">
+                <div class="flex gap-3 items-center justify-between py-2 text-sm border-line border-t">
                   <span class="text-muted">{{ t.name }}</span>
                   <span class="text-subtle text-xs">{{ t.made }}</span>
                   <Button variant="ghost" @click="revokeUploadToken('{{ t.id }}')" className="btn-danger btn-xs">Revoke</Button>
@@ -1403,7 +1420,7 @@ function unarchive(): void {
           @if (debugFileView.length)
             <div class="mb-1 mt-5 text-muted text-xs">Recent uploads</div>
             @foreach (debugFileView as f)
-              <div class="flex gap-3 justify-between py-1.5 text-xs border-t border-line">
+              <div class="flex gap-3 justify-between py-1.5 text-xs border-line border-t">
                 <span class="truncate mono">{{ f.label }}</span>
                 <span class="shrink-0 text-subtle">{{ f.symbols }}, {{ f.at }}</span>
               </div>

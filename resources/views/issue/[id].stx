@@ -641,8 +641,23 @@ const lastSeenAgo = issue ? fromNow(issue.last_seen) : ''
 const firstSeenAgo = issue ? fromNow(issue.first_seen) : ''
 
 const { highlightCode, highlightJson } = await import('../../../app/Support/highlight')
+const { buildCurlReplayCommand } = await import('../../../resources/functions/bughq-issues')
 const rawStackHtml = stack ? await highlightCode(stack, 'stacktrace') : ''
 const extraHtml = extra ? await highlightJson(extra) : ''
+const curlCommand = latest
+  ? buildCurlReplayCommand({
+      id: latest.id || '',
+      timestamp: latest.timestamp || '',
+      environment: latest.environment || '',
+      release: latest.release || '',
+      stackTrace: stack,
+      message: latest.message || '',
+      url: latest.url || undefined,
+      metadata: rawMeta,
+      userContext: userCtx,
+    })
+  : ''
+const crumbKinds = [...new Set(crumbs.map(c => c.kind))]
 const primaryFrame = exceptions[0]?.frames.find(f => f.isCrash && f.file)
   ?? exceptions[0]?.frames.find(f => f.isApp && f.file)
   ?? exceptions[0]?.frames.find(f => f.file)
@@ -653,7 +668,7 @@ const crashCol = primaryFrame?.col || ''
 
 // Values the client block reads off the bridge. Declared so the checker
 // can see them -- see the note in dashboard.stx.
-defineClientPayload({ stack, projectId, crashFile, crashLine, crashCol })
+defineClientPayload({ stack, projectId, issueId, crashFile, crashLine, crashCol, curlCommand })
 </script>
 
 <script client>
@@ -671,6 +686,10 @@ function toggleTheme(): void {
 const stackText = stack
 const copyLabel = state('Copy')
 const copyLinkLabel = state('Copy Link')
+const copyCurlLabel = state('Copy cURL')
+const snoozeBusy = state(false)
+const snoozeNote = state('')
+const crumbKindFilter = state('all')
 const showRawStack = state(false)
 const showRepoRootInput = state(false)
 const preferredEditor = useLocalStorage('bughq:webEditor', 'cursor')
@@ -680,6 +699,61 @@ const repoRoot = useLocalStorage(`bughq:repoRoot:${projectId}`, '')
 // the window rather than stacking a timer, and so it is dropped on destroy.
 const resetCopyLabel = useDebounce(() => copyLabel.set('Copy'), 1200)
 const resetCopyLinkLabel = useDebounce(() => copyLinkLabel.set('Copy Link'), 1400)
+const resetCopyCurlLabel = useDebounce(() => copyCurlLabel.set('Copy cURL'), 1400)
+
+function copyCurl(): void {
+  if (!curlCommand)
+    return
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(curlCommand).then(() => {
+      copyCurlLabel.set('Copied')
+      resetCopyCurlLabel()
+    }, () => {
+      copyCurlLabel.set('Failed')
+      resetCopyCurlLabel()
+    })
+  }
+}
+
+async function snoozeWebIssue(duration: '1h' | '1d'): Promise<void> {
+  if (!issueId || snoozeBusy())
+    return
+  snoozeBusy.set(true)
+  snoozeNote.set('')
+  try {
+    const res = await fetch(`/api/issues/${encodeURIComponent(issueId)}/resolve`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snooze: duration }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      snoozeNote.set(body.error || 'Could not snooze issue.')
+      return
+    }
+    snoozeNote.set(`Snoozed for ${duration === '1d' ? '24 hours' : '1 hour'}.`)
+  }
+  catch {
+    snoozeNote.set('Could not snooze issue.')
+  }
+  finally {
+    snoozeBusy.set(false)
+  }
+}
+
+useEventListener('keydown', (event: KeyboardEvent) => {
+  const target = event.target as HTMLElement | null
+  const tag = target?.tagName?.toLowerCase() || ''
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.metaKey || event.ctrlKey || event.altKey)
+    return
+  if (event.key === 'c') {
+    copyStack()
+  }
+  else if (event.key === 'r' && stackText) {
+    showRawStack.set(!showRawStack())
+  }
+})
 
 function copyIssueLink(): void {
   const url = typeof location !== 'undefined' ? location.href : ''
@@ -855,8 +929,10 @@ function copyStack() {
               <form method="POST" action="/issue/{{ issue.id }}/status?to=ignored">
                 <Button type="submit" variant="ghost" className="btn-outline">Ignore</Button>
               </form>
+              <button type="button" class="btn-outline" :disabled="snoozeBusy()" :aria-busy="snoozeBusy()" @click="snoozeWebIssue('1d')">Snooze 24h</button>
             @endif
             <button type="button" class="btn-outline" @click="copyIssueLink">{{ copyLinkLabel() }}</button>
+            <span :if="snoozeNote()" class="text-xs text-amber-600 dark:text-amber-400" :text="snoozeNote()"></span>
           </div>
           @if (viewingHistoricalEvent && latest)
             <div class="flex flex-wrap gap-2 items-center justify-between mt-3 px-3 py-2 text-xs bg-amber-500/10 border border-amber-500/30 rounded-lg">
@@ -1026,10 +1102,20 @@ function copyStack() {
 
             @if (crumbs.length)
               <section class="overflow-hidden card">
-                <div class="card-head">Breadcrumbs <span class="text-muted">{{ crumbs.length }}</span></div>
+                <div class="card-head flex-wrap gap-2 justify-between">
+                  <span>Breadcrumbs <span class="text-muted">{{ crumbs.length }}</span></span>
+                  @if (crumbKinds.length > 1)
+                    <div class="flex flex-wrap gap-1 items-center">
+                      <button type="button" class="px-2 py-0.5 font-medium text-[10px] border rounded-full" :class="crumbKindFilter() === 'all' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-line text-subtle'" @click="crumbKindFilter.set('all')">All</button>
+                      @foreach (crumbKinds as k)
+                        <button type="button" class="px-2 py-0.5 font-medium text-[10px] uppercase border rounded-full" :class="crumbKindFilter() === '{{ k }}' ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-line text-subtle'" @click="crumbKindFilter.set('{{ k }}')">{{ k }}</button>
+                      @endforeach
+                    </div>
+                  @endif
+                </div>
                 <div>
                   @foreach (crumbs as c)
-                    <div class="crumb">
+                    <div class="crumb" :show="crumbKindFilter() === 'all' || crumbKindFilter() === '{{ c.kind }}'">
                       <span class="crumb-ic" style="color: {{ bcTint(c.kind) }}; background: color-mix(in srgb, {{ bcTint(c.kind) }} 14%, transparent)">{!! BC_ICONS[c.kind] !!}</span>
                       <span class="crumb-cat">{{ c.label }}</span>
                       <span class="crumb-txt">{{ c.text }}</span>
@@ -1101,7 +1187,12 @@ function copyStack() {
 
             @if (latest && latest.url)
               <section class="overflow-hidden card">
-                <div class="card-head">URL</div>
+                <div class="card-head justify-between">
+                  <span>URL</span>
+                  @if (curlCommand)
+                    <button type="button" class="btn-copy !px-[.5rem] !py-1" @click="copyCurl">{{ copyCurlLabel() }}</button>
+                  @endif
+                </div>
                 <div class="text-ink jsonblock">{{ latest.url }}</div>
               </section>
             @endif
