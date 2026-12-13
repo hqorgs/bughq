@@ -1,26 +1,35 @@
 <script client>
-import type { BugIssue, BugProfile } from '../bug-client'
+import type { BugIssue, BugIssueEvent, BugProfile } from '../bug-client'
 import {
   activeProfile,
   DEFAULT_BUG_URL,
   fetchBugDashboard,
+  fetchIssueDetail,
   formatCount,
   formatRelativeTime,
+  loadProfiles,
   openExternalUrl,
   readEventText,
+  selectProfile,
   triggerHaptic,
   updateIssueStatus,
 } from '../bug-client'
 
 const profile = state<BugProfile | null>(activeProfile())
+const profiles = state<BugProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
 const issues = state<BugIssue[]>([])
 const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, events: 0 })
-const statusFilter = state<'unresolved' | 'resolved' | 'all'>('unresolved')
+const statusFilter = state<'unresolved' | 'resolved' | 'ignored' | 'all'>('unresolved')
 const searchQuery = state('')
 const selectedId = state('')
+const selectedEvents = state<BugIssueEvent[]>([])
+const detailLoading = state(false)
+const actionBusy = state(false)
+const actionNotice = state('')
+const switcherOpen = state(false)
 
 const filteredIssues = derived(() => {
   const st = statusFilter()
@@ -30,16 +39,33 @@ const filteredIssues = derived(() => {
       return false
     if (st === 'resolved' && item.status !== 'resolved')
       return false
+    if (st === 'ignored' && item.status !== 'ignored')
+      return false
     if (q && !`${item.title} ${item.errorType} ${item.culprit}`.toLowerCase().includes(q))
       return false
     return true
   })
 })
 
+const selectedIssue = derived(() => issues().find(i => i.id === selectedId()) ?? null)
+const latestSelectedEvent = derived(() => selectedEvents()[0] ?? null)
+const topStackTrace = derived(() => {
+  const ev = selectedEvents().find(e => e.stackTrace)
+  return ev?.stackTrace || ''
+})
+const selectedIssueUrl = derived(() => {
+  const p = profile()
+  const s = selectedIssue()
+  if (!p || !s)
+    return ''
+  return `${p.url}/issue/${encodeURIComponent(s.id)}`
+})
+
 async function refresh(): Promise<void> {
   triggerHaptic('selection')
   const current = activeProfile()
   profile.set(current)
+  profiles.set(loadProfiles().profiles)
   if (!current)
     return
   loading.set(true)
@@ -60,21 +86,73 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function resolveNow(issue: BugIssue): Promise<void> {
+async function toggleIssue(issue: BugIssue): Promise<void> {
+  triggerHaptic('selection')
+  if (selectedId() === issue.id) {
+    selectedId.set('')
+    selectedEvents.set([])
+    actionNotice.set('')
+    return
+  }
+  selectedId.set(issue.id)
+  selectedEvents.set([])
+  actionNotice.set('')
   const current = profile()
   if (!current)
     return
-  triggerHaptic('selection')
+  detailLoading.set(true)
   try {
-    const next = issue.status === 'resolved' ? 'unresolved' : 'resolved'
+    const detail = await fetchIssueDetail(current, issue.id)
+    selectedEvents.set(detail.events)
+  }
+  catch (err) {
+    actionNotice.set(err instanceof Error ? err.message : 'Could not load issue details.')
+  }
+  finally {
+    detailLoading.set(false)
+  }
+}
+
+async function setStatus(issue: BugIssue, next: 'resolved' | 'unresolved' | 'ignored'): Promise<void> {
+  const current = profile()
+  if (!current || actionBusy())
+    return
+  triggerHaptic('selection')
+  actionBusy.set(true)
+  actionNotice.set('')
+  try {
     await updateIssueStatus(current, issue.id, next)
-    issues.set(issues().map(i => i.id === issue.id ? { ...i, status: next } : i))
+    const updated = issues().map(i => i.id === issue.id ? { ...i, status: next } : i)
+    issues.set(updated)
+    counts.set({
+      total: updated.length,
+      unresolved: updated.filter(i => i.status !== 'resolved' && i.status !== 'ignored').length,
+      resolved: updated.filter(i => i.status === 'resolved').length,
+      ignored: updated.filter(i => i.status === 'ignored').length,
+      events: updated.reduce((acc, i) => acc + i.count, 0),
+    })
+    actionNotice.set(`Marked as ${next}.`)
     triggerHaptic('success')
   }
   catch (err) {
-    errorText.set(err instanceof Error ? err.message : 'Could not update issue.')
+    actionNotice.set(err instanceof Error ? err.message : 'Could not update issue.')
     triggerHaptic('error')
   }
+  finally {
+    actionBusy.set(false)
+  }
+}
+
+function chooseProject(id: string): void {
+  const picked = selectProfile(id)
+  if (!picked)
+    return
+  switcherOpen.set(false)
+  selectedId.set('')
+  selectedEvents.set([])
+  profile.set(picked)
+  profiles.set(loadProfiles().profiles)
+  void refresh()
 }
 
 onMount(() => {
@@ -84,86 +162,147 @@ onMount(() => {
 </script>
 
 <scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <view class="px-4 pt-5 pb-5 bg-gradient-to-br from-[#b91c48] via-[#741230] to-[#360716]">
+  <view class="pb-5 pt-5 px-4 bg-gradient-to-br from-[#b91c48] to-[#360716] via-[#741230]">
     <view class="flex-row items-center justify-between">
-      <view>
-        <text class="font-bold text-2xl text-white">BugHQ</text>
-        <text class="text-xs text-white/80" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.project || 'Error tracking & triage')"></text>
+      <view class="flex-1 pr-3">
+        <a class="flex-row gap-1.5 items-center" @click="profiles().length > 1 ? switcherOpen.set(!switcherOpen()) : null">
+          <text class="font-bold text-2xl text-white" :text="profile()?.name || 'BugHQ'"></text>
+          @if(profiles().length > 1)
+            <text class="text-white/75 text-xs" :text="switcherOpen() ? '▲' : '▼'"></text>
+          @endif
+        </a>
+        <text class="text-white/80 text-xs" :text="fetchedAt() ? ('Updated ' + fetchedAt()) : (profile()?.project || 'Error tracking & AI triage')"></text>
       </view>
       <a class="px-3.5 py-2 bg-white/20 rounded-full" @click="refresh">
-        <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
+        <text class="font-semibold text-white text-xs" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
       </a>
     </view>
+
+    @if(switcherOpen() && profiles().length > 1)
+      <view class="gap-1 mt-3 p-2 bg-black/30 rounded-2xl">
+        @foreach(profiles() as item)
+          <a class="flex-row items-center justify-between px-3 py-2 rounded-xl" :class="profile()?.id === item.id ? 'bg-white/20' : ''" @click="chooseProject(item.id)">
+            <text class="font-semibold text-white text-xs" :text="item.name"></text>
+            <text class="text-[11px] text-white/70" :text="item.project"></text>
+          </a>
+        @endforeach
+      </view>
+    @endif
 
     @if(profile())
       <view class="flex-row gap-2.5 mt-4">
         <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Unresolved</text>
+          <text class="text-white/75 text-xs">Unresolved</text>
           <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(counts().unresolved)"></text>
         </view>
         <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Events</text>
+          <text class="text-white/75 text-xs">Events</text>
           <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(counts().events)"></text>
         </view>
         <view class="flex-1 p-3.5 bg-white/15 rounded-2xl">
-          <text class="text-xs text-white/75">Resolved</text>
+          <text class="text-white/75 text-xs">Resolved</text>
           <text class="mt-1 font-bold text-2xl text-white" :text="formatCount(counts().resolved)"></text>
         </view>
       </view>
     @endif
   </view>
 
-  <view class="px-4 pt-4 pb-6">
+  <view class="pb-6 pt-4 px-4">
     @if(errorText())
-      <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-        <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
+      <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
+        <text class="text-red-700 text-xs dark:text-red-200" :text="errorText()"></text>
       </view>
     @endif
 
     @if(!profile())
-      <view class="p-5 bg-white dark:bg-neutral-900 rounded-2xl gap-2.5">
+      <view class="gap-2.5 p-5 bg-white dark:bg-neutral-900 rounded-2xl">
         <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect your BugHQ project</text>
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">Open Settings to sign in via browser or paste a project slug and read key.</text>
-        <a class="mt-2 items-center py-3 bg-[#e11d48] rounded-xl" @click="openExternalUrl(DEFAULT_BUG_URL)">
+        <text class="text-neutral-500 text-sm dark:text-neutral-400">Open Settings to sign in via browser or paste a project slug and read key.</text>
+        <a class="items-center mt-2 py-3 bg-[#e11d48] rounded-xl" @click="openExternalUrl(DEFAULT_BUG_URL)">
           <text class="font-semibold text-sm text-white">Open bughq.org</text>
         </a>
       </view>
     @else
-      <view class="flex-row gap-2 mb-3">
+      <view class="flex-row flex-wrap gap-2 mb-3">
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'unresolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('unresolved')">
-          <text class="text-xs font-semibold" :class="statusFilter() === 'unresolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'">Unresolved</text>
+          <text class="font-semibold text-xs" :class="statusFilter() === 'unresolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Unresolved (' + formatCount(counts().unresolved) + ')'"></text>
         </a>
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'resolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('resolved')">
-          <text class="text-xs font-semibold" :class="statusFilter() === 'resolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'">Resolved</text>
+          <text class="font-semibold text-xs" :class="statusFilter() === 'resolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Resolved (' + formatCount(counts().resolved) + ')'"></text>
+        </a>
+        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'ignored' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('ignored')">
+          <text class="font-semibold text-xs" :class="statusFilter() === 'ignored' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Ignored'"></text>
         </a>
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'all' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('all')">
-          <text class="text-xs font-semibold" :class="statusFilter() === 'all' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'">All</text>
+          <text class="font-semibold text-xs" :class="statusFilter() === 'all' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'All'"></text>
         </a>
       </view>
 
-      <text-input class="mb-3 px-3.5 py-2.5 text-sm text-neutral-900 dark:text-neutral-100 bg-white dark:bg-neutral-900 rounded-xl" placeholder="Search issues or culprits..." :value="searchQuery()" @change="searchQuery.set(readEventText($event))"></text-input>
+      <text-input class="mb-3 px-3.5 py-2.5 text-neutral-900 text-sm dark:text-neutral-100 bg-white dark:bg-neutral-900 rounded-xl" placeholder="Search issues or culprits..." :value="searchQuery()" @input="searchQuery.set(readEventText($event))"></text-input>
 
-      <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden">
+      <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
         @if(filteredIssues().length === 0)
-          <view class="p-5 items-center">
-            <text class="text-sm text-neutral-500 dark:text-neutral-400">No matching issues.</text>
+          <view class="items-center p-5">
+            <text class="text-neutral-500 text-sm dark:text-neutral-400">No matching issues.</text>
           </view>
         @else
           @foreach(filteredIssues() as issue)
             <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800">
-              <a class="flex-row items-center justify-between" @click="selectedId.set(selectedId() === issue.id ? '' : issue.id)">
-                <view class="flex-1 pr-3">
-                  <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="issue.title"></text>
-                  <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="issue.errorType + ' · ' + formatRelativeTime(issue.lastSeen)"></text>
+              <a class="flex-row items-center justify-between" @click="toggleIssue(issue)">
+                <view class="flex-1 gap-0.5 pr-3">
+                  <text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="2" :text="issue.title"></text>
+                  <text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '') + ' · ' + formatRelativeTime(issue.lastSeen)"></text>
                 </view>
-                <text class="text-xs font-bold text-[#e11d48]" :text="formatCount(issue.count) + 'x'"></text>
+                <text class="font-bold text-[#e11d48] text-xs" :text="formatCount(issue.count) + 'x'"></text>
               </a>
+
               @if(selectedId() === issue.id)
-                <view class="mt-2.5 pt-2.5 border-t border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-                  <text class="text-xs text-neutral-500 dark:text-neutral-400 flex-1 pr-2" :text="issue.culprit || issue.status"></text>
-                  <a class="px-3 py-1.5 bg-[#e11d48] rounded-lg" @click="resolveNow(issue)">
-                    <text class="text-xs font-semibold text-white" :text="issue.status === 'resolved' ? 'Reopen' : 'Resolve'"></text>
-                  </a>
+                <view class="gap-3 mt-3 pt-3 border-neutral-100 border-t dark:border-neutral-800">
+                  <view class="flex-row gap-2 items-center justify-between">
+                    <view class="flex-row gap-1.5 items-center">
+                      <BugStatusBadge kind="level" :value="issue.level" />
+                      <BugStatusBadge kind="status" :value="issue.status" />
+                    </view>
+                    <a class="px-2.5 py-1 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="openExternalUrl(selectedIssueUrl())">
+                      <text class="font-medium text-neutral-800 text-xs dark:text-neutral-200">Open Web</text>
+                    </a>
+                  </view>
+
+                  <view class="flex-row gap-2">
+                    <a class="flex-1 items-center py-2 bg-[#e11d48] rounded-xl" @click="setStatus(issue, issue.status === 'resolved' ? 'unresolved' : 'resolved')">
+                      <text class="font-semibold text-white text-xs" :text="actionBusy() ? 'Updating...' : (issue.status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue')"></text>
+                    </a>
+                    @if(issue.status !== 'ignored')
+                      <a class="items-center justify-center px-3.5 py-2 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="setStatus(issue, 'ignored')">
+                        <text class="font-semibold text-neutral-800 text-xs dark:text-neutral-200">Ignore</text>
+                      </a>
+                    @endif
+                  </view>
+
+                  @if(actionNotice())
+                    <text class="font-medium text-[#e11d48] text-xs" :text="actionNotice()"></text>
+                  @endif
+
+                  <BugAiAssist
+                    :issue="issue"
+                    :event="latestSelectedEvent()"
+                    :projectName="profile()?.name || ''"
+                    :projectSlug="profile()?.project || ''"
+                    :issueUrl="selectedIssueUrl()"
+                  />
+
+                  <BugStackTrace
+                    :stack="topStackTrace()"
+                    :errorType="issue.errorType"
+                    :message="issue.title"
+                    :loading="detailLoading()"
+                  />
+
+                  <BugIssueMeta
+                    :issue="issue"
+                    :event="latestSelectedEvent()"
+                    :events="selectedEvents()"
+                  />
                 </view>
               @endif
             </view>

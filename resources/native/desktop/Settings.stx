@@ -1,15 +1,18 @@
 <script client>
-import type { BugProfile } from '../bug-client'
+import type { BugProfile, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
   DEFAULT_BUG_URL,
+  getPreferredEditor,
   loadProfiles,
   maskBugKey,
   openExternalUrl,
   pollBrowserConnect,
   readEventText,
   removeProfile,
+  saveProfileTriageToken,
   selectProfile,
+  setPreferredEditor,
   startBrowserConnect,
   syncLocalBugProjects,
   updateBugDiscoverySettings,
@@ -50,9 +53,13 @@ const statusNotice = state('')
 
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
+const preferredEditor = state<PreferredEditor>(getPreferredEditor())
+const triageTokenInput = state('')
 const launchAtLogin = state(false)
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
+const resetCopiedKey = useTimeout(() => copiedKey.set(false), 1800)
+resetCopiedKey.stop()
 const canSelfUpdate = derived(() => {
   const s = updateStatus()
   return Boolean(s && s.selfUpdating && s.state !== 'unavailable')
@@ -71,7 +78,30 @@ const formName = state('')
 const connectBusy = state(false)
 const connectNotice = state('')
 const connectCode = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+const activeConnectSession = state<{ host: string, code: string, approveUrl: string } | null>(null)
+
+const connectPoller = useInterval(async () => {
+  const session = activeConnectSession()
+  if (!session) {
+    connectPoller.pause()
+    return
+  }
+  const res = await pollBrowserConnect(session)
+  if (res.status === 'approved' && res.profile) {
+    stopPolling()
+    connectCode.set('')
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    connectNotice.set(`Connected to ${res.profile.name}.`)
+    currentPane.set('workspaces')
+  }
+  else if (res.status === 'expired') {
+    stopPolling()
+    connectCode.set('')
+    connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
+  }
+}, 2200)
+connectPoller.pause()
 
 const activeWorkspaceLabel = derived(() => profile()?.name || 'No workspace connected')
 const activeWorkspaceDesc = derived(() => {
@@ -95,10 +125,8 @@ const stacksRegistryDesc = derived(() => {
 const dashboardUrl = derived(() => `${profile()?.url || DEFAULT_BUG_URL}/dashboard`)
 
 function stopPolling(): void {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  connectPoller.pause()
+  activeConnectSession.set(null)
 }
 
 function rowDescription(item: BugProfile): string {
@@ -116,7 +144,26 @@ async function copyActiveKey(): Promise<void> {
     return
   if (await copyToClipboard(key)) {
     copiedKey.set(true)
-    setTimeout(() => copiedKey.set(false), 1800)
+    resetCopiedKey.start()
+  }
+}
+
+function chooseEditor(ed: PreferredEditor): void {
+  preferredEditor.set(ed)
+  setPreferredEditor(ed)
+  statusNotice.set(`Editor set to ${ed}.`)
+}
+
+function saveTriageToken(): void {
+  const p = profile()
+  if (!p)
+    return
+  const updated = saveProfileTriageToken(p.id, triageTokenInput())
+  if (updated) {
+    profile.set(updated)
+    profiles.set(loadProfiles().profiles)
+    triageTokenInput.set('')
+    statusNotice.set(updated.triageToken ? 'Saved triage API token for this project.' : 'Cleared triage API token.')
   }
 }
 
@@ -256,25 +303,11 @@ async function beginBrowserSignIn(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'BugHQ macOS')
+    activeConnectSession.set(session)
     connectCode.set(session.code)
     openExternalUrl(session.approveUrl)
     connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
-    pollTimer = setInterval(async () => {
-      const res = await pollBrowserConnect(session)
-      if (res.status === 'approved' && res.profile) {
-        stopPolling()
-        connectCode.set('')
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
-        connectNotice.set(`Connected to ${res.profile.name}.`)
-        currentPane.set('workspaces')
-      }
-      else if (res.status === 'expired') {
-        stopPolling()
-        connectCode.set('')
-        connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
-      }
-    }, 2200)
+    connectPoller.resume()
   }
   catch (err) {
     connectNotice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
@@ -331,7 +364,7 @@ onMount(() => {
         setting="active-workspace"
         keywords="active current project"
       >
-        <Text class="text-[12px] font-medium" style="color: secondaryLabel" :text="activeSourceText()" />
+        <Text class="font-medium text-[12px]" style="color: secondaryLabel" :text="activeSourceText()" />
       </SettingsRow>
       <SettingsRow
         :if="profile()"
@@ -340,12 +373,34 @@ onMount(() => {
         setting="active-key"
         keywords="read key token copy"
       >
-        <View class="flex-row items-center gap-[6px]">
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] border items-center justify-center" style="border-color: separator" @click="copyActiveKey()">
-            <Text class="text-[12px] font-medium text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
+        <View class="flex-row gap-[6px] items-center">
+          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
+            <Text class="font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
           </Pressable>
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #e11d48" @click="refreshDiscovery(true)">
-            <Text class="text-[12px] font-medium text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="refreshDiscovery(true)">
+            <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow
+        :if="profile()"
+        label="Triage API Token (optional)"
+        :description="profile()?.triageToken ? ('Configured (' + maskBugKey(profile()?.triageToken || '') + ')') : 'Add an Account API token with issues:triage scope (or set BUGHQ_API_TOKEN in .env) to resolve issues natively.'"
+        setting="triage-token"
+        keywords="triage api token resolve ignore"
+        multiline
+      >
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
+            style="border-color: separator"
+            placeholder="Paste API token..."
+            :secure="true"
+            :value="triageTokenInput()"
+            @input="triageTokenInput.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveTriageToken()">
+            <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -359,8 +414,8 @@ onMount(() => {
         setting="empty-workspaces"
         multiline
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #e11d48" @click="currentPane.set('connect')">
-          <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Connect'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="currentPane.set('connect')">
+          <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Connect'" />
         </Pressable>
       </SettingsRow>
 
@@ -372,21 +427,21 @@ onMount(() => {
         :setting="'workspace-' + item.id"
         keywords="workspace project switch"
       >
-        <View class="flex-row items-center gap-[8px]">
+        <View class="flex-row gap-[8px] items-center">
           <Pressable
             :if="!isProfileActive(item)"
-            class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border"
+            class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
             style="border-color: separator"
             @click="chooseWorkspace(item.id)"
           >
-            <Text class="text-[12px] font-medium" style="color: label" :text="'Use'" />
+            <Text class="font-medium text-[12px]" style="color: label" :text="'Use'" />
           </Pressable>
-          <View :if="isProfileActive(item)" class="h-[24px] px-[9px] rounded-full items-center justify-center" style="background-color: #e11d4820">
-            <Text class="text-[11px] font-semibold" style="color: #e11d48" :text="'Active'" />
+          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #e11d4820">
+            <Text class="font-semibold text-[11px]" style="color: #e11d48" :text="'Active'" />
           </View>
           <Pressable
             :if="isManualProfile(item)"
-            class="h-[26px] px-[8px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
             @click="removeWorkspace(item.id)"
           >
             <Text class="text-[12px]" style="color: #e11d48" :text="'Remove'" />
@@ -406,8 +461,8 @@ onMount(() => {
         setting="browser-connect"
         keywords="oauth browser login"
       >
-        <Pressable class="h-[28px] px-[12px] rounded-[6px] items-center justify-center" style="background-color: #e11d48" @click="beginBrowserSignIn()">
-          <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
+        <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #e11d48" @click="beginBrowserSignIn()">
+          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -415,7 +470,7 @@ onMount(() => {
     <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
       <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="https://bughq.org"
           :value="formUrl()"
@@ -424,7 +479,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="stacks-56d0ce"
           :value="formProject()"
@@ -433,7 +488,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="bhq_read_..."
           :secure="true"
@@ -443,7 +498,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
         <TextInput
-          class="w-[240px] h-[28px] px-[8px] rounded-[6px] border text-[12px]"
+          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
           style="border-color: separator"
           placeholder="My App"
           :value="formName()"
@@ -451,8 +506,8 @@ onMount(() => {
         />
       </SettingsRow>
       <SettingsRow label="Verify & Save" setting="manual-save">
-        <Pressable class="h-[28px] px-[14px] rounded-[6px] items-center justify-center" style="background-color: #e11d48" @click="saveManualKey()">
-          <Text class="text-[12px] font-semibold" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
+        <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #e11d48" @click="saveManualKey()">
+          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -476,8 +531,8 @@ onMount(() => {
         setting="stacks-registry"
         keywords="hq-desktop.json registry"
       >
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="refreshDiscovery(true)">
-          <Text class="text-[12px] font-medium" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="refreshDiscovery(true)">
+          <Text class="font-medium text-[12px]" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -491,27 +546,27 @@ onMount(() => {
         tone="grey"
         :setting="'root-' + root"
       >
-        <Pressable class="h-[24px] px-[8px] rounded-[6px] items-center justify-center" @click="removeScanRoot(root)">
+        <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
           <Text class="text-[12px]" style="color: #e11d48" :text="'Remove'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
-        <View class="flex-row items-center gap-[6px]">
+        <View class="flex-row gap-[6px] items-center">
           <TextInput
-            class="w-[180px] h-[26px] px-[8px] rounded-[6px] border text-[12px]"
+            class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
             style="border-color: separator"
             placeholder="~/Code/Clients"
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
           />
-          <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center" style="background-color: #e11d48" @click="addScanRoot()">
-            <Text class="text-[12px] font-medium" style="color: #ffffff" :text="'Add'" />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="addScanRoot()">
+            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Add'" />
           </Pressable>
         </View>
       </SettingsRow>
       <SettingsRow label="Reset default folders" setting="reset-roots">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="resetScanRoots()">
-          <Text class="text-[12px] font-medium" style="color: label" :text="'Restore Defaults'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="resetScanRoots()">
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Restore Defaults'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -520,34 +575,59 @@ onMount(() => {
   <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
     <SettingsGroup header="Sync & Startup">
       <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
-        <View class="flex-row items-center gap-[4px]">
+        <View class="flex-row gap-[4px] items-center">
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 0 ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="setRefreshSec(0)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 30 ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="setRefreshSec(30)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 60 ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="setRefreshSec(60)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
           </Pressable>
           <Pressable
-            class="h-[26px] px-[9px] rounded-[6px] items-center justify-center"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 300 ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="setRefreshSec(300)"
           >
-            <Text class="text-[11px] font-medium" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
+            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Preferred Code Editor" description="Used when clicking crashing stack frames or Open in Editor from AI Issue Resolution." setting="preferred-editor" keywords="editor cursor vscode zed ai">
+        <View class="flex-row gap-[4px] items-center">
+          <Pressable
+            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            :style="preferredEditor() === 'cursor' ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            @click="chooseEditor('cursor')"
+          >
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'cursor' ? 'color: #ffffff' : 'color: label'" :text="'Cursor'" />
+          </Pressable>
+          <Pressable
+            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            :style="preferredEditor() === 'vscode' ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            @click="chooseEditor('vscode')"
+          >
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'vscode' ? 'color: #ffffff' : 'color: label'" :text="'VS Code'" />
+          </Pressable>
+          <Pressable
+            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            :style="preferredEditor() === 'zed' ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            @click="chooseEditor('zed')"
+          >
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'zed' ? 'color: #ffffff' : 'color: label'" :text="'Zed'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -570,24 +650,27 @@ onMount(() => {
 
     <SettingsGroup header="Keyboard Shortcuts">
       <SettingsRow label="Switch sections" description="Jump directly between Overview, Issues, Hotspots, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘1 – ⌘4'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 to ⌘4'" />
       </SettingsRow>
       <SettingsRow label="Quick project switcher" description="Open the searchable project switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch project">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘K'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
+      </SettingsRow>
+      <SettingsRow label="Copy AI Fix Prompt" description="Copy a full AI prompt with stack trace and context for the selected issue." setting="shortcut-ai-prompt" keywords="keyboard shortcut ai prompt copy">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />
       </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest issues, hotspots, and quota metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘R'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />
       </SettingsRow>
       <SettingsRow label="Open web dashboard" description="Launch the active project in your default browser." setting="shortcut-web" keywords="keyboard shortcut browser web">
-        <Text class="text-[12px] font-semibold" style="color: secondaryLabel" :text="'⌘⇧O'" />
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧O'" />
       </SettingsRow>
     </SettingsGroup>
 
     <SettingsGroup header="About">
       <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
       <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
-        <Pressable class="h-[26px] px-[10px] rounded-[6px] items-center justify-center border" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
-          <Text class="text-[12px] font-medium" style="color: label" :text="'Open Web'" />
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
+          <Text class="font-medium text-[12px]" style="color: label" :text="'Open Web'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>

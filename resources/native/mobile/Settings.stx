@@ -9,6 +9,7 @@ import {
   pollBrowserConnect,
   readEventText,
   removeProfile,
+  saveProfileTriageToken,
   selectProfile,
   startBrowserConnect,
   triggerHaptic,
@@ -20,15 +21,35 @@ const profiles = state<BugProfile[]>(loadProfiles().profiles)
 const hostUrl = state(profile()?.url || DEFAULT_BUG_URL)
 const projectSlug = state(profile()?.project || '')
 const readKey = state('')
+const triageToken = state('')
 const busy = state(false)
 const notice = state('')
-let pollTimer: ReturnType<typeof setInterval> | null = null
+const activeConnectSession = state<{ host: string, code: string, approveUrl: string } | null>(null)
+
+const connectPoller = useInterval(async () => {
+  const session = activeConnectSession()
+  if (!session) {
+    connectPoller.pause()
+    return
+  }
+  const res = await pollBrowserConnect(session)
+  if (res.status === 'approved' && res.profile) {
+    stopPolling()
+    profile.set(res.profile)
+    profiles.set(loadProfiles().profiles)
+    notice.set(`Connected to ${res.profile.project}`)
+    triggerHaptic('success')
+  }
+  else if (res.status === 'expired') {
+    stopPolling()
+    notice.set('Approval code expired. Try again.')
+  }
+}, 2500)
+connectPoller.pause()
 
 function stopPolling(): void {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  connectPoller.pause()
+  activeConnectSession.set(null)
 }
 
 async function saveKey(): Promise<void> {
@@ -37,9 +58,12 @@ async function saveKey(): Promise<void> {
   notice.set('')
   try {
     const res = await verifyAndSaveKey(hostUrl(), projectSlug(), readKey())
-    profile.set(res.profile)
+    if (triageToken().trim())
+      saveProfileTriageToken(res.profile.id, triageToken())
+    profile.set(activeProfile())
     profiles.set(loadProfiles().profiles)
     readKey.set('')
+    triageToken.set('')
     notice.set(`Connected to ${res.profile.project}`)
     triggerHaptic('success')
   }
@@ -59,22 +83,10 @@ async function connectWithBrowser(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(hostUrl(), 'BugHQ Mobile')
+    activeConnectSession.set(session)
     openExternalUrl(session.approveUrl)
     notice.set(`Approve code ${session.code} in your browser...`)
-    pollTimer = setInterval(async () => {
-      const res = await pollBrowserConnect(session)
-      if (res.status === 'approved' && res.profile) {
-        stopPolling()
-        profile.set(res.profile)
-        profiles.set(loadProfiles().profiles)
-        notice.set(`Connected to ${res.profile.project}`)
-        triggerHaptic('success')
-      }
-      else if (res.status === 'expired') {
-        stopPolling()
-        notice.set('Approval code expired. Try again.')
-      }
-    }, 2500)
+    connectPoller.resume()
   }
   catch (err) {
     notice.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
@@ -109,17 +121,21 @@ onMount(() => () => stopPolling())
     <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl">
       <view class="px-4 py-3">
         <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">BugHQ URL</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="https://bughq.org" :value="hostUrl()" @change="hostUrl.set(readEventText($event))"></text-input>
+        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="https://bughq.org" :value="hostUrl()" @input="hostUrl.set(readEventText($event))"></text-input>
       </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
+      <view class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
         <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Project Slug</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="my-app" :value="projectSlug()" @change="projectSlug.set(readEventText($event))"></text-input>
+        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="my-app" :value="projectSlug()" @input="projectSlug.set(readEventText($event))"></text-input>
       </view>
-      <view class="px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
+      <view class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
         <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Read Key</text>
-        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="bhq_read_..." :value="readKey()" @change="readKey.set(readEventText($event))"></text-input>
+        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="bhq_read_..." :value="readKey()" @input="readKey.set(readEventText($event))"></text-input>
       </view>
-      <view class="flex-row gap-2 px-4 py-3 border-t border-neutral-100 dark:border-neutral-800">
+      <view class="px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
+        <text class="pb-1 text-neutral-500 text-xs dark:text-neutral-400">Triage API Token (optional, for Resolve / Ignore)</text>
+        <text-input class="px-3.5 py-2.5 text-neutral-900 text-xs dark:text-neutral-100 bg-stone-100 dark:bg-neutral-800 rounded-xl" placeholder="Optional issues:triage token" :value="triageToken()" @input="triageToken.set(readEventText($event))"></text-input>
+      </view>
+      <view class="flex-row gap-2 px-4 py-3 border-neutral-100 border-t dark:border-neutral-800">
         <a class="flex-1 items-center py-2.5 bg-rose-600 rounded-xl" @click="saveKey">
           <text class="font-semibold text-sm text-white" :text="busy() ? 'Saving...' : 'Save Key'"></text>
         </a>
@@ -137,19 +153,28 @@ onMount(() => () => stopPolling())
 
     @if(profiles().length > 0)
       <text class="pb-2 pt-5 px-1 font-medium text-neutral-500 text-xs tracking-wide uppercase dark:text-neutral-400">Saved Projects</text>
-      <view class="overflow-hidden bg-white dark:bg-neutral-900 rounded-2xl mb-6">
+      <view class="overflow-hidden mb-6 bg-white dark:bg-neutral-900 rounded-2xl">
         @foreach(profiles() as item)
-          <view class="px-4 py-3 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
+          <view class="flex-row items-center justify-between px-4 py-3 border-b border-neutral-100 dark:border-neutral-800">
             <view class="flex-1 pr-3">
-              <text class="font-semibold text-sm text-neutral-900 dark:text-white" :text="item.name"></text>
-              <text class="text-xs text-neutral-500 dark:text-neutral-400" :text="item.project + ' · ' + maskBugKey(item.readKey)"></text>
+              <view class="flex-row gap-1.5 items-center">
+                <text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name"></text>
+                @if(profile()?.id === item.id)
+                  <view class="px-2 py-0.5 bg-rose-500/15 rounded-full">
+                    <text class="font-bold text-[#e11d48] text-[10px]">ACTIVE</text>
+                  </view>
+                @endif
+              </view>
+              <text class="text-neutral-500 text-xs dark:text-neutral-400" :text="item.project + ' · ' + maskBugKey(item.readKey)"></text>
             </view>
             <view class="flex-row gap-2">
-              <a class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="useProfile(item.id)">
-                <text class="text-xs font-medium text-neutral-900 dark:text-white">Use</text>
-              </a>
+              @if(profile()?.id !== item.id)
+                <a class="px-3 py-1.5 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="useProfile(item.id)">
+                  <text class="font-medium text-neutral-900 text-xs dark:text-white">Use</text>
+                </a>
+              @endif
               <a class="px-3 py-1.5 bg-red-50 dark:bg-red-950 rounded-lg" @click="deleteProfile(item.id)">
-                <text class="text-xs font-medium text-red-600 dark:text-red-300">Remove</text>
+                <text class="font-medium text-red-600 text-xs dark:text-red-300">Remove</text>
               </a>
             </view>
           </view>

@@ -13,6 +13,7 @@ export interface ServiceDiscoverySpec {
   defaultName: string
   urlKeys: string[]
   readKeyKeys: string[]
+  triageTokenKeys?: string[]
   projectKeys?: string[]
   requireProject?: boolean
 }
@@ -22,6 +23,7 @@ export interface DiscoveredProfile {
   name: string
   url: string
   readKey: string
+  triageToken?: string
   project?: string
   source: 'saved' | 'stacks' | 'env'
   localPath?: string
@@ -385,11 +387,27 @@ function extractFromProjectDir(dir: string, spec: ServiceDiscoverySpec): Discove
   }
   catch { /* ignore */ }
 
+  let triageToken = ''
+  if (spec.triageTokenKeys && spec.triageTokenKeys.length > 0) {
+    for (const layer of layers) {
+      for (const keyName of spec.triageTokenKeys) {
+        const candidate = resolveMaybeEncrypted(layer.values[keyName], privateKeys)
+        if (candidate) {
+          triageToken = candidate
+          break
+        }
+      }
+      if (triageToken)
+        break
+    }
+  }
+
   return {
     id,
     name,
     url,
     readKey,
+    ...(triageToken ? { triageToken } : {}),
     ...(project ? { project } : {}),
     source: 'env',
     localPath: toTildePath(dir),

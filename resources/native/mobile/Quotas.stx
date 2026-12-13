@@ -1,11 +1,14 @@
 <script client>
 import type { BugProfile, BugUsageMeter } from '../bug-client'
-import { activeProfile, fetchBugDashboard, formatCount, triggerHaptic } from '../bug-client'
+import { activeProfile, computeHealthScore, fetchBugDashboard, formatCount, triggerHaptic } from '../bug-client'
 
 const profile = state<BugProfile | null>(activeProfile())
 const loading = state(false)
 const meters = state<BugUsageMeter[]>([])
+const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, events: 0 })
 const errorText = state('')
+
+const healthScore = derived(() => computeHealthScore(counts().unresolved, counts().total))
 
 async function refresh(): Promise<void> {
   triggerHaptic('selection')
@@ -18,6 +21,7 @@ async function refresh(): Promise<void> {
   try {
     const data = await fetchBugDashboard(current)
     meters.set(data.usage)
+    counts.set(data.counts)
   }
   catch (err) {
     errorText.set(err instanceof Error ? err.message : 'Unable to load quotas.')
@@ -33,37 +37,55 @@ onMount(() => {
 })
 </script>
 
-<scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950 px-4">
-  <view class="pt-4 pb-3 flex-row items-center justify-between">
+<scroll-view class="flex-1 px-4 bg-stone-100 dark:bg-neutral-950">
+  <view class="flex-row items-center justify-between pb-3 pt-4">
     <view>
       <text class="font-bold text-2xl text-neutral-900 dark:text-white">Quotas</text>
-      <text class="text-xs text-neutral-500 dark:text-neutral-400">Event ingestion and retention limits</text>
+      <text class="text-neutral-500 text-xs dark:text-neutral-400">Event ingestion, health, and plan limits</text>
     </view>
-    <a class="px-3.5 py-2 bg-rose-600 rounded-xl" @click="refresh">
-      <text class="font-semibold text-xs text-white" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
+    <a class="px-3.5 py-2 bg-[#0d9488] rounded-xl" @click="refresh">
+      <text class="font-semibold text-white text-xs" :text="loading() ? 'Syncing...' : 'Refresh'"></text>
     </a>
   </view>
 
   @if(errorText())
-    <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-2xl">
-      <text class="text-xs text-red-700 dark:text-red-200" :text="errorText()"></text>
+    <view class="mb-3 p-3.5 bg-red-50 dark:bg-red-950 border border-red-200 rounded-2xl dark:border-red-800">
+      <text class="text-red-700 text-xs dark:text-red-200" :text="errorText()"></text>
     </view>
   @endif
 
-  <view class="bg-white dark:bg-neutral-900 rounded-2xl overflow-hidden mb-6">
+  @if(profile())
+    <view class="flex-row gap-2.5 mb-3">
+      <view class="flex-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+        <text class="text-[11px] text-neutral-500 dark:text-neutral-400">Health Score</text>
+        <text class="mt-1 font-bold text-[#0d9488] text-xl" :text="healthScore() + '%'"></text>
+      </view>
+      <view class="flex-1 p-3.5 bg-white dark:bg-neutral-900 rounded-2xl">
+        <text class="text-[11px] text-neutral-500 dark:text-neutral-400">Captured Events</text>
+        <text class="mt-1 font-bold text-neutral-900 text-xl dark:text-white" :text="formatCount(counts().events)"></text>
+      </view>
+    </view>
+  @endif
+
+  <view class="overflow-hidden mb-6 bg-white dark:bg-neutral-900 rounded-2xl">
     @if(!profile())
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">Connect a BugHQ project in Settings to view quotas.</text>
+        <text class="text-neutral-500 text-sm dark:text-neutral-400">Connect a BugHQ project in Settings to view quotas.</text>
       </view>
     @elseif(meters().length === 0)
       <view class="p-4">
-        <text class="text-sm text-neutral-500 dark:text-neutral-400">No usage meters reported yet.</text>
+        <text class="text-neutral-500 text-sm dark:text-neutral-400" :text="'All ' + formatCount(counts().events) + ' captured events are within your workspace allowance.'"></text>
       </view>
     @else
       @foreach(meters() as m)
-        <view class="px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800 flex-row items-center justify-between">
-          <text class="font-medium text-sm text-neutral-900 dark:text-white" :text="m.label"></text>
-          <text class="text-sm font-semibold text-rose-600 dark:text-rose-400" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)"></text>
+        <view class="gap-2 px-4 py-3.5 border-b border-neutral-100 dark:border-neutral-800">
+          <view class="flex-row items-center justify-between">
+            <text class="font-medium text-neutral-900 text-sm dark:text-white" :text="m.label"></text>
+            <text class="font-semibold text-[#0d9488] text-sm" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)"></text>
+          </view>
+          <view class="overflow-hidden h-[6px] bg-stone-100 dark:bg-neutral-800 rounded-full">
+            <view class="h-[6px] rounded-full" :style="'background-color: #0d9488; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'"></view>
+          </view>
         </view>
       @endforeach
     @endif

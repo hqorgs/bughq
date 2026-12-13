@@ -1,3 +1,19 @@
+import type { LocalDiscoverySnapshot } from './desktop-sync'
+import {
+  buildAiCliCommand,
+  buildAiFixPrompt,
+  buildEditorFileUrl,
+  computeHealthScore,
+  extractEventContext,
+  formatCount,
+  formatRelativeTime,
+  parseStackTrace,
+  resolveLocalFramePath,
+  severityTone,
+  statusTone,
+  topAppFrame,
+} from '../functions/bughq-issues'
+import type { PreferredEditor } from '../functions/bughq-issues'
 import {
   deleteLocalProject,
   fetchLocalDiscoverySnapshot,
@@ -9,7 +25,22 @@ import {
   saveDesktopDiscoverySettings,
   writeCraftStorage,
 } from './desktop-sync'
-import type { LocalDiscoverySnapshot } from './desktop-sync'
+
+export {
+  buildAiCliCommand,
+  buildAiFixPrompt,
+  buildEditorFileUrl,
+  computeHealthScore,
+  extractEventContext,
+  formatCount,
+  formatRelativeTime,
+  parseStackTrace,
+  resolveLocalFramePath,
+  severityTone,
+  statusTone,
+  topAppFrame,
+}
+export type { PreferredEditor }
 
 export interface BugProfile {
   id: string
@@ -17,6 +48,7 @@ export interface BugProfile {
   url: string
   project: string
   readKey: string
+  triageToken?: string
   source?: 'saved' | 'stacks' | 'env'
   localPath?: string
   envFile?: string
@@ -33,6 +65,7 @@ export interface BugIssue {
   count: number
   firstSeen: string | null
   lastSeen: string | null
+  usersAffected?: number
 }
 
 export interface BugIssueEvent {
@@ -42,6 +75,29 @@ export interface BugIssueEvent {
   release: string
   stackTrace: string
   message: string
+  url?: string
+  browser?: string
+  os?: string
+  framework?: string
+  metadata?: unknown
+  userContext?: unknown
+}
+
+export interface BugAutofixState {
+  available: boolean
+  enabled?: boolean
+  canRun?: boolean
+  repository?: string | null
+  provider?: string
+  reason?: string
+  run?: {
+    id?: string
+    status?: string
+    root_cause?: string | null
+    pr_url?: string | null
+    branch_name?: string | null
+    error?: string | null
+  } | null
 }
 
 export interface BugUsageMeter {
@@ -58,6 +114,26 @@ export interface BugConnectSession {
 
 export const DEFAULT_BUG_URL = 'https://bughq.org'
 const STORAGE_KEY = 'bughq.native.profiles.v1'
+const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
+
+export function getPreferredEditor(): PreferredEditor {
+  const raw = readCraftStorage(EDITOR_KEY)
+  if (raw === 'vscode' || raw === 'zed' || raw === 'cursor')
+    return raw
+  return 'cursor'
+}
+
+export function setPreferredEditor(editor: PreferredEditor): void {
+  writeCraftStorage(EDITOR_KEY, editor)
+}
+
+export function openFileInEditor(filePath: string, line?: string | null, col?: string | null, localPath?: string): boolean {
+  const url = buildEditorFileUrl(getPreferredEditor(), filePath, line, col, localPath)
+  if (!url)
+    return false
+  openExternalUrl(url)
+  return true
+}
 
 interface StoredProfiles {
   activeId: string
@@ -118,15 +194,18 @@ export function activeProfile(): BugProfile | null {
   return store.profiles.find(p => p.id === store.activeId) ?? store.profiles[0] ?? null
 }
 
-export function upsertProfile(input: { url: string, project: string, readKey: string, name?: string }): BugProfile {
+export function upsertProfile(input: { url: string, project: string, readKey: string, triageToken?: string, name?: string }): BugProfile {
   const url = normalizeBugHost(input.url)
   const project = input.project.trim()
   const readKey = input.readKey.trim()
+  const triageToken = (input.triageToken ?? '').trim() || undefined
   const name = (input.name ?? '').trim() || project || new URL(url).hostname
   const store = loadProfiles()
   const existing = store.profiles.find(p => p.url === url && p.project === project)
   if (existing) {
     existing.readKey = readKey
+    if (triageToken !== undefined)
+      existing.triageToken = triageToken
     existing.name = name
     existing.source = 'saved'
     store.activeId = existing.id
@@ -141,6 +220,7 @@ export function upsertProfile(input: { url: string, project: string, readKey: st
     url,
     project,
     readKey,
+    ...(triageToken ? { triageToken } : {}),
     source: 'saved',
     createdAt: new Date().toISOString(),
   }
@@ -150,6 +230,18 @@ export function upsertProfile(input: { url: string, project: string, readKey: st
   void postSaveLocalProject({ url, project, readKey, name })
   notifyOtherWindows({ type: 'hq:sync', reason: 'saved' })
   return created
+}
+
+export function saveProfileTriageToken(profileId: string, triageToken: string): BugProfile | null {
+  const store = loadProfiles()
+  const target = store.profiles.find(p => p.id === profileId)
+  if (!target)
+    return null
+  const clean = triageToken.trim()
+  target.triageToken = clean || undefined
+  saveProfiles(store)
+  notifyOtherWindows({ type: 'hq:sync', reason: 'token' })
+  return target
 }
 
 export function selectProfile(id: string): BugProfile | null {
@@ -194,6 +286,7 @@ function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfil
       url: raw.url,
       project: raw.project,
       readKey: raw.readKey,
+      ...(raw.triageToken ? { triageToken: raw.triageToken } : {}),
       source: raw.source ?? 'env',
       localPath: raw.localPath,
       envFile: raw.envFile,
@@ -321,6 +414,7 @@ export function normalizeIssue(raw: Record<string, unknown>): BugIssue {
     count: Number(raw.count ?? 1) || 0,
     firstSeen: raw.first_seen ? String(raw.first_seen) : (raw.firstSeen ? String(raw.firstSeen) : null),
     lastSeen: raw.last_seen ? String(raw.last_seen) : (raw.lastSeen ? String(raw.lastSeen) : null),
+    usersAffected: raw.users_affected != null ? Number(raw.users_affected) || 0 : undefined,
   }
 }
 
@@ -353,6 +447,12 @@ export function normalizeIssueEvent(raw: Record<string, unknown>): BugIssueEvent
     release: String(raw.release ?? ''),
     stackTrace: extractStackTrace(raw),
     message: String(raw.message ?? raw.title ?? ''),
+    url: raw.url ? String(raw.url) : undefined,
+    browser: raw.browser ? String(raw.browser) : undefined,
+    os: raw.os ? String(raw.os) : undefined,
+    framework: raw.framework ? String(raw.framework) : undefined,
+    metadata: raw.metadata ?? undefined,
+    userContext: raw.user_context ?? raw.userContext ?? undefined,
   }
 }
 
@@ -484,48 +584,61 @@ export async function updateIssueStatus(
   status: 'resolved' | 'unresolved' | 'ignored',
   fetcher: typeof fetch = globalThis.fetch,
 ): Promise<boolean> {
+  const token = profile.triageToken || profile.readKey
   const res = await apiPost(
     profile.url,
     `/api/projects/${encodeURIComponent(profile.project)}/issues/${encodeURIComponent(issueId)}/status`,
-    profile.readKey,
+    token,
     { status },
     fetcher,
   )
-  if (!res.ok)
+  if (!res.ok) {
+    if (res.status === 401 && !profile.triageToken)
+      throw new Error('Read-only key cannot change status. Add a Triage API Token in Settings or resolve in Web.')
     throw new Error(res.body?.error || `Could not update issue status (HTTP ${res.status}).`)
+  }
   return true
 }
 
-export function computeHealthScore(unresolved: number, total: number): number {
-  if (total <= 0)
-    return 100
-  if (unresolved <= 0)
-    return 100
-  return Math.max(12, Math.round(100 - Math.min(88, unresolved * 9)))
+export async function fetchIssueAutofix(
+  profile: BugProfile,
+  issueId: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<BugAutofixState> {
+  const token = profile.triageToken || profile.readKey
+  try {
+    const res = await apiGet(profile.url, `/api/issues/${encodeURIComponent(issueId)}/autofix`, token, fetcher)
+    if (res.status === 401 || res.status === 403)
+      return { available: false, reason: 'Open in Web for server-side GitHub PR Autofix, or use Copy AI Prompt below.' }
+    if (!res.ok)
+      return { available: false, reason: res.body?.error || `Autofix unavailable (HTTP ${res.status}).` }
+    return {
+      available: true,
+      enabled: res.body?.enabled !== false,
+      canRun: Boolean(res.body?.can_run),
+      repository: res.body?.repository ?? null,
+      provider: res.body?.provider ? String(res.body.provider) : undefined,
+      run: res.body?.run ?? null,
+    }
+  }
+  catch {
+    return { available: false, reason: 'Could not reach BugHQ Autofix.' }
+  }
 }
 
-export function formatRelativeTime(iso: string | null | undefined): string {
-  if (!iso)
-    return 'just now'
-  const ts = Date.parse(iso)
-  if (Number.isNaN(ts))
-    return iso
-  const sec = Math.max(0, Math.round((Date.now() - ts) / 1000))
-  if (sec < 60)
-    return `${sec}s ago`
-  const min = Math.round(sec / 60)
-  if (min < 60)
-    return `${min}m ago`
-  const hr = Math.round(min / 60)
-  if (hr < 24)
-    return `${hr}h ago`
-  return `${Math.round(hr / 24)}d ago`
-}
-
-export function formatCount(n: number): string {
-  if (n >= 1_000_000)
-    return `${(n / 1_000_000).toFixed(1)}M`
-  if (n >= 1_000)
-    return `${(n / 1_000).toFixed(1)}k`
-  return String(n)
+export async function triggerIssueAutofix(
+  profile: BugProfile,
+  issueId: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<BugAutofixState> {
+  const token = profile.triageToken || profile.readKey
+  const res = await apiPost(profile.url, `/api/issues/${encodeURIComponent(issueId)}/autofix`, token, {}, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not start AI Autofix (HTTP ${res.status}).`)
+  return {
+    available: true,
+    enabled: true,
+    canRun: true,
+    run: res.body?.run ?? null,
+  }
 }

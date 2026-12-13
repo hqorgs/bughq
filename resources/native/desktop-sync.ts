@@ -3,6 +3,7 @@ export interface LocalDiscoveryProfile {
   name: string
   url: string
   readKey: string
+  triageToken?: string
   project?: string
   source?: 'saved' | 'stacks' | 'env'
   localPath?: string

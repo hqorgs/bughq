@@ -346,6 +346,40 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
       }
     }
 
+    if (request.method === 'POST' && url.pathname.startsWith('/__desktop/issues/') && url.pathname.endsWith('/status')) {
+      const conn = profiles.activeProfile()
+      if (!conn || !conn.project)
+        return json({ error: 'Not connected.' }, 401)
+      const inner = url.pathname.slice('/__desktop/issues/'.length, -'/status'.length)
+      const issueId = decodeURIComponent(inner)
+      if (!issueId)
+        return json({ error: 'Missing issue id.' }, 400)
+      const payload = await request.json().catch(() => null) as { status?: string } | null
+      const status = String(payload?.status ?? 'resolved')
+      try {
+        const res = await fetcher(`${conn.url}/api/projects/${encodeURIComponent(conn.project)}/issues/${encodeURIComponent(issueId)}/status`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${conn.readKey}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify({ status }),
+        })
+        const body = await res.json().catch(() => null) as any
+        if (!res.ok) {
+          const message = res.status === 401
+            ? 'Read-only key cannot change status. Open the issue in Web or use an API token with issues:triage.'
+            : (body?.error || `Could not update status (HTTP ${res.status}).`)
+          return json({ error: message }, res.status || 502)
+        }
+        return json({ ok: true, status, issue: body?.issue ?? { id: issueId, status } })
+      }
+      catch (err) {
+        return json({ error: err instanceof Error ? err.message : 'Could not update issue status.' }, 502)
+      }
+    }
+
     if (request.method === 'GET' && url.pathname.startsWith('/__desktop/issues/')) {
       const conn = profiles.activeProfile()
       if (!conn)
