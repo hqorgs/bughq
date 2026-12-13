@@ -160,7 +160,8 @@ function selectRecentEvent(ev: { id?: string }): void {
       <Text class="font-mono font-semibold text-[10px]" :style="copiedField() === 'eventId' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'eventId' ? 'Copied' : String(propEvent()?.id || '').slice(0, 12)" />
     </Pressable>
     <Pressable :if="curlCommand()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="copyValue('curl', curlCommand())">
-      <Icon :symbol="copiedField() === 'curl' ? 'checkmark' : 'terminal'" class="h-[9px] w-[9px]" :style="copiedField() === 'curl' ? 'color: #059669' : 'color: #38bdf8'" />
+      <Icon :if="copiedField() === 'curl'" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
+      <Icon :if="copiedField() !== 'curl'" symbol="terminal" class="h-[9px] w-[9px]" style="color: #38bdf8" />
       <Text class="font-semibold text-[10px]" :style="copiedField() === 'curl' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'curl' ? 'cURL Copied' : 'Copy cURL'" />
     </Pressable>
   </View>

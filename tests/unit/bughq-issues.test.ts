@@ -257,7 +257,7 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     const webAutofix = readFileSync(join(ROOT, 'resources/components/AutofixPanel.stx'), 'utf8')
 
     expect(macMain).toContain('<SplitView')
-    expect(macMain).toContain('autosaveName="bughq-issues-split"')
+    expect(macMain).toContain('autosaveName="bughq-issues-split-v2"')
     expect(macMain).toContain('<BugAiAssist')
     expect(macMain).toContain('<BugStackTrace')
     expect(macMain).toContain('<BugIssueMeta')
@@ -281,8 +281,9 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     })
     const serialized = JSON.stringify(compiled.document)
     expect(serialized).toContain('"type":"SplitView"')
-    expect(serialized).toContain('"autosaveName":"bughq-issues-split"')
+    expect(serialized).toContain('"autosaveName":"bughq-issues-split-v2"')
     expect(serialized).toContain('"dividerStyle":"thin"')
+    expect(serialized).not.toContain('questionmark.square.dashed')
   })
 
   it('builds structured AI prompt API payloads for GET /api/issues/{issueId}/prompt', () => {

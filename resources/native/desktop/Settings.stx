@@ -1,11 +1,17 @@
 <script client>
-import type { BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
+import type { AntigravityNeonModel, BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
+  ANTIGRAVITY_MODEL_OPTIONS,
   buildProjectMcpEndpoint,
   buildProjectSentryDsn,
   DEFAULT_BUG_URL,
+  EDITOR_OPTIONS,
   fetchLocalCapabilities,
+  formatAntigravityModelShort,
+  formatEditorName,
+  getAntigravityModel,
+  getCustomEditorCommand,
   getPreferredEditor,
   loadProfiles,
   maskBugKey,
@@ -16,6 +22,8 @@ import {
   saveProfileLocalPath,
   saveProfileTriageToken,
   selectProfile,
+  setAntigravityModel,
+  setCustomEditorCommand,
   setPreferredEditor,
   startBrowserConnect,
   syncLocalBugProjects,
@@ -60,6 +68,10 @@ const statusNotice = state('')
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
 const preferredEditor = state<PreferredEditor>(getPreferredEditor())
+const customEditorCmd = state(getCustomEditorCommand())
+const antigravityModel = state<AntigravityNeonModel>(getAntigravityModel())
+const editorOptions = EDITOR_OPTIONS
+const neonModelOptions = ANTIGRAVITY_MODEL_OPTIONS
 const triageTokenInput = state('')
 const localPathInput = state(profile()?.localPath || '')
 const pingBusy = state(false)
@@ -176,7 +188,22 @@ const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
 function chooseEditor(ed: PreferredEditor): void {
   preferredEditor.set(ed)
   setPreferredEditor(ed)
-  statusNotice.set(`Editor set to ${ed}.`)
+  statusNotice.set(`Code editor set to ${formatEditorName(ed)}.`)
+}
+
+function saveCustomEditor(): void {
+  setCustomEditorCommand(customEditorCmd())
+  if (preferredEditor() !== 'custom') {
+    preferredEditor.set('custom')
+    setPreferredEditor('custom')
+  }
+  statusNotice.set(customEditorCmd().trim() ? 'Saved custom IDE command.' : 'Cleared custom IDE command.')
+}
+
+function chooseNeonModel(model: AntigravityNeonModel): void {
+  antigravityModel.set(model)
+  setAntigravityModel(model)
+  statusNotice.set(`Antigravity AI model set to ${formatAntigravityModelShort(model)}.`)
 }
 
 function saveTriageToken(): void {
@@ -227,9 +254,12 @@ const detectedToolsSummary = derived(() => {
   const caps = localCaps()
   if (!caps)
     return 'Detecting installed editors and AI CLIs...'
-  const edText = caps.editors.length > 0 ? caps.editors.join(', ') : 'none'
-  const cliText = caps.aiClis.length > 0 ? caps.aiClis.join(', ') : 'none'
-  return `Editors: ${edText} · AI CLIs: ${cliText} · Terminal: ${caps.terminal}`
+  const edText = caps.editors.length > 0 ? caps.editors.map(formatEditorName).join(', ') : 'none'
+  const aiParts = [...caps.aiClis]
+  if (caps.antigravityApp && !aiParts.includes('agy'))
+    aiParts.push('Antigravity App' as any)
+  const cliText = aiParts.length > 0 ? aiParts.join(', ') : 'none'
+  return `Editors: ${edText} · AI: ${cliText} · Terminal: ${caps.terminal}`
 })
 
 function isProfileActive(item: BugProfile): boolean {
@@ -385,12 +415,24 @@ onMount(() => {
   void refreshDiscovery(false)
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
-  void fetchLocalCapabilities().then(caps => localCaps.set(caps)).catch(() => {})
+  void fetchLocalCapabilities().then((caps) => {
+    localCaps.set(caps)
+    preferredEditor.set(getPreferredEditor())
+  }).catch(() => {})
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
       currentPane.set(msg.pane)
     if (msg.type === 'hq:sync') {
+      if (msg.reason === 'editor') {
+        preferredEditor.set(getPreferredEditor())
+        customEditorCmd.set(getCustomEditorCommand())
+        return
+      }
+      if (msg.reason === 'ai-model') {
+        antigravityModel.set(getAntigravityModel())
+        return
+      }
       profiles.set(loadProfiles().profiles)
       const next = activeProfile()
       profile.set(next)
@@ -721,39 +763,50 @@ onMount(() => {
           </Pressable>
         </View>
       </SettingsRow>
-      <SettingsRow label="Preferred Code Editor" description="Used when clicking crashing stack frames or Open in Editor from AI Issue Resolution." setting="preferred-editor" keywords="editor cursor vscode zed antigravity ai">
-        <View class="flex-row gap-[4px] items-center">
+      <SettingsRow label="Preferred Code Editor" description="Used when opening crashing files from stack traces or AI Issue Resolution. Zed uses the zed CLI directly for exact line jumps." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
+        <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
           <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="preferredEditor() === 'cursor' ? 'background-color: #e11d48' : 'background-color: #80808020'"
-            @click="chooseEditor('cursor')"
+            :for="ed in editorOptions"
+            :key="ed.id"
+            :testID="'settings-editor-' + ed.id"
+            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+            :style="preferredEditor() === ed.id ? 'background-color: #ea580c' : 'background-color: #80808020'"
+            @click="chooseEditor(ed.id)"
           >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'cursor' ? 'color: #ffffff' : 'color: label'" :text="'Cursor'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="preferredEditor() === 'vscode' ? 'background-color: #e11d48' : 'background-color: #80808020'"
-            @click="chooseEditor('vscode')"
-          >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'vscode' ? 'color: #ffffff' : 'color: label'" :text="'VS Code'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="preferredEditor() === 'zed' ? 'background-color: #e11d48' : 'background-color: #80808020'"
-            @click="chooseEditor('zed')"
-          >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'zed' ? 'color: #ffffff' : 'color: label'" :text="'Zed'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="preferredEditor() === 'antigravity' ? 'background-color: #e11d48' : 'background-color: #80808020'"
-            @click="chooseEditor('antigravity')"
-          >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'antigravity' ? 'color: #ffffff' : 'color: label'" :text="'Antigravity'" />
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
           </Pressable>
         </View>
       </SettingsRow>
-      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy terminal cursor vscode zed antigravity" multiline />
+      <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            testID="settings-custom-editor-input"
+            class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
+            style="border-color: separator"
+            placeholder="zed {path}:{line}:{col}"
+            :value="customEditorCmd()"
+            @input="customEditorCmd.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #ea580c" @click="saveCustomEditor()">
+            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Antigravity AI Model" description="Gemini 4 Neon reasoning tier used when launching Fix with Neon from Issue Resolution." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+        <View class="flex-row gap-[4px] items-center">
+          <Pressable
+            :for="m in neonModelOptions"
+            :key="m.id"
+            :testID="'settings-neon-' + m.id"
+            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+            :style="antigravityModel() === m.id ? 'background-color: #4f46e5' : 'background-color: #80808020'"
+            @click="chooseNeonModel(m.id)"
+          >
+            <Text class="font-medium text-[10px]" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
       <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
         <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
       </SettingsRow>
@@ -772,8 +825,8 @@ onMount(() => {
     </SettingsGroup>
 
     <SettingsGroup header="Keyboard Shortcuts">
-      <SettingsRow label="Switch sections" description="Jump directly between Overview, Issues, Hotspots, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 to ⌘4'" />
+      <SettingsRow label="Switch sections" description="Jump directly between Overview, Issues, Hotspots, Observability, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 to ⌘5'" />
       </SettingsRow>
       <SettingsRow label="Quick project switcher" description="Open the searchable project switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch project">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />

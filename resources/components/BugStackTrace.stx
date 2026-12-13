@@ -9,9 +9,12 @@ export const localPath = $props.localPath ?? ''
 <script client>
 import type { LocalCommitDiffResult, LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
 import {
+  cyclePreferredEditor,
+  fetchLocalCapabilities,
   fetchLocalCommitDiff,
   fetchLocalSourceSnippet,
   formatCodeSnippetCopyText,
+  formatEditorName,
   getPreferredEditor,
   onPreferredEditorChange,
   openFileInEditor,
@@ -39,6 +42,7 @@ const commitDiffOpen = state(false)
 const commitDiffLoading = state(false)
 const commitDiff = state<LocalCommitDiffResult | null>(null)
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
+const installedEditors = state<PreferredEditor[]>([])
 let snippetSeq = 0
 
 const resetCopied = useTimeout(() => {
@@ -50,20 +54,27 @@ resetCopied.stop()
 
 onMount(() => {
   const stop = onPreferredEditorChange(ed => activeEditor.set(ed))
+  void fetchLocalCapabilities().then((caps) => {
+    if (!caps)
+      return
+    installedEditors.set(caps.editors)
+    activeEditor.set(getPreferredEditor())
+  }).catch(() => {})
   return () => stop()
 })
 
-function editorDisplayName(ed: PreferredEditor): string {
-  if (ed === 'vscode')
-    return 'VS Code'
-  if (ed === 'zed')
-    return 'Zed'
-  if (ed === 'antigravity')
-    return 'Antigravity'
-  return 'Cursor'
-}
+const activeEditorLabel = derived(() => formatEditorName(activeEditor()))
+const commitDiffEmpty = derived(() => {
+  if (commitDiffLoading())
+    return false
+  const diff = commitDiff()
+  return !diff || !Array.isArray(diff.lines) || diff.lines.length === 0
+})
 
-const activeEditorLabel = derived(() => editorDisplayName(activeEditor()))
+function cycleStackEditor(): void {
+  const next = cyclePreferredEditor(installedEditors())
+  activeEditor.set(next)
+}
 
 const parsedExceptions = derived(() => parseStackTrace(
   String(propStack() || ''),
@@ -126,21 +137,95 @@ const activeFrame = derived(() => {
   return frames.find(f => f.isCrash) ?? frames.find(f => f.isApp) ?? frames[0] ?? null
 })
 
+function groupNativeCodeRuns(
+  tokens: Array<{ text: string, color: string }>,
+  lineNum: number,
+): { indentPx: number, runs: Array<{ key: string, text: string, color: string }> } {
+  const fullText = tokens.map(t => t.text).join('')
+  const leadMatch = fullText.match(/^([ \t]+)/)
+  const leadRaw = leadMatch ? leadMatch[1]! : ''
+  const indentCols = leadRaw.replace(/\t/g, '  ').length
+  const indentPx = Math.min(96, Math.round(indentCols * 6.5))
+
+  // Coalesce contiguous non-whitespace tokens into word runs so AppKit NSTextField
+  // never inserts artificial gaps inside `foo(bar: Baz)` while keeping syntax colors.
+  const runs: Array<{ key: string, text: string, color: string }> = []
+  let skipped = leadRaw.length
+  let curText = ''
+  let curColor = 'label'
+  let curPriority = 0
+  const colorPriority = (c: string): number => (c === 'label' || c === 'secondaryLabel' || c === '#94a3b8') ? 1 : 3
+
+  const flush = () => {
+    if (!curText)
+      return
+    runs.push({ key: `nr-${lineNum}-${runs.length}`, text: curText, color: curColor })
+    curText = ''
+    curColor = 'label'
+    curPriority = 0
+  }
+
+  for (const tk of tokens) {
+    let chunk = tk.text
+    if (skipped > 0) {
+      if (chunk.length <= skipped) {
+        skipped -= chunk.length
+        continue
+      }
+      chunk = chunk.slice(skipped)
+      skipped = 0
+    }
+    if (!chunk)
+      continue
+    const parts = chunk.split(/(\s+)/)
+    for (const part of parts) {
+      if (!part)
+        continue
+      if (/^\s+$/.test(part)) {
+        flush()
+        continue
+      }
+      if (!curText) {
+        curText = part
+        curColor = tk.color
+        curPriority = colorPriority(tk.color)
+      }
+      else {
+        curText += part
+        const p = colorPriority(tk.color)
+        if (p > curPriority) {
+          curColor = tk.color
+          curPriority = p
+        }
+      }
+    }
+  }
+  flush()
+  if (runs.length === 0)
+    runs.push({ key: `nr-${lineNum}-empty`, text: ' ', color: 'label' })
+  return { indentPx, runs }
+}
+
 const highlightedSnippetLines = derived(() => {
   const sn = snippet()
   if (!sn)
     return []
-  return sn.lines.map(ln => ({
-    key: `sn-${ln.number}`,
-    number: String(ln.number),
-    isError: Boolean(ln.isError),
-    tokens: ln.tokens.map((tk, ti) => ({
-      key: `sn-${ln.number}-${ti}`,
-      text: tk.text,
-      color: tk.color,
-      cls: tokenCssClass(tk.kind),
-    })),
-  }))
+  return sn.lines.map((ln) => {
+    const grouped = groupNativeCodeRuns(ln.tokens, ln.number)
+    return {
+      key: `sn-${ln.number}`,
+      number: String(ln.number),
+      isError: Boolean(ln.isError),
+      indentPx: grouped.indentPx,
+      nativeRuns: grouped.runs,
+      tokens: ln.tokens.map((tk, ti) => ({
+        key: `sn-${ln.number}-${ti}`,
+        text: tk.text,
+        color: tk.color,
+        cls: tokenCssClass(tk.kind),
+      })),
+    }
+  })
 })
 
 const highlightedRawLines = derived(() => {
@@ -278,7 +363,8 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <Text class="font-medium text-[10px] text-center" style="color: secondaryLabel" :text="showRaw() ? 'Frames' : 'Raw'" />
       </Pressable>
       <Pressable :if="propStack()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copyTrace()">
-        <Icon :symbol="copied() ? 'checkmark' : 'doc.on.doc'" class="h-[10px] w-[10px]" :style="copied() ? 'color: #059669' : 'color: secondaryLabel'" />
+        <Icon :if="copied()" symbol="checkmark" class="h-[10px] w-[10px]" style="color: #059669" />
+        <Icon :if="!copied()" symbol="doc.on.doc" class="h-[10px] w-[10px]" style="color: secondaryLabel" />
         <Text class="font-semibold text-[10px] text-center" :style="copied() ? 'color: #059669' : 'color: label'" :text="copied() ? 'Copied' : 'Copy'" />
       </Pressable>
     </View>
@@ -304,6 +390,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" style="color: #ffffff" />
           <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
         </Pressable>
+        <Pressable testID="stack-editor-cycle" class="items-center justify-center px-[5px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="cycleStackEditor()">
+          <Icon symbol="chevron.up.chevron.down" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
+        </Pressable>
       </View>
     </View>
     <View :if="snippet()?.blame || snippet()?.git" class="flex-row gap-[6px] items-center px-[10px] py-[5px] border-b" style="border-color: separator; background-color: #7c3aed10">
@@ -324,7 +413,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </View>
     <View :if="commitDiffOpen()" class="flex-col py-[4px] border-b" style="border-color: separator; background-color: controlBackground">
       <Text :if="commitDiffLoading()" class="px-[10px] py-[4px] font-mono text-[10px]" style="color: secondaryLabel" :text="'Loading commit diff...'" />
-      <Text :if="!commitDiffLoading() && (!commitDiff() || commitDiff()!.lines.length === 0)" class="px-[10px] py-[4px] font-mono text-[10px]" style="color: secondaryLabel" :text="'No diff available for this commit.'" />
+      <Text :if="commitDiffEmpty()" class="px-[10px] py-[4px] font-mono text-[10px]" style="color: secondaryLabel" :text="'No diff available for this commit.'" />
       <View
         :for="dl in (commitDiff()?.lines || [])"
         :key="'dl-' + dl.number"
@@ -338,15 +427,15 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <Pressable
         :for="ln in highlightedSnippetLines()"
         :key="ln.key"
-        class="flex-row items-center px-[8px] py-[2px]"
+        class="flex-row items-center px-[8px] py-[1px]"
         :style="ln.isError ? 'background-color: #e11d4822' : ''"
         @click="openSnippetLine(ln.number)"
       >
         <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.isError ? '>' : ' '" />
-        <Text class="shrink-0 pr-[8px] w-[36px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.number" />
-        <View class="flex-1 flex-row flex-wrap min-w-0">
+        <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.number" />
+        <View class="flex-1 flex-row flex-wrap gap-[2px] min-w-0" :style="'padding-left: ' + ln.indentPx + 'px'">
           <Text
-            :for="tk in ln.tokens"
+            :for="tk in ln.nativeRuns"
             :key="tk.key"
             class="font-mono text-[11px]"
             :style="'color: ' + tk.color"
@@ -507,7 +596,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </div>
     <div :if="commitDiffOpen()" class="overflow-x-auto py-1.5 font-mono leading-5 text-[11px] bg-zinc-950/5 dark:bg-zinc-900/70 border-b border-zinc-200 dark:border-zinc-800">
       <div :if="commitDiffLoading()" class="px-3 py-1 text-zinc-500">Loading commit diff...</div>
-      <div :if="!commitDiffLoading() && (!commitDiff() || commitDiff()!.lines.length === 0)" class="px-3 py-1 text-zinc-500">No diff available for this commit.</div>
+      <div :if="commitDiffEmpty()" class="px-3 py-1 text-zinc-500">No diff available for this commit.</div>
       <div
         :for="dl in (commitDiff()?.lines || [])"
         :key="'wdl-' + dl.number"

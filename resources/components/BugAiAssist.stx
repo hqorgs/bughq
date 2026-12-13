@@ -9,15 +9,21 @@ export const compact = Boolean($props.compact)
 </script>
 
 <script client>
-import type { AiCliTool, PreferredEditor } from '../native/bug-client'
+import type { AiCliTool, AntigravityNeonModel, PreferredEditor } from '../native/bug-client'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
   buildMarkdownBugReport,
+  cycleAntigravityModel,
+  cyclePreferredEditor,
   fetchLocalCapabilities,
   fetchLocalSourceSnippet,
+  formatAntigravityModelShort,
+  formatEditorName,
+  getAntigravityModel,
   getPreferredEditor,
   launchLocalAiCli,
+  onAntigravityModelChange,
   onPreferredEditorChange,
   openExternalUrl,
   openFileInEditor,
@@ -36,23 +42,33 @@ const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
 const copiedKind = state('')
 const launchNotice = state('')
 const installedClis = state<AiCliTool[]>([])
+const installedEditors = state<PreferredEditor[]>([])
+const antigravityAppInstalled = state(false)
 const terminalName = state('')
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
+const activeNeonModel = state<AntigravityNeonModel>(getAntigravityModel())
 const resetCopied = useTimeout(() => {
   copiedKind.set('')
   launchNotice.set('')
-}, 2400)
+}, 2800)
 resetCopied.stop()
 
 onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
+  const stopModel = onAntigravityModelChange(m => activeNeonModel.set(m))
   void fetchLocalCapabilities().then((caps) => {
     if (!caps)
       return
     installedClis.set(caps.aiClis)
+    installedEditors.set(caps.editors)
+    antigravityAppInstalled.set(Boolean(caps.antigravityApp))
     terminalName.set(caps.terminal)
+    activeEditor.set(getPreferredEditor())
   }).catch(() => {})
-  return () => stopEditor()
+  return () => {
+    stopEditor()
+    stopModel()
+  }
 })
 
 const primaryFrame = derived(() => {
@@ -72,16 +88,9 @@ const crashingFileLabel = derived(() => {
   return `${fr.base || fr.file}${fr.line ? `:${fr.line}` : ''}`
 })
 
-const editorBadgeLabel = derived(() => {
-  const ed = activeEditor()
-  if (ed === 'vscode')
-    return 'VS Code'
-  if (ed === 'zed')
-    return 'Zed'
-  if (ed === 'antigravity')
-    return 'Antigravity'
-  return 'Cursor'
-})
+const editorBadgeLabel = derived(() => formatEditorName(activeEditor()))
+const neonShortLabel = derived(() => formatAntigravityModelShort(activeNeonModel()))
+const canLaunchAntigravity = derived(() => installedClis().includes('agy') || antigravityAppInstalled())
 
 function promptInput() {
   const iss = propIssue()
@@ -122,7 +131,7 @@ async function copyPrompt(): Promise<void> {
   if (!prompt)
     return
   if (await copyToClipboard(prompt))
-    flashCopied('prompt')
+    flashCopied('prompt', 'Copied enriched AI prompt to clipboard.')
 }
 
 async function copyReport(): Promise<void> {
@@ -138,29 +147,49 @@ async function copyReport(): Promise<void> {
     ...(snippet?.blame ? { blame: snippet.blame } : {}),
   })
   if (await copyToClipboard(md))
-    flashCopied('report')
+    flashCopied('report', 'Copied Markdown bug report.')
 }
 
 async function runOrCopyCli(tool: AiCliTool): Promise<void> {
   const input = promptInput()
   if (!input)
     return
-  if (installedClis().includes(tool)) {
+  const model = tool === 'agy' ? activeNeonModel() : undefined
+  const canLaunch = tool === 'agy' ? canLaunchAntigravity() : installedClis().includes(tool)
+  if (canLaunch) {
     const prompt = await buildEnrichedPrompt(5)
     if (prompt) {
       const launched = await launchLocalAiCli({
         tool,
         prompt,
+        ...(model ? { model } : {}),
         localPath: input.localPath || undefined,
       })
       if (launched.ok) {
-        flashCopied(`${tool}:launched`, `Opened ${tool} in ${launched.terminal || 'Terminal'}`)
+        if (launched.mode === 'app') {
+          flashCopied(`${tool}:launched`, `Opened Antigravity (${neonShortLabel()}) with prompt copied. Paste with Cmd+V.`)
+          return
+        }
+        const modelSuffix = tool === 'agy' ? ` (${neonShortLabel()})` : ''
+        flashCopied(`${tool}:launched`, `Launched ${tool}${modelSuffix} in ${launched.terminal || 'Terminal'}.`)
         return
       }
     }
   }
-  if (await copyToClipboard(buildAiCliCommand(tool, input)))
-    flashCopied(tool)
+  if (await copyToClipboard(buildAiCliCommand(tool, input, model)))
+    flashCopied(tool, tool === 'agy' ? `Copied Antigravity (${neonShortLabel()}) CLI command.` : `Copied ${tool} CLI command.`)
+}
+
+function nextEditor(): void {
+  const next = cyclePreferredEditor(installedEditors())
+  activeEditor.set(next)
+  flashCopied('editor', `Default IDE set to ${formatEditorName(next)}.`)
+}
+
+function nextNeonModel(): void {
+  const next = cycleAntigravityModel()
+  activeNeonModel.set(next)
+  flashCopied('neon-model', `Antigravity model set to ${formatAntigravityModelShort(next)}.`)
 }
 
 function openCrashFrame(): void {
@@ -176,6 +205,38 @@ function openWebAutofix(): void {
     return
   openExternalUrl(`${url.replace(/#.*$/, '')}#autofix`)
 }
+
+function promptButtonLabel(): string {
+  return copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'
+}
+
+function neonButtonLabel(): string {
+  if (copiedKind() === 'agy:launched')
+    return 'Opened Neon'
+  if (copiedKind() === 'agy')
+    return 'Copied Neon'
+  return 'Fix with Neon'
+}
+
+function claudeButtonLabel(): string {
+  if (copiedKind() === 'claude:launched')
+    return 'Launched'
+  if (copiedKind() === 'claude')
+    return 'Copied'
+  return installedClis().includes('claude') ? 'Run Claude' : 'Claude CLI'
+}
+
+function codexButtonLabel(): string {
+  if (copiedKind() === 'codex:launched')
+    return 'Launched'
+  if (copiedKind() === 'codex')
+    return 'Copied'
+  return installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'
+}
+
+function markdownButtonLabel(): string {
+  return copiedKind() === 'report' ? 'Copied' : 'Markdown'
+}
 </script>
 
 @if($native)
@@ -187,8 +248,9 @@ function openWebAutofix(): void {
     </View>
     <View class="flex-row gap-[4px] items-center">
       <Pressable class="flex-row gap-[4px] items-center px-[7px] h-[22px] border rounded-full" style="border-color: separator; background-color: controlBackground" @click="copyReport()">
-        <Icon :symbol="copiedKind() === 'report' ? 'checkmark' : 'doc.text'" class="h-[9px] w-[9px]" :style="copiedKind() === 'report' ? 'color: #059669' : 'color: secondaryLabel'" />
-        <Text class="font-medium text-[10px] text-center" :style="copiedKind() === 'report' ? 'color: #059669' : 'color: secondaryLabel'" :text="copiedKind() === 'report' ? 'Copied' : 'Markdown'" />
+        <Icon :if="copiedKind() === 'report'" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
+        <Icon :if="copiedKind() !== 'report'" symbol="doc.text" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
+        <Text class="font-medium text-[10px] text-center" :style="copiedKind() === 'report' ? 'color: #059669' : 'color: secondaryLabel'" :text="markdownButtonLabel()" />
       </Pressable>
       <Pressable :if="propIssueUrl()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #7c3aed1a" @click="openWebAutofix()">
         <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" style="color: #7c3aed" />
@@ -197,34 +259,51 @@ function openWebAutofix(): void {
     </View>
   </View>
 
+  <!-- Primary AI Row: Copy Prompt + Antigravity Neon -->
   <View class="flex-row gap-[6px]">
-    <Pressable class="flex-1 flex-row gap-[5px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" style="background-color: #7c3aed" @click="copyPrompt()">
-      <Icon :symbol="copiedKind() === 'prompt' ? 'checkmark' : 'doc.on.clipboard'" class="h-[11px] w-[11px]" style="color: #ffffff" />
-      <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'" />
+    <Pressable testID="ai-copy-prompt" class="flex-1 flex-row gap-[5px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" style="background-color: #7c3aed" @click="copyPrompt()">
+      <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[11px] w-[11px]" style="color: #ffffff" />
+      <Icon :if="copiedKind() !== 'prompt'" symbol="doc.on.clipboard" class="h-[11px] w-[11px]" style="color: #ffffff" />
+      <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="promptButtonLabel()" />
     </Pressable>
-    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('claude')">
-      <Icon :symbol="copiedKind().startsWith('claude') ? 'checkmark' : (installedClis().includes('claude') ? 'play.fill' : 'terminal')" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('claude') ? 'color: #059669' : (installedClis().includes('claude') ? 'color: #7c3aed' : 'color: secondaryLabel')" />
-      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'claude:launched' ? 'Launched' : (copiedKind() === 'claude' ? 'Copied' : (installedClis().includes('claude') ? 'Run Claude' : 'Claude CLI'))" />
+    <Pressable testID="ai-run-neon" class="flex-1 flex-row gap-[5px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" style="background-color: #4f46e5" @click="runOrCopyCli('agy')">
+      <Icon :if="copiedKind().startsWith('agy')" symbol="checkmark" class="h-[11px] w-[11px]" style="color: #ffffff" />
+      <Icon :if="!copiedKind().startsWith('agy')" symbol="bolt.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
+      <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="neonButtonLabel()" />
     </Pressable>
-    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('codex')">
-      <Icon :symbol="copiedKind().startsWith('codex') ? 'checkmark' : (installedClis().includes('codex') ? 'play.fill' : 'terminal')" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('codex') ? 'color: #059669' : (installedClis().includes('codex') ? 'color: #7c3aed' : 'color: secondaryLabel')" />
-      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))" />
+  </View>
+
+  <!-- Secondary CLI + Neon Model Row -->
+  <View class="flex-row gap-[6px]">
+    <Pressable testID="ai-run-claude" class="flex-1 flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('claude')">
+      <Icon :if="copiedKind().startsWith('claude')" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
+      <Icon :if="!copiedKind().startsWith('claude')" symbol="play.fill" class="h-[9px] w-[9px]" style="color: #7c3aed" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? 'color: #059669' : 'color: label'" :text="claudeButtonLabel()" />
     </Pressable>
-    <Pressable :if="installedClis().includes('agy')" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('agy')">
-      <Icon :symbol="copiedKind().startsWith('agy') ? 'checkmark' : 'play.fill'" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('agy') ? 'color: #059669' : 'color: #7c3aed'" />
-      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('agy') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'agy:launched' ? 'Launched' : (copiedKind() === 'agy' ? 'Copied' : 'Run Agy')" />
+    <Pressable testID="ai-run-codex" class="flex-1 flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('codex')">
+      <Icon :if="copiedKind().startsWith('codex')" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
+      <Icon :if="!copiedKind().startsWith('codex')" symbol="play.fill" class="h-[9px] w-[9px]" style="color: #7c3aed" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? 'color: #059669' : 'color: label'" :text="codexButtonLabel()" />
+    </Pressable>
+    <Pressable testID="neon-model-cycle" class="flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" style="border-color: #6366f155; background-color: #6366f120" @click="nextNeonModel()">
+      <Icon symbol="cpu" class="h-[10px] w-[10px]" style="color: #6366f1" />
+      <Text class="font-semibold text-[10px] text-center" style="color: #6366f1" :text="neonShortLabel()" />
     </Pressable>
   </View>
 
   <Text :if="launchNotice()" class="font-medium text-[10px]" style="color: #059669" :text="launchNotice()" />
 
-  <Pressable :if="hasCrashingFile()" class="flex-row items-center justify-between px-[10px] h-[28px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="openCrashFrame()">
-    <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
+  <!-- Crashing File + Quick IDE Switcher -->
+  <View :if="hasCrashingFile()" class="flex-row gap-[6px] items-center">
+    <Pressable testID="open-crashing-file" class="flex-1 flex-row gap-[6px] items-center px-[10px] h-[28px] border rounded-[8px] min-w-0" style="border-color: separator; background-color: controlBackground" @click="openCrashFrame()">
       <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" style="color: #ea580c" />
       <Text class="flex-1 font-mono text-[11px]" style="color: label" :numberOfLines="1" :text="'Open ' + crashingFileLabel()" />
-    </View>
-    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="editorBadgeLabel()" />
-  </Pressable>
+    </Pressable>
+    <Pressable testID="ai-editor-cycle" class="flex-row gap-[4px] items-center justify-center px-[9px] h-[28px] border rounded-[8px]" style="border-color: #ea580c44; background-color: #ea580c14" @click="nextEditor()">
+      <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="editorBadgeLabel()" />
+      <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" style="color: #ea580c" />
+    </Pressable>
+  </View>
 </View>
 @else
 <div :if="propIssue()" class="p-3 space-y-2.5 bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200 rounded-xl dark:border-zinc-800">
@@ -251,7 +330,15 @@ function openWebAutofix(): void {
       @click="copyPrompt()"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'"></span>
+      <span :text="promptButtonLabel()"></span>
+    </button>
+    <button
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors"
+      @click="runOrCopyCli('agy')"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-flash" aria-hidden="true"></span>
+      <span :text="neonButtonLabel() + ' (' + neonShortLabel() + ')'"></span>
     </button>
     <button
       type="button"
@@ -259,7 +346,7 @@ function openWebAutofix(): void {
       @click="runOrCopyCli('claude')"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'claude:launched' ? 'Launched' : (copiedKind() === 'claude' ? 'Copied' : (installedClis().includes('claude') ? 'Run Claude' : 'Claude CLI'))"></span>
+      <span :text="claudeButtonLabel()"></span>
     </button>
     <button
       type="button"
@@ -267,16 +354,7 @@ function openWebAutofix(): void {
       @click="runOrCopyCli('codex')"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))"></span>
-    </button>
-    <button
-      :if="installedClis().includes('agy')"
-      type="button"
-      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
-      @click="runOrCopyCli('agy')"
-    >
-      <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'agy:launched' ? 'Launched' : (copiedKind() === 'agy' ? 'Copied' : 'Run Agy')"></span>
+      <span :text="codexButtonLabel()"></span>
     </button>
     <button
       type="button"
@@ -284,7 +362,7 @@ function openWebAutofix(): void {
       @click="copyReport()"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-file-01" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'report' ? 'Copied' : 'Markdown'"></span>
+      <span :text="markdownButtonLabel()"></span>
     </button>
     <button
       :if="hasCrashingFile()"

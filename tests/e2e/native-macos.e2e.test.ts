@@ -54,7 +54,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     main
       .assertNoErrors()
       .assertHasComponent('SplitView')
-      .assertHasProp('autosaveName', 'bughq-issues-split')
+      .assertHasProp('autosaveName', 'bughq-issues-split-v2')
       .assertHasProp('testID', 'issues-split')
 
     const settings = await stx.compileScreen(join(ROOT, 'resources/native/desktop/Settings.stx'), {
@@ -433,13 +433,24 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(Math.abs(afterWide[0]! - 520)).toBeLessThan(20)
           expect(afterWide[0]!).toBeGreaterThan(afterNarrow[0]! + 120)
 
-          // 4. Open first issue and verify AI panel, Stack Trace, local source snippet, git blame, commit diff, clickable recent events, and releases!
+          // 4. Open first issue and verify AI panel (with Antigravity Neon + configurable IDE), Stack Trace, local source snippet, git blame, commit diff, clickable recent events, and releases!
           await app.press('issue-row-iss_range')
           await app.waitForText('AI ISSUE RESOLUTION')
+          await app.waitForText('Copy AI Prompt')
+          await app.waitForText('Fix with Neon')
+          await app.waitForText('Neon High')
           await app.waitForText('STACK TRACE')
           await app.waitForText('RELEASES & ENVIRONMENTS')
           await app.waitForText('local-source.ts:170')
           await app.waitForText('Event 1 of 2')
+
+          // Verify zero broken SF symbols (questionmark.square.dashed) and live IDE + Neon model cycling
+          const mainNodes = app.snapshot()?.windows?.[0]?.nodes ?? []
+          expect(JSON.stringify(mainNodes)).not.toContain('questionmark.square.dashed')
+          await app.press('neon-model-cycle')
+          await app.waitForText('Neon XHigh')
+          await app.press('topbar-editor-cycle')
+          await app.waitForText('IDE:')
 
           // Wait for async local source snippet + git blame bar, then toggle inline suspect commit diff preview
           await app.waitForNode('commit-diff-toggle')
