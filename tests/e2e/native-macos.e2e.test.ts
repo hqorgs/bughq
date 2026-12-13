@@ -1,0 +1,417 @@
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import process from 'node:process'
+import { craft, stacks, stx } from './besting'
+
+const ROOT = resolve(import.meta.dir, '../..')
+const E2E_OUT_DIR = join(ROOT, 'storage/framework/desktop/macos-e2e')
+const E2E_APP_PATH = join(E2E_OUT_DIR, 'BugHQ.app')
+
+function totalDirBytes(dir: string): number {
+  let sum = 0
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, entry.name)
+    if (entry.isDirectory())
+      sum += totalDirBytes(full)
+    else
+      sum += statSync(full).size
+  }
+  return sum
+}
+
+describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft AppKit + Home runtime)', () => {
+  beforeAll(async () => {
+    const needsBuild = process.env.BUGHQ_E2E_REBUILD === '1'
+      || !existsSync(join(E2E_APP_PATH, 'Contents/MacOS/BugHQ'))
+      || !existsSync(join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime'))
+    if (!needsBuild)
+      return
+    const build = Bun.spawn(
+      ['bun', 'scripts/build-desktop-home.ts', '--distribution', 'development', '--test-driver', '--output-dir', E2E_OUT_DIR],
+      { cwd: ROOT, stdout: 'pipe', stderr: 'pipe', env: { ...process.env, CRAFT_TEST_DRIVER: '1' } },
+    )
+    const [code, stdout, stderr] = await Promise.all([
+      build.exited,
+      new Response(build.stdout).text(),
+      new Response(build.stderr).text(),
+    ])
+    if (code !== 0) {
+      throw new Error(`build-desktop-home.ts (--test-driver) failed (exit ${code}):\n${stdout}\n${stderr}`)
+    }
+  }, 150_000)
+
+  afterAll(() => {
+    // Keep E2E_OUT_DIR clean of any scratch temp files; keep app artifact if needed for debugging
+  })
+
+  it('compiles Main.stx and Settings.stx cleanly via besting stx.compileScreen', async () => {
+    const main = await stx.compileScreen(join(ROOT, 'resources/native/desktop/Main.stx'), {
+      componentsDir: join(ROOT, 'resources/components'),
+      platform: 'macos',
+    })
+    main
+      .assertNoErrors()
+      .assertHasComponent('SplitView')
+      .assertHasProp('autosaveName', 'bughq-issues-split')
+      .assertHasProp('testID', 'issues-split')
+
+    const settings = await stx.compileScreen(join(ROOT, 'resources/native/desktop/Settings.stx'), {
+      componentsDir: join(ROOT, 'resources/components'),
+      platform: 'macos',
+    })
+    settings.assertNoErrors()
+  })
+
+  it('produces a tiny pure-Craft + Home BugHQ.app bundle (< 15 MB, zero Bun, zero WebKit)', () => {
+    expect(existsSync(E2E_APP_PATH)).toBe(true)
+    const totalMb = totalDirBytes(E2E_APP_PATH) / (1024 * 1024)
+    const agentMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/BugHQ')).size / (1024 * 1024)
+    const hostMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime')).size / (1024 * 1024)
+    const bundleKb = statSync(join(E2E_APP_PATH, 'Contents/Resources/launcher.bundle.js.zst')).size / 1024
+
+    expect(totalMb).toBeLessThan(15)
+    expect(agentMb).toBeLessThan(6.5)
+    expect(hostMb).toBeLessThan(6.5)
+    expect(bundleKb).toBeLessThan(40)
+  })
+
+  it('verifies home-app /native/session launch-token security, fast scan cache, git blame, and capabilities E2E', async () => {
+    const agent = await craft.probeAgent({ appPath: E2E_APP_PATH, timeout: 15_000 })
+    try {
+      // Unauthenticated requests must be rejected
+      await agent.assertRejectsUnauthenticated('/__desktop/local-projects')
+      await agent.assertRejectsUnauthenticated('/__desktop/capabilities')
+
+      // Capabilities endpoint detects editors, AI CLIs, and macOS terminal
+      const caps = await agent.get<{ editors: string[], aiClis: string[], terminal: string }>('/__desktop/capabilities')
+      expect(caps.status).toBe(200)
+      expect(Array.isArray(caps.body.editors)).toBe(true)
+      expect(Array.isArray(caps.body.aiClis)).toBe(true)
+      expect(['ghostty', 'warp', 'iterm', 'terminal']).toContain(caps.body.terminal)
+
+      // Source snippet returns highlighted TypeScript + exact-line git blame + git branch/dirty context
+      const snip = await agent.post<{
+        found: boolean
+        snippet: {
+          language: string
+          line: number
+          lines: Array<{ number: number, isError?: boolean, tokens: unknown[] }>
+          blame?: { shortHash: string, author: string, summary: string }
+          git?: { branch: string, dirty: boolean }
+        }
+      }>('/__desktop/source/snippet', {
+        file: 'app/Desktop/local-source.ts',
+        line: 170,
+        localPath: ROOT,
+        contextLines: 5,
+      })
+      expect(snip.status).toBe(200)
+      expect(snip.body.found).toBe(true)
+      expect(snip.body.snippet.language).toBe('typescript')
+      expect(snip.body.snippet.lines.length).toBeGreaterThanOrEqual(5)
+      expect(snip.body.snippet.lines.some(l => l.isError && l.number === 170)).toBe(true)
+      expect(snip.body.snippet.blame?.shortHash.length).toBeGreaterThanOrEqual(5)
+      expect(snip.body.snippet.git?.branch.length).toBeGreaterThan(0)
+
+      // Security boundary: .env and path traversal must be refused
+      const envProbe = await agent.post('/__desktop/source/snippet', { file: '.env', line: 1, localPath: ROOT })
+      expect(envProbe.status).toBe(404)
+      const traversalProbe = await agent.post('/__desktop/source/snippet', { file: '../../etc/passwd', line: 1, localPath: ROOT })
+      expect(traversalProbe.status).toBe(404)
+
+      // AI terminal launch validates required prompt
+      const badLaunch = await agent.post('/__desktop/ai/launch', { tool: 'claude', prompt: '' })
+      expect(badLaunch.status).toBe(400)
+
+      // Warm local-projects request returns quickly from cache
+      const t0 = Date.now()
+      const projects = await agent.get<{ profiles: unknown[], scanRoots: string[] }>('/__desktop/local-projects')
+      expect(projects.status).toBe(200)
+      expect(Array.isArray(projects.body.profiles)).toBe(true)
+      const t1 = Date.now()
+      const projectsWarm = await agent.get<{ profiles: unknown[] }>('/__desktop/local-projects')
+      expect(projectsWarm.status).toBe(200)
+      expect(Date.now() - t1).toBeLessThan(250)
+      expect(t1 - t0).toBeGreaterThanOrEqual(0)
+    }
+    finally {
+      await agent.close()
+    }
+  }, 30_000)
+
+  it('launches live BugHQ.app, authorizes native session cleanly, drags SplitView, inspects highlighted source + blame, and triages issues E2E', async () => {
+    const nowIso = new Date().toISOString()
+    const recentIso = new Date(Date.now() - 15 * 60_000).toISOString()
+
+    // In-memory mock BugHQ API representing real production issues & triage mutations
+    const issuesState: Array<Record<string, any>> = [
+      {
+        id: 'iss_range',
+        title: 'RangeError: Resource serialization exceeded the maximum depth',
+        culprit: 'readGitBlameLine (app/Desktop/local-source.ts:170)',
+        error_type: 'RangeError',
+        level: 'fatal',
+        status: 'unresolved',
+        count: 84,
+        first_seen: recentIso,
+        last_seen: nowIso,
+        snoozed_until: null,
+      },
+      {
+        id: 'iss_sql',
+        title: 'PostgresError: connection pool exhausted',
+        culprit: 'queryOrders (app/Actions/OrderIndex.ts:42)',
+        error_type: 'PostgresError',
+        level: 'error',
+        status: 'unresolved',
+        count: 14,
+        first_seen: '2026-12-01T10:00:00.000Z',
+        last_seen: recentIso,
+        snoozed_until: null,
+      },
+    ]
+
+    const eventsByIssue: Record<string, any[]> = {
+      iss_range: [
+        {
+          id: 'ev_range_1',
+          timestamp: nowIso,
+          environment: 'production',
+          release: '1.0.0',
+          message: 'Resource serialization exceeded the maximum depth',
+          url: 'https://bughq.org/api/issues/iss_range',
+          stack: [
+            'RangeError: Resource serialization exceeded the maximum depth',
+            `    at readGitBlameLine (${join(ROOT, 'app/Desktop/local-source.ts')}:170:12)`,
+            `    at readLocalSourceSnippet (${join(ROOT, 'app/Desktop/local-source.ts')}:241:19)`,
+            '    at processTicksAndRejections (node:internal/process/task_queues:95:5)',
+          ].join('\n'),
+          metadata: {
+            tags: { runtime: 'home-app', region: 'us-west-2' },
+            breadcrumbs: [
+              { category: 'http', message: 'GET /api/projects/bughq/issues -> 200', level: 'info', timestamp: recentIso },
+              { category: 'ui', message: 'Opened issue iss_range', level: 'info', timestamp: nowIso },
+            ],
+          },
+        },
+      ],
+      iss_sql: [
+        {
+          id: 'ev_sql_1',
+          timestamp: recentIso,
+          environment: 'staging',
+          release: '0.9.9',
+          message: 'connection pool exhausted',
+          stack: 'PostgresError: connection pool exhausted\n    at queryOrders (app/Actions/OrderIndex.ts:42:5)',
+        },
+      ],
+    }
+
+    await stacks.withServer({
+      fetch: async (req) => {
+        const url = new URL(req.url)
+        if (url.pathname === '/health')
+          return Response.json({ ok: true })
+        if (url.pathname === '/api/v1/usage')
+          return Response.json({ meters: [{ label: 'Monthly Events', used: 98, limit: 10000 }] })
+        if (url.pathname === '/api/projects/bughq-e2e/issues')
+          return Response.json({ issues: issuesState })
+        const showMatch = url.pathname.match(/^\/api\/issues\/([^/]+)$/)
+        if (showMatch) {
+          const id = decodeURIComponent(showMatch[1]!)
+          const issue = issuesState.find(i => i.id === id)
+          if (!issue)
+            return Response.json({ error: 'Not found' }, { status: 404 })
+          return Response.json({ issue, events: eventsByIssue[id] ?? [] })
+        }
+        const statusMatch = url.pathname.match(/^\/api\/projects\/[^/]+\/issues\/([^/]+)\/status$/)
+        if (statusMatch && req.method === 'POST') {
+          const id = decodeURIComponent(statusMatch[1]!)
+          const issue = issuesState.find(i => i.id === id)
+          if (!issue)
+            return Response.json({ error: 'Not found' }, { status: 404 })
+          const body = await req.json().catch(() => ({})) as { status?: string, snooze?: string | null }
+          if ('snooze' in body) {
+            issue.snoozed_until = body.snooze ? new Date(Date.now() + 86_400_000).toISOString() : null
+            issue.status = 'unresolved'
+            return Response.json({ ok: true, snoozed_until: issue.snoozed_until })
+          }
+          if (body.status) {
+            issue.status = body.status
+            issue.snoozed_until = null
+          }
+          return Response.json({ ok: true, status: issue.status })
+        }
+        return Response.json({ error: 'not found' }, { status: 404 })
+      },
+    }, async (mockApi) => {
+      // Seed the isolated E2E app's Application Support dir + XDG stacks registry so
+      // BugHQ connects deterministically to our mockApi + BugHQ's real local repo.
+      const sandboxDir = mkdtempSync(join(tmpdir(), 'bughq-e2e-live-'))
+      const appName = `BugHQE2E-${process.pid}-${Date.now().toString(36)}`
+      const dataDir = join(homedir(), 'Library/Application Support', appName)
+      const stacksConfigDir = join(sandboxDir, 'stacks')
+      mkdirSync(dataDir, { recursive: true })
+      mkdirSync(stacksConfigDir, { recursive: true })
+      writeFileSync(join(dataDir, 'desktop-settings.json'), JSON.stringify({
+        autoScan: false,
+        scanRoots: [ROOT],
+        refreshIntervalSec: 0,
+      }))
+      writeFileSync(join(dataDir, 'profiles.json'), JSON.stringify({
+        activeId: 'e2e-bughq',
+        profiles: [{
+          id: 'e2e-bughq',
+          name: 'BugHQ E2E',
+          url: mockApi.url,
+          project: 'bughq-e2e',
+          readKey: 'bhq_e2e_test_token',
+          localPath: ROOT,
+          updatedAt: nowIso,
+        }],
+      }))
+      writeFileSync(join(stacksConfigDir, 'hq-desktop.json'), JSON.stringify({
+        projects: [{
+          name: 'BugHQ E2E',
+          localPath: ROOT,
+          bughq: { url: mockApi.url, project: 'bughq-e2e', readKey: 'bhq_e2e_test_token' },
+        }],
+      }))
+
+      // Use a dedicated ephemeral port in a scratch manifest so this test never collides with a running /Applications/BugHQ.app
+      const portProbe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('') })
+      const agentPort = portProbe.port ?? 47941
+      portProbe.stop(true)
+
+      const manifestPath = join(sandboxDir, 'desktop-agent.json')
+      writeFileSync(manifestPath, JSON.stringify({
+        appName,
+        bundleId: 'org.bughq.app.e2e',
+        version: '1.0.0',
+        host: join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime'),
+        nativeBundle: join(E2E_APP_PATH, 'Contents/Resources/native-screen.js'),
+        hostArguments: [
+          '--title',
+          'BugHQ',
+          '--route',
+          'Main',
+          '--titlebar-style',
+          'transparent',
+          '--width',
+          '1220',
+          '--height',
+          '780',
+          '--min-width',
+          '920',
+          '--min-height',
+          '580',
+          '--traffic-lights',
+          '16,16',
+        ],
+        port: agentPort,
+        appRoutes: false,
+      }))
+
+      // Clear isolated E2E UserDefaults suite before each run so tests start deterministically
+      Bun.spawnSync(['defaults', 'delete', 'org.bughq.app.e2e'], { stdout: 'ignore', stderr: 'ignore' })
+
+      try {
+        await craft.withApp({
+          appPath: E2E_APP_PATH,
+          timeout: 20_000,
+          requireSession: true,
+          env: {
+            STACKS_DESKTOP_AGENT_MANIFEST: manifestPath,
+            XDG_CONFIG_HOME: sandboxDir,
+          },
+        }, async (app) => {
+          // 1. Native session MUST succeed (no "Could not connect to the app" alert!) and pure AppKit (0 WebViews)
+          app
+            .assertPureNative()
+            .assertNoSessionError()
+            .assertNoErrors()
+
+          // 2. Overview hydrates live mock issues via the home-app local discovery + API
+          await app.waitForText('BugHQ E2E')
+          await app.waitForText('RangeError: Resource serialization exceeded the maximum depth')
+
+          // 3. Navigate to Issues and verify draggable CraftMacSplit (vertical divider)
+          await app.press('nav-issues')
+          const splitNode = await app.waitForNode('issues-split')
+          expect(splitNode.nativeClass).toBe('CraftMacSplit')
+          expect(splitNode.paneSizes?.length).toBe(2)
+
+          const afterNarrow = await app.dragSplit('issues-split', 340)
+          expect(afterNarrow.length).toBe(2)
+          expect(Math.abs(afterNarrow[0]! - 340)).toBeLessThan(20)
+
+          const afterWide = await app.dragSplit('issues-split', 520)
+          expect(afterWide.length).toBe(2)
+          expect(Math.abs(afterWide[0]! - 520)).toBeLessThan(20)
+          expect(afterWide[0]!).toBeGreaterThan(afterNarrow[0]! + 120)
+
+          // 4. Open first issue and verify AI panel, Stack Trace, local source snippet, git blame, and releases!
+          await app.press('issue-row-iss_range')
+          await app.waitForText('AI ISSUE RESOLUTION')
+          await app.waitForText('STACK TRACE')
+          await app.waitForText('RELEASES & ENVIRONMENTS')
+          await app.waitForText('local-source.ts:170')
+
+          // 5. Test Snooze -> Snoozed tab -> Unsnooze lifecycle E2E
+          await app.press('btn-snooze')
+          await app.waitForText('Snoozed issue for 24 hours')
+          await app.press('filter-snoozed')
+          await app.waitForNode('issue-row-iss_range')
+          await app.press('btn-unsnooze')
+          await app.waitForText('Unsnoozed issue')
+          await app.press('filter-unresolved')
+          await app.waitForNode('issue-row-iss_range')
+
+          // 6. Test Resolve -> Resolved tab -> Reopen lifecycle E2E
+          await app.press('btn-resolve')
+          await app.waitForText('Marked as resolved')
+          await app.press('filter-resolved')
+          await app.waitForNode('issue-row-iss_range')
+          await app.press('btn-reopen')
+          await app.waitForText('Marked as unresolved')
+          await app.press('filter-unresolved')
+
+          // 7. Test live search filter + Copy Digest (verifies real NSPasteboard write via craft.clipboard.write)
+          await app.fill('issues-search', 'PostgresError')
+          await app.waitForNode('issue-row-iss_sql')
+          await app.fill('issues-search', '')
+          const prevClipboard = Bun.spawnSync(['pbpaste']).stdout.toString()
+          try {
+            await app.press('copy-digest')
+            await app.waitForText('Digest Copied')
+            const copied = Bun.spawnSync(['pbpaste']).stdout.toString()
+            expect(copied).toContain('BugHQ Triage Digest')
+            expect(copied).toContain('RangeError: Resource serialization exceeded the maximum depth')
+          }
+          finally {
+            Bun.spawnSync(['pbcopy'], { stdin: new TextEncoder().encode(prevClipboard) })
+          }
+
+          // 8. Test appearance toggle + screenshot + Hotspots / Quotas tabs with ZERO JS errors
+          await app.setAppearance('dark')
+          app.assertAppearance('dark')
+          const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
+          expect(statSync(shotPath).size).toBeGreaterThan(10_000)
+
+          await app.press('nav-hotspots')
+          await app.waitForText('Hotspots')
+          await app.press('nav-quotas')
+          await app.waitForText('Quotas')
+          app.assertNoErrors().assertNoSessionError().assertPureNative()
+        })
+      }
+      finally {
+        rmSync(sandboxDir, { recursive: true, force: true })
+        rmSync(dataDir, { recursive: true, force: true })
+        rmSync(join(homedir(), 'Library/Logs', `${appName}.log`), { force: true })
+      }
+    })
+  }, 60_000)
+})

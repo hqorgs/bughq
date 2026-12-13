@@ -101,11 +101,13 @@ function resolveSlimZigJs(minimumSystemVersion: string): { source: string, libra
   return undefined
 }
 
-function hostCacheKey(entry: string, minimumSystemVersion: string, updater: boolean, slimLib?: string): string {
+function hostCacheKey(entry: string, minimumSystemVersion: string, updater: boolean, testDriver: boolean, slimLib?: string): string {
   const hash = createHash('sha256')
   hash.update(`minimumSystemVersion:${minimumSystemVersion}`)
   if (updater)
     hash.update('updater')
+  if (testDriver)
+    hash.update('testDriver')
   if (slimLib && existsSync(slimLib)) {
     hash.update('zig-js-slim')
     hash.update(String(statSync(slimLib).size))
@@ -118,6 +120,9 @@ function hostCacheKey(entry: string, minimumSystemVersion: string, updater: bool
     for (const file of readdirSync(templates).sort())
       hash.update(readFileSync(join(templates, file)))
   }
+  const sharedMutation = join(dirname(entryPath), '../../ios/templates/CraftNativeMutation.swift')
+  if (existsSync(sharedMutation))
+    hash.update(readFileSync(sharedMutation))
   return hash.digest('hex').slice(0, 16)
 }
 
@@ -155,11 +160,15 @@ async function main(): Promise<void> {
   if (requested !== 'development' && requested !== 'developer-id')
     throw new Error(`DESKTOP_DISTRIBUTION must be "development" or "developer-id", got "${requested}".`)
   const distribution = requested as 'development' | 'developer-id'
+  const testDriver = process.argv.includes('--test-driver') || process.env.CRAFT_TEST_DRIVER === '1'
+  if (testDriver && distribution === 'developer-id')
+    throw new Error('CRAFT_TEST_DRIVER / --test-driver is forbidden for developer-id release builds.')
   const launching = process.argv.includes('--launch') || process.env.STACKS_DESKTOP_LAUNCH === '1'
   const rehearsal = distribution === 'developer-id'
     && (process.env.DESKTOP_RELEASE_DRY_RUN === '1' || process.env.DESKTOP_RELEASE_PACKAGE_ONLY === '1')
 
-  const output = macosOutputDirectory(root, config)
+  const customOut = argValue('--output-dir') || process.env.BUGHQ_DESKTOP_OUTPUT_DIR
+  const output = customOut ? resolve(root, customOut) : macosOutputDirectory(root, config)
   const work = join(output, '.home-build')
   mkdirSync(work, { recursive: true })
 
@@ -197,13 +206,13 @@ async function main(): Promise<void> {
   const updater = macosSelfUpdates(config, distribution)
   const craftEntry = resolveCraftMacosEntry()
   const slimZigJs = resolveSlimZigJs(config.minimumSystemVersion)
-  const key = hostCacheKey(craftEntry, config.minimumSystemVersion, updater, slimZigJs?.library)
+  const key = hostCacheKey(craftEntry, config.minimumSystemVersion, updater, testDriver, slimZigJs?.library)
   const hostDirectory = join(root, 'storage/framework/desktop/host', key)
   const hostBinary = join(hostDirectory, 'craft-native-macos')
 
   if (!existsSync(hostBinary)) {
     console.log(
-      `[home-desktop] Building pure Craft AppKit host (${slimZigJs ? 'slim ReleaseSmall zig-js' : 'pinned zig-js'}${updater ? ' + updater' : ''})...`,
+      `[home-desktop] Building pure Craft AppKit host (${slimZigJs ? 'slim ReleaseSmall zig-js' : 'pinned zig-js'}${updater ? ' + updater' : ''}${testDriver ? ' + testDriver' : ''})...`,
     )
     const builder = await import(craftEntry)
     mkdirSync(hostDirectory, { recursive: true })
@@ -215,6 +224,7 @@ async function main(): Promise<void> {
       nativeBundle,
       minimumSystemVersion: config.minimumSystemVersion,
       ...(updater ? { updater: true } : {}),
+      ...(testDriver ? { testDriver: true } : {}),
       ...(slimZigJs ? { zigJS: slimZigJs, ...(resolvedZig ? { zig: resolvedZig } : {}) } : {}),
     })
   }
@@ -276,6 +286,7 @@ async function main(): Promise<void> {
 
   const effectiveConfig = {
     ...config,
+    ...(process.env.BUGHQ_BUNDLE_ID ? { bundleId: process.env.BUGHQ_BUNDLE_ID } : (testDriver ? { bundleId: `${config.bundleId}.e2e` } : {})),
     ...(optimizedIconPath ? { icon: optimizedIconPath } : {}),
     agent: config.agent ?? {
       entry: 'app/Desktop/NativeAgent.ts',
