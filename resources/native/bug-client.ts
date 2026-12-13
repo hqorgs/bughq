@@ -681,10 +681,37 @@ export async function pollBrowserConnect(
   return { status: body?.status === 'expired' ? 'expired' : 'pending' }
 }
 
+export function summarizeIssueCounts(issues: BugIssue[]): {
+  total: number
+  unresolved: number
+  resolved: number
+  ignored: number
+  snoozed: number
+  events: number
+} {
+  let unresolved = 0
+  let resolved = 0
+  let ignored = 0
+  let snoozed = 0
+  let events = 0
+  for (const item of issues) {
+    events += Number(item.count) || 0
+    if (item.status === 'resolved')
+      resolved++
+    else if (item.status === 'ignored')
+      ignored++
+    else if (item.status === 'snoozed')
+      snoozed++
+    else
+      unresolved++
+  }
+  return { total: issues.length, unresolved, resolved, ignored, snoozed, events }
+}
+
 export async function fetchBugDashboard(
   profile: BugProfile,
   fetcher: typeof fetch = globalThis.fetch,
-): Promise<{ issues: BugIssue[], usage: BugUsageMeter[], counts: { total: number, unresolved: number, resolved: number, ignored: number, events: number }, fetchedAt: string }> {
+): Promise<{ issues: BugIssue[], usage: BugUsageMeter[], counts: { total: number, unresolved: number, resolved: number, ignored: number, snoozed: number, events: number }, fetchedAt: string }> {
   const [issuesRes, usageRes] = await Promise.all([
     apiGet(profile.url, `/api/projects/${encodeURIComponent(profile.project)}/issues`, profile.readKey, fetcher),
     apiGet(profile.url, '/api/v1/usage', profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
@@ -693,14 +720,10 @@ export async function fetchBugDashboard(
     throw new Error(issuesRes.body?.error || `BugHQ returned HTTP ${issuesRes.status}.`)
   const rawList = Array.isArray(issuesRes.body) ? issuesRes.body : (Array.isArray(issuesRes.body?.issues) ? issuesRes.body.issues : [])
   const issues: BugIssue[] = rawList.map((item: any) => normalizeIssue(item))
-  const unresolved = issues.filter(i => i.status !== 'resolved' && i.status !== 'ignored').length
-  const resolved = issues.filter(i => i.status === 'resolved').length
-  const ignored = issues.filter(i => i.status === 'ignored').length
-  const events = issues.reduce((acc, i) => acc + i.count, 0)
   return {
     issues,
     usage: usageRes.ok ? parseUsageMeters(usageRes.body) : [],
-    counts: { total: issues.length, unresolved, resolved, ignored, events },
+    counts: summarizeIssueCounts(issues),
     fetchedAt: new Date().toLocaleTimeString(),
   }
 }

@@ -3,6 +3,7 @@ import type { BugIssue, BugIssueEvent, BugProfile } from '../bug-client'
 import {
   activeProfile,
   DEFAULT_BUG_URL,
+  detectIssueVelocity,
   fetchBugDashboard,
   fetchIssueDetail,
   formatCount,
@@ -11,6 +12,8 @@ import {
   openExternalUrl,
   readEventText,
   selectProfile,
+  snoozeIssue,
+  summarizeIssueCounts,
   triggerHaptic,
   updateIssueStatus,
 } from '../bug-client'
@@ -21,8 +24,8 @@ const loading = state(false)
 const errorText = state('')
 const fetchedAt = state('')
 const issues = state<BugIssue[]>([])
-const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, events: 0 })
-const statusFilter = state<'unresolved' | 'resolved' | 'ignored' | 'all'>('unresolved')
+const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed: 0, events: 0 })
+const statusFilter = state<'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all'>('unresolved')
 const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
 const sortBy = state<'recent' | 'count'>('recent')
 const searchQuery = state('')
@@ -40,7 +43,9 @@ const filteredIssues = derived(() => {
   const sort = sortBy()
   const q = searchQuery().trim().toLowerCase()
   const list = issues().filter((item) => {
-    if (st === 'unresolved' && (item.status === 'resolved' || item.status === 'ignored'))
+    if (st === 'unresolved' && (item.status === 'resolved' || item.status === 'ignored' || item.status === 'snoozed'))
+      return false
+    if (st === 'snoozed' && item.status !== 'snoozed')
       return false
     if (st === 'resolved' && item.status !== 'resolved')
       return false
@@ -152,13 +157,7 @@ async function setStatus(issue: BugIssue, next: 'resolved' | 'unresolved' | 'ign
     await updateIssueStatus(current, issue.id, next)
     const updated = issues().map(i => i.id === issue.id ? { ...i, status: next } : i)
     issues.set(updated)
-    counts.set({
-      total: updated.length,
-      unresolved: updated.filter(i => i.status !== 'resolved' && i.status !== 'ignored').length,
-      resolved: updated.filter(i => i.status === 'resolved').length,
-      ignored: updated.filter(i => i.status === 'ignored').length,
-      events: updated.reduce((acc, i) => acc + i.count, 0),
-    })
+    counts.set(summarizeIssueCounts(updated))
     actionNotice.set(`Marked as ${next}.`)
     triggerHaptic('success')
   }
@@ -169,6 +168,35 @@ async function setStatus(issue: BugIssue, next: 'resolved' | 'unresolved' | 'ign
   finally {
     actionBusy.set(false)
   }
+}
+
+async function snoozeMobileIssue(issue: BugIssue, duration: '1d' | null): Promise<void> {
+  const current = profile()
+  if (!current || actionBusy())
+    return
+  triggerHaptic('selection')
+  actionBusy.set(true)
+  actionNotice.set('')
+  try {
+    await snoozeIssue(current, issue.id, duration)
+    const nextStatus = duration ? 'snoozed' : 'unresolved'
+    const updated = issues().map(i => i.id === issue.id ? { ...i, status: nextStatus } : i)
+    issues.set(updated)
+    counts.set(summarizeIssueCounts(updated))
+    actionNotice.set(duration ? 'Snoozed for 24h.' : 'Unsnoozed issue.')
+    triggerHaptic('success')
+  }
+  catch (err) {
+    actionNotice.set(err instanceof Error ? err.message : 'Could not snooze issue.')
+    triggerHaptic('error')
+  }
+  finally {
+    actionBusy.set(false)
+  }
+}
+
+function velocityBadgeText(issue: BugIssue): string {
+  return detectIssueVelocity(issue)?.label || ''
 }
 
 function chooseProject(id: string): void {
@@ -255,6 +283,11 @@ onMount(() => {
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'unresolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('unresolved')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'unresolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Unresolved (' + formatCount(counts().unresolved) + ')'"></text>
         </a>
+        @if(counts().snoozed > 0 || statusFilter() === 'snoozed')
+          <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'snoozed' ? 'bg-[#7c3aed]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('snoozed')">
+            <text class="font-semibold text-xs" :class="statusFilter() === 'snoozed' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'"></text>
+          </a>
+        @endif
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'resolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('resolved')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'resolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Resolved (' + formatCount(counts().resolved) + ')'"></text>
         </a>
@@ -294,7 +327,7 @@ onMount(() => {
               <a class="flex-row items-center justify-between" @click="toggleIssue(issue)">
                 <view class="flex-1 gap-0.5 pr-3">
                   <text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="2" :text="issue.title"></text>
-                  <text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '') + ' · ' + formatRelativeTime(issue.lastSeen)"></text>
+                  <text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '') + ' · ' + formatRelativeTime(issue.lastSeen) + (velocityBadgeText(issue) ? (' · ' + velocityBadgeText(issue)) : '')"></text>
                 </view>
                 <text class="font-bold text-[#e11d48] text-xs" :text="formatCount(issue.count) + 'x'"></text>
               </a>
@@ -315,6 +348,16 @@ onMount(() => {
                     <a class="flex-1 items-center py-2 bg-[#e11d48] rounded-xl" @click="setStatus(issue, issue.status === 'resolved' ? 'unresolved' : 'resolved')">
                       <text class="font-semibold text-white text-xs" :text="actionBusy() ? 'Updating...' : (issue.status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue')"></text>
                     </a>
+                    @if(issue.status !== 'ignored' && issue.status !== 'snoozed')
+                      <a class="items-center justify-center px-3 py-2 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="snoozeMobileIssue(issue, '1d')">
+                        <text class="font-semibold text-neutral-800 text-xs dark:text-neutral-200">Snooze</text>
+                      </a>
+                    @endif
+                    @if(issue.status === 'snoozed')
+                      <a class="items-center justify-center px-3 py-2 bg-[#7c3aed] rounded-xl" @click="snoozeMobileIssue(issue, null)">
+                        <text class="font-semibold text-white text-xs">Unsnooze</text>
+                      </a>
+                    @endif
                     @if(issue.status !== 'ignored')
                       <a class="items-center justify-center px-3.5 py-2 bg-stone-100 dark:bg-neutral-800 rounded-xl" @click="setStatus(issue, 'ignored')">
                         <text class="font-semibold text-neutral-800 text-xs dark:text-neutral-200">Ignore</text>
