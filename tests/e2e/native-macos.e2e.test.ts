@@ -459,9 +459,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(splitNode.nativeClass).toBe('CraftMacSplit')
           expect(splitNode.paneSizes?.length).toBe(2)
 
-          const afterNarrow = await app.dragSplit('issues-split', 340)
+          const afterNarrow = await app.dragSplit('issues-split', 320)
           expect(afterNarrow.length).toBe(2)
-          expect(Math.abs(afterNarrow[0]! - 340)).toBeLessThan(20)
+          expect(Math.abs(afterNarrow[0]! - 320)).toBeLessThan(20)
+
+          // Verify native AppKit horizontal trackpad ScrollView works when left pane is narrow
+          const toolsScroll = await app.scroll('issues-tools-scroll', { x: 240 })
+          expect(toolsScroll.contentWidth).toBeGreaterThan(toolsScroll.viewportWidth)
+          expect(toolsScroll.x).toBeGreaterThan(0)
+          await app.scroll('issues-tools-scroll', { x: 0 })
 
           const afterWide = await app.dragSplit('issues-split', 520)
           expect(afterWide.length).toBe(2)

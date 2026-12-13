@@ -1769,30 +1769,6 @@ onMount(() => {
             </Pressable>
           </View>
         </View>
-
-        <View class="flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-          <View class="flex-row items-center justify-between">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Open Priority Breakdown'" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Click any tier to filter Issues'" />
-          </View>
-          <View class="flex-row gap-[12px]">
-            <Pressable
-              :for="tier in priorityDistribution()"
-              :key="tier.id"
-              class="flex-1 flex-col gap-[6px] p-[12px] border rounded-[10px]"
-              style="background-color: windowBackground; border-color: separator"
-              @click="filterByQuery('priority:' + tier.id)"
-            >
-              <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="tier.label" />
-                <Text class="font-bold font-mono text-[13px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
-              </View>
-              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: controlBackground">
-                <View class="h-[5px] rounded-full" :style="'background-color: ' + tier.color + '; width: ' + tier.pct + '%'" />
-              </View>
-            </Pressable>
-          </View>
-        </View>
       </View>
     </ScrollView>
   </View>
@@ -1856,57 +1832,62 @@ onMount(() => {
               </Pressable>
             </View>
 
-            <!-- Row 2: Compact Status Tabs -->
-            <View class="flex-row gap-[5px] items-center">
-              <Pressable testID="filter-unresolved" class="items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'unresolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('unresolved')">
-                <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? 'color: #ffffff' : 'color: label'" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
-              </Pressable>
-              <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'snoozed' ? 'background-color: #7c3aed; border-color: #7c3aed' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('snoozed')">
-                <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? 'color: #ffffff' : 'color: label'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
-              </Pressable>
-              <Pressable testID="filter-resolved" class="items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'resolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('resolved')">
-                <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? 'color: #ffffff' : 'color: label'" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
-              </Pressable>
-              <Pressable testID="filter-ignored" class="items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'ignored' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('ignored')">
-                <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? 'color: #ffffff' : 'color: label'" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
-              </Pressable>
-              <Pressable testID="filter-all" class="items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'all' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('all')">
-                <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + formatCount(counts().total) + ')'" />
-              </Pressable>
-            </View>
+            <!-- Row 2: Horizontal Trackpad-Scrollable Status Tabs -->
+            <ScrollView horizontal testID="issues-status-scroll" :showsHorizontalScrollIndicator="false" class="h-[26px]">
+              <View class="flex-row gap-[5px] items-center pr-[6px]">
+                <Pressable testID="filter-unresolved" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'unresolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('unresolved')">
+                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? 'color: #ffffff' : 'color: label'" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
+                </Pressable>
+                <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'snoozed' ? 'background-color: #7c3aed; border-color: #7c3aed' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('snoozed')">
+                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? 'color: #ffffff' : 'color: label'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
+                </Pressable>
+                <Pressable testID="filter-resolved" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'resolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('resolved')">
+                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? 'color: #ffffff' : 'color: label'" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
+                </Pressable>
+                <Pressable testID="filter-ignored" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'ignored' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('ignored')">
+                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? 'color: #ffffff' : 'color: label'" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
+                </Pressable>
+                <Pressable testID="filter-all" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'all' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('all')">
+                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + formatCount(counts().total) + ')'" />
+                </Pressable>
+              </View>
+            </ScrollView>
 
-            <!-- Row 3: Severity Filter + Sort + Digest + Resolve -->
-            <View class="flex-row gap-[6px] items-center justify-between">
-              <View class="flex-row gap-[4px] items-center">
-                <Pressable class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? 'background-color: #e11d4820; border-color: #e11d48' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
-                  <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? 'color: #e11d48' : 'color: secondaryLabel'" :text="'Fatal'" />
-                </Pressable>
-                <Pressable class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? 'background-color: #ea580c20; border-color: #ea580c' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
-                  <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? 'color: #ea580c' : 'color: secondaryLabel'" :text="'Error'" />
-                </Pressable>
-                <Pressable class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
-                  <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warn'" />
-                </Pressable>
+            <!-- Row 3: Horizontal Trackpad-Scrollable Severity + Sort + Digest + Resolve -->
+            <ScrollView horizontal testID="issues-tools-scroll" :showsHorizontalScrollIndicator="false" class="h-[24px]">
+              <View class="flex-row gap-[6px] items-center pr-[6px]">
+                <View class="flex-row gap-[4px] items-center shrink-0">
+                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? 'background-color: #e11d4820; border-color: #e11d48' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
+                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? 'color: #e11d48' : 'color: secondaryLabel'" :text="'Fatal'" />
+                  </Pressable>
+                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? 'background-color: #ea580c20; border-color: #ea580c' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
+                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? 'color: #ea580c' : 'color: secondaryLabel'" :text="'Error'" />
+                  </Pressable>
+                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
+                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warn'" />
+                  </Pressable>
+                </View>
+                <View class="shrink-0 h-[14px] w-[1px]" style="background-color: separator" />
+                <View class="flex-row gap-[4px] items-center shrink-0">
+                  <Pressable testID="sort-toggle" class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
+                    <Text class="font-medium text-[10px] text-center" style="color: label" :text="sortByLabel()" />
+                  </Pressable>
+                  <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="shrink-0 flex-row gap-[4px] items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
+                    <Icon :if="digestCopied()" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
+                    <Icon :if="!digestCopied()" symbol="doc.on.clipboard" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
+                    <Text class="font-medium text-[10px] text-center" :style="digestCopied() ? 'color: #059669' : 'color: label'" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
+                  </Pressable>
+                  <Pressable
+                    :if="unresolvedVisibleCount() > 0"
+                    class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]"
+                    :style="bulkConfirm() ? 'background-color: #e11d48; border-color: #e11d48' : 'border-color: separator; background-color: controlBackground'"
+                    @click="resolveAllVisible()"
+                  >
+                    <Text class="font-semibold text-[10px] text-center" :style="bulkConfirm() ? 'color: #ffffff' : 'color: label'" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
+                  </Pressable>
+                </View>
               </View>
-              <View class="flex-row gap-[4px] items-center">
-                <Pressable testID="sort-toggle" class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
-                  <Text class="font-medium text-[10px] text-center" style="color: label" :text="sortByLabel()" />
-                </Pressable>
-                <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="flex-row gap-[4px] items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
-                  <Icon :if="digestCopied()" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
-                  <Icon :if="!digestCopied()" symbol="doc.on.clipboard" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
-                  <Text class="font-medium text-[10px] text-center" :style="digestCopied() ? 'color: #059669' : 'color: label'" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
-                </Pressable>
-                <Pressable
-                  :if="unresolvedVisibleCount() > 0"
-                  class="items-center justify-center px-[7px] h-[22px] border rounded-[6px]"
-                  :style="bulkConfirm() ? 'background-color: #e11d48; border-color: #e11d48' : 'border-color: separator; background-color: controlBackground'"
-                  @click="resolveAllVisible()"
-                >
-                  <Text class="font-semibold text-[10px] text-center" :style="bulkConfirm() ? 'color: #ffffff' : 'color: label'" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
-                </Pressable>
-              </View>
-            </View>
+            </ScrollView>
           </View>
 
           <ScrollView class="flex-1">
