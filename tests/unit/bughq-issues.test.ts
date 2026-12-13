@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { compileScreenFile } from '@stacksjs/stx/native'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
@@ -183,6 +184,17 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(mobileIssues).toContain('<BugIssueMeta')
 
     expect(webAutofix).toContain('<BugAiAssist')
+  })
+
+  it('compiles native macOS Main.stx to Craft IR with SplitView and autosaveName', async () => {
+    const compiled = await compileScreenFile(join(ROOT, 'resources/native/desktop/Main.stx'), {
+      componentsDir: join(ROOT, 'resources/components'),
+      platform: 'macos',
+    })
+    const serialized = JSON.stringify(compiled.document)
+    expect(serialized).toContain('"type":"SplitView"')
+    expect(serialized).toContain('"autosaveName":"bughq-issues-split"')
+    expect(serialized).toContain('"dividerStyle":"thin"')
   })
 
   it('builds structured AI prompt API payloads for GET /api/issues/{issueId}/prompt', () => {
