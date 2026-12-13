@@ -345,6 +345,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false
   try {
     const clip = craftHandle()?.clipboard
+    if (typeof clip?.write === 'function') {
+      await clip.write(value)
+      return true
+    }
     if (typeof clip?.setString === 'function') {
       await clip.setString(value)
       return true
