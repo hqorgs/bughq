@@ -109,6 +109,7 @@ export interface BugIssue {
   count: number
   firstSeen: string | null
   lastSeen: string | null
+  snoozedUntil?: string | null
   usersAffected?: number
 }
 
@@ -547,16 +548,22 @@ async function apiPost(host: string, path: string, readKey: string, payload: Rec
 }
 
 export function normalizeIssue(raw: Record<string, unknown>): BugIssue {
+  const rawStatus = String(raw.status ?? 'unresolved').toLowerCase()
+  const rawSnoozed = raw.snoozed_until ? String(raw.snoozed_until) : (raw.snoozedUntil ? String(raw.snoozedUntil) : null)
+  const snoozeTs = rawSnoozed ? Date.parse(rawSnoozed) : Number.NaN
+  const isActivelySnoozed = Number.isFinite(snoozeTs) && snoozeTs > Date.now()
+  const status = rawStatus === 'unresolved' && isActivelySnoozed ? 'snoozed' : rawStatus
   return {
     id: String(raw.id ?? ''),
     title: String(raw.title ?? 'Untitled error'),
     culprit: String(raw.culprit ?? ''),
     errorType: String(raw.error_type ?? raw.errorType ?? 'Error'),
     level: String(raw.level ?? 'error').toLowerCase(),
-    status: String(raw.status ?? 'unresolved').toLowerCase(),
+    status,
     count: Number(raw.count ?? 1) || 0,
     firstSeen: raw.first_seen ? String(raw.first_seen) : (raw.firstSeen ? String(raw.firstSeen) : null),
     lastSeen: raw.last_seen ? String(raw.last_seen) : (raw.lastSeen ? String(raw.lastSeen) : null),
+    ...(rawSnoozed ? { snoozedUntil: rawSnoozed } : {}),
     usersAffected: raw.users_affected != null ? Number(raw.users_affected) || 0 : undefined,
   }
 }

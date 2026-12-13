@@ -453,16 +453,32 @@ async function listProjectIssues(request: any): Promise<Response> {
   if (!access.ok)
     return json({ error: access.error }, access.status)
   const status = request.query?.status
-  const cols = 'id, title, culprit, error_type, level, status, count, first_seen, last_seen'
-  const issues = status
-    ? await db.unsafe(
-        `SELECT ${cols} FROM issues WHERE project_id = $1 AND status = $2 ORDER BY last_seen DESC LIMIT 100`,
-        [projectId, status],
-      )
-    : await db.unsafe(
-        `SELECT ${cols} FROM issues WHERE project_id = $1 ORDER BY last_seen DESC LIMIT 100`,
-        [projectId],
-      )
+  const cols = 'id, title, culprit, error_type, level, status, count, first_seen, last_seen, snoozed_until'
+  let issues: any[] | null = null
+  if (status === 'snoozed') {
+    issues = await db.unsafe(
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND snoozed_until IS NOT NULL AND snoozed_until > NOW() ORDER BY last_seen DESC LIMIT 100`,
+      [projectId],
+    )
+  }
+  else if (status === 'unresolved') {
+    issues = await db.unsafe(
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND status = 'unresolved' AND (snoozed_until IS NULL OR snoozed_until <= NOW()) ORDER BY last_seen DESC LIMIT 100`,
+      [projectId],
+    )
+  }
+  else if (status) {
+    issues = await db.unsafe(
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND status = $2 ORDER BY last_seen DESC LIMIT 100`,
+      [projectId, status],
+    )
+  }
+  else {
+    issues = await db.unsafe(
+      `SELECT ${cols} FROM issues WHERE project_id = $1 ORDER BY last_seen DESC LIMIT 100`,
+      [projectId],
+    )
+  }
   return json({ issues: issues ?? [] })
 }
 
