@@ -2,7 +2,9 @@ import type { LocalDiscoverySnapshot } from './desktop-sync'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
+  buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildMarkdownBugReport,
   computeHealthScore,
   extractEventContext,
   formatCount,
@@ -49,7 +51,9 @@ export interface LocalSourceSnippetResult {
 export {
   buildAiCliCommand,
   buildAiFixPrompt,
+  buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildMarkdownBugReport,
   computeHealthScore,
   extractEventContext,
   formatCount,

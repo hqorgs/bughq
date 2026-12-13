@@ -69,6 +69,20 @@ export interface ParsedEventContext {
   sdkLabel: string
 }
 
+export interface AiPromptSourceSnippet {
+  displayPath: string
+  language?: string
+  line: number
+  lines: Array<{ number: number, text: string, isError?: boolean }>
+}
+
+export interface AiPromptBlame {
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime?: string
+}
+
 export interface AiPromptInput {
   issue: Pick<SharedIssue, 'id' | 'title' | 'culprit' | 'errorType' | 'level' | 'status' | 'count' | 'firstSeen' | 'lastSeen'>
   event?: SharedIssueEvent | null
@@ -76,6 +90,8 @@ export interface AiPromptInput {
   projectSlug?: string
   localPath?: string
   issueUrl?: string
+  sourceSnippet?: AiPromptSourceSnippet | null
+  blame?: AiPromptBlame | null
 }
 
 export type PreferredEditor = 'cursor' | 'vscode' | 'zed' | 'antigravity'
@@ -460,7 +476,7 @@ export function buildEditorFileUrl(
 }
 
 export function buildAiFixPrompt(input: AiPromptInput): string {
-  const { issue, event, projectName, projectSlug, localPath, issueUrl } = input
+  const { issue, event, projectName, projectSlug, localPath, issueUrl, sourceSnippet, blame } = input
   const stack = event?.stackTrace || ''
   const exceptions = parseStackTrace(stack, issue.errorType, event?.message || issue.title)
   const primary = topAppFrame(exceptions)
@@ -489,6 +505,29 @@ export function buildAiFixPrompt(input: AiPromptInput): string {
   }
   if (issueUrl)
     lines.push(`- BugHQ URL: ${issueUrl}`)
+
+  if (blame?.shortHash) {
+    lines.push(
+      '',
+      '## Suspect Commit (Exact Line Git Blame)',
+      `- Commit: \`${blame.shortHash}\` by ${blame.author}${blame.relativeTime ? ` (${blame.relativeTime})` : ''}`,
+      `- Summary: ${blame.summary}`,
+    )
+  }
+
+  if (sourceSnippet && sourceSnippet.lines.length > 0) {
+    const lang = sourceSnippet.language && sourceSnippet.language !== 'plain' ? sourceSnippet.language : ''
+    const rendered = sourceSnippet.lines
+      .map(ln => `${ln.isError ? '>' : ' '} ${String(ln.number).padStart(4, ' ')} | ${ln.text}`)
+      .join('\n')
+    lines.push(
+      '',
+      `## Crashing Source (${sourceSnippet.displayPath}:${sourceSnippet.line})`,
+      `\`\`\`${lang}`,
+      rendered,
+      '```',
+    )
+  }
 
   if (ctx.metaRows.length > 0) {
     lines.push('', '## Latest Event Context')
@@ -520,6 +559,85 @@ export function buildAiFixPrompt(input: AiPromptInput): string {
     '4. Run the relevant tests and report the root cause and verification results.',
   )
 
+  return lines.join('\n')
+}
+
+function shellEscapeSingle(value: string): string {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`
+}
+
+const REDACTED_HEADER_RE = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token|x-csrf-token)$/i
+
+/**
+ * Build a safe, copy-pasteable `curl` replay command from an event's captured
+ * URL and optional HTTP request context (always redacting auth/cookie headers).
+ */
+export function buildCurlReplayCommand(event: SharedIssueEvent | null | undefined): string {
+  if (!event)
+    return ''
+  const meta = safeParseJson(event.metadata)
+  const contexts = meta?.contexts && typeof meta.contexts === 'object' ? meta.contexts as Record<string, unknown> : null
+  const reqCtx = contexts?.request && typeof contexts.request === 'object'
+    ? contexts.request as Record<string, unknown>
+    : (meta?.request && typeof meta.request === 'object' ? meta.request as Record<string, unknown> : null)
+
+  const rawUrl = String(reqCtx?.url || event.url || '').trim()
+  if (!/^https?:\/\//i.test(rawUrl))
+    return ''
+
+  const method = String(reqCtx?.method || 'GET').trim().toUpperCase() || 'GET'
+  const parts: string[] = ['curl']
+  if (method !== 'GET')
+    parts.push('-X', method)
+
+  const rawHeaders = reqCtx?.headers
+  if (rawHeaders && typeof rawHeaders === 'object' && !Array.isArray(rawHeaders)) {
+    for (const [k, v] of Object.entries(rawHeaders as Record<string, unknown>)) {
+      if (!k || v == null)
+        continue
+      const val = REDACTED_HEADER_RE.test(k) ? '<redacted>' : String(v)
+      parts.push('-H', shellEscapeSingle(`${k}: ${val}`))
+    }
+  }
+
+  const rawBody = reqCtx?.data ?? reqCtx?.body
+  if (rawBody != null && method !== 'GET' && method !== 'HEAD') {
+    const serialized = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody)
+    if (serialized)
+      parts.push('--data-raw', shellEscapeSingle(serialized.slice(0, 2000)))
+  }
+
+  parts.push(shellEscapeSingle(rawUrl))
+  return parts.join(' ')
+}
+
+/**
+ * Build a concise Markdown bug report suitable for GitHub Issues, Linear, or Slack.
+ */
+export function buildMarkdownBugReport(input: AiPromptInput): string {
+  const { issue, event, projectName, projectSlug, issueUrl, blame } = input
+  const stack = event?.stackTrace || ''
+  const lines: string[] = [
+    `### ${issue.errorType || 'Error'}: ${issue.title}`,
+    '',
+    `| Field | Value |`,
+    `| --- | --- |`,
+    `| Project | ${projectName || projectSlug || '-'} |`,
+    `| Level | ${(issue.level || 'error').toUpperCase()} |`,
+    `| Status | ${issue.status || 'unresolved'} |`,
+    `| Occurrences | ${issue.count} |`,
+    `| Culprit | \`${issue.culprit || '-'}\` |`,
+  ]
+  if (event?.environment)
+    lines.push(`| Environment | ${event.environment} |`)
+  if (event?.release)
+    lines.push(`| Release | \`${event.release}\` |`)
+  if (blame?.shortHash)
+    lines.push(`| Suspect Commit | \`${blame.shortHash}\` (${blame.author}): ${blame.summary} |`)
+  if (issueUrl)
+    lines.push(`| BugHQ | ${issueUrl} |`)
+  if (stack)
+    lines.push('', '```', stack.split('\n').slice(0, 25).join('\n'), '```')
   return lines.join('\n')
 }
 

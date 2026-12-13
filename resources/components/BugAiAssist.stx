@@ -12,6 +12,8 @@ export const compact = Boolean($props.compact)
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
+  buildMarkdownBugReport,
+  fetchLocalSourceSnippet,
   getPreferredEditor,
   openExternalUrl,
   openFileInEditor,
@@ -82,8 +84,32 @@ async function copyPrompt(): Promise<void> {
   const input = promptInput()
   if (!input)
     return
-  if (await copyToClipboard(buildAiFixPrompt(input)))
+  const fr = primaryFrame()
+  const snippet = fr?.file
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 5).catch(() => null)
+    : null
+  const prompt = buildAiFixPrompt({
+    ...input,
+    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null } : {}),
+  })
+  if (await copyToClipboard(prompt))
     flashCopied('prompt')
+}
+
+async function copyReport(): Promise<void> {
+  const input = promptInput()
+  if (!input)
+    return
+  const fr = primaryFrame()
+  const snippet = fr?.file
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 3).catch(() => null)
+    : null
+  const md = buildMarkdownBugReport({
+    ...input,
+    ...(snippet?.blame ? { blame: snippet.blame } : {}),
+  })
+  if (await copyToClipboard(md))
+    flashCopied('report')
 }
 
 async function copyCli(tool: 'claude' | 'codex'): Promise<void> {
@@ -116,10 +142,16 @@ function openWebAutofix(): void {
       <Icon symbol="sparkles" class="h-[12px] w-[12px]" style="color: #7c3aed" />
       <Text class="font-bold text-[11px]" style="color: label" :text="'AI ISSUE RESOLUTION'" />
     </View>
-    <Pressable :if="propIssueUrl()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #7c3aed1a" @click="openWebAutofix()">
-      <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" style="color: #7c3aed" />
-      <Text class="font-semibold text-[10px] text-center" style="color: #7c3aed" :text="'PR Autofix'" />
-    </Pressable>
+    <View class="flex-row gap-[4px] items-center">
+      <Pressable class="flex-row gap-[4px] items-center px-[7px] h-[22px] border rounded-full" style="border-color: separator; background-color: controlBackground" @click="copyReport()">
+        <Icon :symbol="copiedKind() === 'report' ? 'checkmark' : 'doc.text'" class="h-[9px] w-[9px]" :style="copiedKind() === 'report' ? 'color: #059669' : 'color: secondaryLabel'" />
+        <Text class="font-medium text-[10px] text-center" :style="copiedKind() === 'report' ? 'color: #059669' : 'color: secondaryLabel'" :text="copiedKind() === 'report' ? 'Copied' : 'Markdown'" />
+      </Pressable>
+      <Pressable :if="propIssueUrl()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #7c3aed1a" @click="openWebAutofix()">
+        <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" style="color: #7c3aed" />
+        <Text class="font-semibold text-[10px] text-center" style="color: #7c3aed" :text="'PR Autofix'" />
+      </Pressable>
+    </View>
   </View>
 
   <View class="flex-row gap-[6px]">
@@ -187,6 +219,14 @@ function openWebAutofix(): void {
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
       <span :text="copiedKind() === 'codex' ? 'Copied' : 'Codex CLI'"></span>
+    </button>
+    <button
+      type="button"
+      class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
+      @click="copyReport()"
+    >
+      <span class="inline-block h-3.5 w-3.5 i-hugeicons-file-01" aria-hidden="true"></span>
+      <span :text="copiedKind() === 'report' ? 'Copied' : 'Markdown'"></span>
     </button>
     <button
       :if="hasCrashingFile()"

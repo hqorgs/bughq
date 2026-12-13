@@ -5,7 +5,9 @@ import { compileScreenFile } from '@stacksjs/stx/native'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
+  buildCurlReplayCommand,
   buildEditorFileUrl,
+  buildMarkdownBugReport,
   computeHealthScore,
   extractEventContext,
   formatCount,
@@ -157,8 +159,51 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
       .toBe('cursor://file/Users/dev/stacks/src/resource.ts:142:18')
     expect(buildEditorFileUrl('vscode', '/Users/dev/stacks/src/resource.ts', '142'))
       .toBe('vscode://file/Users/dev/stacks/src/resource.ts:142')
-    expect(buildEditorFileUrl('zed', '/Users/dev/stacks/src/resource.ts', '142'))
-      .toBe('zed://file/Users/dev/stacks/src/resource.ts:142')
+    expect(buildEditorFileUrl('zed', '/Users/chris/Code/stacks/src/resource.ts', '142'))
+      .toBe('zed://file/Users/chris/Code/stacks/src/resource.ts:142')
+
+    const enrichedPrompt = buildAiFixPrompt({
+      issue,
+      event,
+      blame: { shortHash: 'a1b2c3d', author: 'Chris', summary: 'refactor serializer', relativeTime: '2h ago' },
+      sourceSnippet: {
+        displayPath: '~/Code/stacks/src/resource.ts',
+        language: 'typescript',
+        line: 142,
+        lines: [{ number: 141, text: 'if (depth > max)' }, { number: 142, text: 'throw new RangeError()', isError: true }],
+      },
+    })
+    expect(enrichedPrompt).toContain('## Suspect Commit (Exact Line Git Blame)')
+    expect(enrichedPrompt).toContain('`a1b2c3d` by Chris')
+    expect(enrichedPrompt).toContain('## Crashing Source (~/Code/stacks/src/resource.ts:142)')
+    expect(enrichedPrompt).toContain('>  142 | throw new RangeError()')
+
+    const mdReport = buildMarkdownBugReport({ issue, event, issueUrl: 'https://bughq.org/issue/iss_99' })
+    expect(mdReport).toContain('### RangeError:')
+    expect(mdReport).toContain('| Occurrences | 5 |')
+
+    const curl = buildCurlReplayCommand({
+      ...event,
+      url: 'https://api.example.com/v1/orders',
+      metadata: {
+        contexts: {
+          request: {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: 'Bearer super-secret-token',
+              Cookie: 'session=secret',
+            },
+            body: { orderId: 42 },
+          },
+        },
+      },
+    })
+    expect(curl).toContain('curl -X POST')
+    expect(curl).toContain('Authorization: <redacted>')
+    expect(curl).toContain('Cookie: <redacted>')
+    expect(curl).not.toContain('super-secret-token')
+    expect(curl).toContain('https://api.example.com/v1/orders')
   })
 
   it('gives an actionable error when triaging with a read-only key and prefers triageToken when present', async () => {
