@@ -30,7 +30,7 @@ jobs:
 
       - name: Setup Pantry and Apple signing
         id: pantry
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           token: ${{ secrets.PANTRY_TOKEN }}
@@ -91,11 +91,18 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "dmg=$dmg_out" >> "$GITHUB_OUTPUT"
 
-      - name: Publish to Pantry binary registry
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+      - name: Publish to Pantry binary registry and GitHub Release
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           token: ${{ secrets.PANTRY_TOKEN }}
+          release: 'true'
+          release-tag: v${{ steps.build.outputs.version }}
+          release-make-latest: auto
+          release-files: ${{ steps.build.outputs.dmg }}
+          release-checksums: 'true'
+          release-changelog: auto
+          release-token: ${{ secrets.GITHUB_TOKEN }}
           release-pantry: 'true'
           release-pantry-domain: bughq.org
           release-pantry-artifact: ${{ steps.build.outputs.dmg }}

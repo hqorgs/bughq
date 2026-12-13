@@ -16,7 +16,7 @@ const config: DesktopConfig = {
     bundleId: 'org.bughq.app',
     teamId: envVars.APPLE_TEAM_ID || '3JJRNQW6B7',
     version: envVars.MACOS_APP_VERSION || '1.0.0',
-    buildNumber: envVars.APPLE_BUILD_NUMBER || '5',
+    buildNumber: envVars.APPLE_BUILD_NUMBER || '6',
     minimumSystemVersion: '13.0',
     category: 'public.app-category.developer-tools',
     url: envVars.BUGHQ_URL || 'https://bughq.org',

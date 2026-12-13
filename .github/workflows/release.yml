@@ -12,6 +12,11 @@ on:
         description: Release tag (e.g. v1.0.0 or v1.0.0-build.1)
         required: true
         type: string
+      build-number:
+        description: Optional explicit App Store Connect build number (defaults to GITHUB_RUN_NUMBER + 10)
+        required: false
+        default: ''
+        type: string
       upload-stores:
         description: Upload signed macOS .pkg and iOS .ipa to App Store Connect & TestFlight
         required: false
@@ -49,6 +54,7 @@ jobs:
       - id: resolve
         env:
           RAW_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+          INPUT_BUILD_NUMBER: ${{ github.event.inputs.build-number }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_UPLOAD_STORES: ${{ github.event.inputs.upload-stores }}
           INPUT_PUBLISH_PANTRY: ${{ github.event.inputs.publish-pantry }}
@@ -57,7 +63,7 @@ jobs:
             v*[!a-zA-Z0-9.+-]*|'') echo "Invalid release tag: $RAW_TAG" >&2; exit 1 ;;
           esac
           version="${RAW_TAG#v}"
-          build_number="${GITHUB_RUN_NUMBER}"
+          build_number="${INPUT_BUILD_NUMBER:-$((GITHUB_RUN_NUMBER + 10))}"
           if printf '%s' "$version" | grep -q -- '-build\.'; then
             build_number="${version##*-build.}"
             version="${version%%-build.*}"
@@ -111,7 +117,7 @@ jobs:
 
       - name: Setup Pantry and Developer ID signing
         id: pantry_dev
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           apple-signing: ${{ steps.flags.outputs.has_dev_id }}
@@ -184,7 +190,7 @@ jobs:
 
       - name: Publish signed macOS app to Pantry binary registry
         if: steps.flags.outputs.has_dev_id == 'true' && steps.flags.outputs.has_asc == 'true' && steps.flags.outputs.has_pantry_token == 'true' && needs.meta.outputs.publish_pantry == 'true'
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           token: ${{ secrets.PANTRY_TOKEN }}
@@ -197,7 +203,7 @@ jobs:
       - name: Setup Mac App Store signing via Pantry
         id: pantry_mas
         if: steps.flags.outputs.has_store_signing == 'true'
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           apple-signing: 'true'
@@ -232,7 +238,7 @@ jobs:
 
       - name: Deliver macOS .pkg to App Store Connect & TestFlight via Pantry
         if: steps.mas_pkg.outputs.pkg != '' && steps.flags.outputs.has_asc == 'true' && needs.meta.outputs.upload_stores == 'true'
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           release-app-store: 'true'
@@ -242,6 +248,8 @@ jobs:
           release-app-store-version: ${{ needs.meta.outputs.version }}
           release-app-store-build-number: ${{ needs.meta.outputs.build_number }}
           release-app-store-validate-only: 'false'
+          release-app-store-testflight-group: Team
+          release-app-store-whats-new: 'BugHQ ${{ needs.meta.outputs.version }} (build ${{ needs.meta.outputs.build_number }})'
           release-app-store-api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           release-app-store-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           release-app-store-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
@@ -283,7 +291,7 @@ jobs:
 
       - name: Setup Pantry and iOS signing
         id: pantry
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           apple-signing: ${{ steps.flags.outputs.has_signing }}
@@ -372,7 +380,7 @@ jobs:
 
       - name: Deliver iOS IPA to App Store Connect & TestFlight via Pantry
         if: steps.archive.outputs.ipa != '' && steps.flags.outputs.has_asc == 'true' && needs.meta.outputs.upload_stores == 'true'
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           release-app-store: 'true'
@@ -400,11 +408,17 @@ jobs:
   publish:
     name: Publish GitHub Release via Pantry
     needs: [meta, macos, ios]
+    if: always() && needs.meta.result == 'success' && (needs.macos.result == 'success' || needs.ios.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
 
       - name: Download macOS artifacts
         uses: actions/download-artifact@v4
@@ -420,12 +434,16 @@ jobs:
           path: release-artifacts
         continue-on-error: true
 
+      - name: List staged release artifacts
+        run: ls -la release-artifacts || true
+
       - name: Publish GitHub Release via Pantry
-        uses: pantry-pm/pantry/packages/action@cad6958a0d5c53c968571e142f483d924b037fa4
+        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           release: 'true'
           release-tag: ${{ needs.meta.outputs.tag }}
+          release-make-latest: auto
           release-files: |
             release-artifacts/*
           release-checksums: 'true'
