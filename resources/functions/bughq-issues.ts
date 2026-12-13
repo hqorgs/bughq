@@ -78,7 +78,7 @@ export interface AiPromptInput {
   issueUrl?: string
 }
 
-export type PreferredEditor = 'cursor' | 'vscode' | 'zed'
+export type PreferredEditor = 'cursor' | 'vscode' | 'zed' | 'antigravity'
 
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso)
@@ -376,6 +376,8 @@ export function buildEditorFileUrl(
     return `cursor://file/${resolved.replace(/^\/+/, '')}${suffix}`
   if (editor === 'zed')
     return `zed://file/${resolved.replace(/^\/+/, '')}${suffix}`
+  if (editor === 'antigravity')
+    return `antigravity://file/${resolved.replace(/^\/+/, '')}${suffix}`
   return `vscode://file/${resolved.replace(/^\/+/, '')}${suffix}`
 }
 

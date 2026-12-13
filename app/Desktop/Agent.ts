@@ -2,6 +2,9 @@ import type { WebviewAgentModule } from '@stacksjs/desktop-build'
 import type { DeepLinkIntent } from './profiles'
 import process from 'node:process'
 import { createProfileManager, maskKey, normalizeHost, parseDeepLink } from './profiles'
+import { defaultScanRoots } from './local-discovery'
+import { openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
+import type { PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export interface BugHqDesktopAgentOptions {
   dataDir: string
@@ -400,6 +403,45 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
       catch (err) {
         return json({ error: err instanceof Error ? err.message : 'Could not load issue details.' }, 502)
       }
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/source/snippet') {
+      const payload = await request.json().catch(() => null) as { file?: string, line?: number, localPath?: string, contextLines?: number } | null
+      const file = String(payload?.file ?? '').trim()
+      if (!file)
+        return json({ error: 'file is required.' }, 400)
+      const snippet = readLocalSourceSnippet({
+        file,
+        line: Number(payload?.line ?? 1) || 1,
+        localPath: payload?.localPath,
+        contextLines: payload?.contextLines,
+        allowedRoots: defaultScanRoots(),
+      })
+      if (!snippet)
+        return json({ found: false }, 404)
+      return json({ found: true, snippet })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/editor/open') {
+      const payload = await request.json().catch(() => null) as {
+        editor?: PreferredEditor
+        file?: string
+        line?: number | string | null
+        col?: number | string | null
+        localPath?: string
+      } | null
+      const file = String(payload?.file ?? '').trim()
+      if (!file)
+        return json({ error: 'file is required.' }, 400)
+      const result = openLocalSourceInEditor({
+        editor: payload?.editor,
+        file,
+        line: payload?.line,
+        col: payload?.col,
+        localPath: payload?.localPath,
+        allowedRoots: defaultScanRoots(),
+      })
+      return json(result, result.ok ? 200 : 404)
     }
 
     return json({ error: 'not_found' }, 404)

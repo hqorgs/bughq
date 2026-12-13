@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
+import { openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
+import type { PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
 
@@ -756,6 +758,55 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         ...(typeof payload?.refreshIntervalSec === 'number' ? { refreshIntervalSec: payload.refreshIntervalSec } : {}),
       })
       return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/source/snippet') {
+      const payload = await request.json().catch(() => null) as { file?: string, line?: number, localPath?: string, contextLines?: number } | null
+      const file = String(payload?.file ?? '').trim()
+      if (!file)
+        return jsonResponse({ error: 'file is required.' }, 400)
+      const snapshot = buildSnapshot(false)
+      const allowedRoots = [
+        ...snapshot.scanRoots,
+        ...snapshot.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
+      ]
+      const snippet = readLocalSourceSnippet({
+        file,
+        line: Number(payload?.line ?? 1) || 1,
+        localPath: payload?.localPath,
+        contextLines: payload?.contextLines,
+        allowedRoots,
+      })
+      if (!snippet)
+        return jsonResponse({ found: false }, 404)
+      return jsonResponse({ found: true, snippet })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/editor/open') {
+      const payload = await request.json().catch(() => null) as {
+        editor?: PreferredEditor
+        file?: string
+        line?: number | string | null
+        col?: number | string | null
+        localPath?: string
+      } | null
+      const file = String(payload?.file ?? '').trim()
+      if (!file)
+        return jsonResponse({ error: 'file is required.' }, 400)
+      const snapshot = buildSnapshot(false)
+      const allowedRoots = [
+        ...snapshot.scanRoots,
+        ...snapshot.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
+      ]
+      const result = openLocalSourceInEditor({
+        editor: payload?.editor,
+        file,
+        line: payload?.line,
+        col: payload?.col,
+        localPath: payload?.localPath,
+        allowedRoots,
+      })
+      return jsonResponse(result, result.ok ? 200 : 404)
     }
 
     return jsonResponse({ error: 'not_found' }, 404)

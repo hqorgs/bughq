@@ -17,6 +17,7 @@ import type { PreferredEditor } from '../functions/bughq-issues'
 import {
   deleteLocalProject,
   fetchLocalDiscoverySnapshot,
+  isLocalDesktopAgentAvailable,
   notifyOtherWindows,
   openNativeSettingsWindow,
   postSaveLocalProject,
@@ -25,6 +26,16 @@ import {
   saveDesktopDiscoverySettings,
   writeCraftStorage,
 } from './desktop-sync'
+import type { HighlightedCodeLine, HighlightLanguage } from '../functions/bughq-highlight'
+
+export interface LocalSourceSnippetResult {
+  resolvedPath: string
+  displayPath: string
+  language: HighlightLanguage
+  line: number
+  startLine: number
+  lines: HighlightedCodeLine[]
+}
 
 export {
   buildAiCliCommand,
@@ -118,7 +129,7 @@ const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
 
 export function getPreferredEditor(): PreferredEditor {
   const raw = readCraftStorage(EDITOR_KEY)
-  if (raw === 'vscode' || raw === 'zed' || raw === 'cursor')
+  if (raw === 'vscode' || raw === 'zed' || raw === 'antigravity' || raw === 'cursor')
     return raw
   return 'cursor'
 }
@@ -127,8 +138,67 @@ export function setPreferredEditor(editor: PreferredEditor): void {
   writeCraftStorage(EDITOR_KEY, editor)
 }
 
+function canCallLocalDesktopEndpoints(): boolean {
+  if (isLocalDesktopAgentAvailable())
+    return true
+  try {
+    if (typeof location !== 'undefined' && /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(location.origin))
+      return true
+  }
+  catch {}
+  return false
+}
+
+export async function fetchLocalSourceSnippet(
+  filePath: string,
+  line?: string | number | null,
+  localPath?: string,
+  contextLines = 5,
+): Promise<LocalSourceSnippetResult | null> {
+  if (!filePath || !canCallLocalDesktopEndpoints())
+    return null
+  try {
+    const res = await fetch('/__desktop/source/snippet', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        file: filePath,
+        line: Number(line) || 1,
+        localPath: localPath || undefined,
+        contextLines,
+      }),
+    })
+    if (!res.ok)
+      return null
+    const body = await res.json().catch(() => null) as { found?: boolean, snippet?: LocalSourceSnippetResult } | null
+    return body?.found && body.snippet ? body.snippet : null
+  }
+  catch {
+    return null
+  }
+}
+
 export function openFileInEditor(filePath: string, line?: string | null, col?: string | null, localPath?: string): boolean {
-  const url = buildEditorFileUrl(getPreferredEditor(), filePath, line, col, localPath)
+  const editor = getPreferredEditor()
+  if (filePath && canCallLocalDesktopEndpoints()) {
+    void fetch('/__desktop/editor/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ editor, file: filePath, line, col, localPath }),
+    }).then((res) => {
+      if (!res.ok) {
+        const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
+        if (fallbackUrl)
+          openExternalUrl(fallbackUrl)
+      }
+    }).catch(() => {
+      const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
+      if (fallbackUrl)
+        openExternalUrl(fallbackUrl)
+    })
+    return true
+  }
+  const url = buildEditorFileUrl(editor, filePath, line, col, localPath)
   if (!url)
     return false
   openExternalUrl(url)
