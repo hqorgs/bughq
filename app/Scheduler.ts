@@ -1,5 +1,6 @@
 import process from 'node:process'
 import { schedule } from '@stacksjs/scheduler'
+import { sweepCronMonitors } from './Monitors/monitors'
 
 /**
  * **Scheduler**
@@ -10,9 +11,13 @@ import { schedule } from '@stacksjs/scheduler'
  * @see https://docs.stacksjs.com/scheduling
  */
 export default function () {
-  // No recurring jobs currently scheduled; config/cloud.ts sets
-  // `scheduler: false` so production does not keep an idle Bun scheduler
-  // process (~143 MB RSS) resident for boilerplate jobs.
+  // Opt-in via BUGHQ_ENABLE_SCHEDULER=1 so low-RAM hosts can keep scheduler: false,
+  // while full observability deploys sweep missed/timed-out Cron Monitors every minute.
+  if (process.env.BUGHQ_ENABLE_SCHEDULER === '1') {
+    schedule.call(async () => {
+      await sweepCronMonitors()
+    }).everyMinute()
+  }
 }
 
 process.on('SIGINT', () => {

@@ -24,6 +24,8 @@ import { isDesktopPlatform, isNativePlatform, nativeCulprit, nativeFingerprintPa
 import { buildMetadata, clip, col255, headerIngestKey, MAX_MESSAGE, MAX_STACK, parseBatchEnvelope, parseIngestEnvelope } from '../Errors/payload'
 import { buildDesktopSdkScript } from '../Errors/desktop-sdk'
 import { scrubDesktopText, scrubValue } from '../Errors/scrub'
+import { recordCronCheckin } from '../Monitors/monitors'
+import { normalizeTransaction, recordTransaction } from '../Performance/tracing'
 import { sessionFromEvent } from '../Releases/health'
 import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
@@ -655,6 +657,28 @@ async function sentryEnvelopeIngest(request: any): Promise<Response> {
       const sess = normalizeSentrySession(item.json)
       if (sess)
         sessions.push(sess)
+    }
+    else if (kind === 'transaction' && item.json) {
+      const tx = normalizeTransaction(item.json)
+      if (tx) {
+        await recordTransaction(projectId, tx).catch(err => console.error('[sentry-envelope] transaction failed:', err instanceof Error ? err.message : err))
+        accepted++
+      }
+    }
+    else if (kind === 'check_in' && item.json) {
+      const slug = String(item.json.monitor_slug ?? '').trim()
+      if (slug) {
+        const st = String(item.json.status ?? 'ok').toLowerCase()
+        await recordCronCheckin(projectId, slug, {
+          status: st === 'in_progress' ? 'in_progress' : (st === 'error' ? 'error' : 'ok'),
+          durationMs: item.json.duration != null ? Number(item.json.duration) * 1000 : null,
+          environment: item.json.environment,
+          schedule: item.json.monitor_config?.schedule?.value,
+          timezone: item.json.monitor_config?.timezone,
+          payload: item.json,
+        }).catch(err => console.error('[sentry-envelope] check_in failed:', err instanceof Error ? err.message : err))
+        accepted++
+      }
     }
   }
 
