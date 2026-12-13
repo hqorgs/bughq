@@ -45,24 +45,29 @@ async function sha256File(filePath: string): Promise<string> {
 
 async function main() {
   const configMod = await import(resolve(root, 'config/desktop.ts'))
+  const macos = configMod.default?.macos
   const webview = configMod.default?.webview
-  if (!webview?.appName || !webview?.homepage)
-    throw new Error('config/desktop.ts must define webview.appName and webview.homepage')
+  if (!macos?.appName || !(macos?.url || webview?.homepage))
+    throw new Error('config/desktop.ts must define macos.appName and macos.url')
 
-  const appName = String(webview.appName)
+  const appName = String(macos.appName)
   const slug = appName.toLowerCase().replace(/[^a-z0-9]+/g, '-')
-  const domain = new URL(String(webview.homepage)).hostname
-  const version = String(webview.version || '1.0.0')
+  const domain = new URL(String(webview?.homepage || macos.url)).hostname
+  const version = String(macos.version || '1.0.0')
   const registryUrl = (process.env.PANTRY_REGISTRY_URL || 'https://registry.pantry.dev').replace(/\/+$/, '')
   const token = loadToken()
 
   const identity = process.env.DESKTOP_SIGNING_IDENTITY?.trim() || ''
   if (!skipBuild) {
-    console.log(`[pantry-release] Building ${appName} v${version} (${target})...`)
-    execFileSync('bun', ['scripts/build-desktop-thin.ts', ...(identity ? ['--identity', identity] : [])], { cwd: root, stdio: 'inherit', env: process.env })
+    console.log(`[pantry-release] Building ${appName} v${version} (${target}) with Craft AppKit + Home runtime...`)
+    execFileSync(
+      'bun',
+      ['scripts/build-desktop-home.ts', '--distribution', identity ? 'developer-id' : 'development', ...(identity ? ['--identity', identity] : [])],
+      { cwd: root, stdio: 'inherit', env: process.env },
+    )
   }
 
-  const appBundle = resolve(root, `storage/framework/desktop/webview/${target}/${appName}.app`)
+  const appBundle = resolve(root, `storage/framework/desktop/macos/${appName}.app`)
   if (!existsSync(appBundle))
     throw new Error(`Built app bundle not found at ${appBundle}`)
 

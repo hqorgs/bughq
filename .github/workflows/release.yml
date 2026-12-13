@@ -127,14 +127,41 @@ jobs:
       - name: Install Dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build native macOS app (Developer ID)
+      - name: Checkout slim zig-js (v0.2.5) for compact Craft AppKit host
+        run: |
+          set -euo pipefail
+          rm -rf "$RUNNER_TEMP/zig-js-slim"
+          git clone --depth 1 --branch v0.2.5 https://github.com/zig-utils/zig-js.git "$RUNNER_TEMP/zig-js-slim"
+
+      - name: Cache slim zig-js static library
+        id: slim_zigjs_cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/craft/toolchain/zig-js-slim-aarch64-macos.13.0
+          key: bughq-zig-js-slim-v0.2.5-macos13-arm64
+
+      - name: Build slim zig-js static library (ReleaseSmall + slim)
+        if: steps.slim_zigjs_cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          zig_bin=$(bun -e "const m = await import('./node_modules/craft-native/dist/macos/src/index.js'); console.log(await m.resolveZig())")
+          cd "$RUNNER_TEMP/zig-js-slim"
+          "$zig_bin" build home-tool-bootstrap -j2 \
+            -Dtarget=aarch64-macos.13.0 \
+            -Doptimize=ReleaseSmall \
+            -Dslim=true \
+            --prefix "$HOME/.cache/craft/toolchain/zig-js-slim-aarch64-macos.13.0"
+          ls -lh "$HOME/.cache/craft/toolchain/zig-js-slim-aarch64-macos.13.0/lib/"
+
+      - name: Build native macOS app (Craft AppKit + Home runtime, zero Bun)
         env:
           MACOS_APP_VERSION: ${{ needs.meta.outputs.version }}
           APPLE_BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
           DESKTOP_DISTRIBUTION: ${{ steps.flags.outputs.has_dev_id == 'true' && 'developer-id' || 'development' }}
           DESKTOP_SIGNING_IDENTITY: ${{ steps.pantry_dev.outputs.apple-signing-identity || '' }}
           CRAFT_MACOS_SRC: ${{ github.workspace }}/node_modules/craft-native/dist/macos/src/index.js
-        run: ./buddy build:desktop --native
+          CRAFT_ZIG_JS_SOURCE: ${{ runner.temp }}/zig-js-slim
+        run: bun scripts/build-desktop-home.ts
 
       - name: Package, notarize, and staple macOS DMG and ZIP
         id: package_macos
