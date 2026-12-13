@@ -83,6 +83,13 @@ export interface AiPromptBlame {
   relativeTime?: string
 }
 
+export interface AiPromptCommitEntry {
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime?: string
+}
+
 export interface AiPromptInput {
   issue: Pick<SharedIssue, 'id' | 'title' | 'culprit' | 'errorType' | 'level' | 'status' | 'count' | 'firstSeen' | 'lastSeen'>
   event?: SharedIssueEvent | null
@@ -92,9 +99,12 @@ export interface AiPromptInput {
   issueUrl?: string
   sourceSnippet?: AiPromptSourceSnippet | null
   blame?: AiPromptBlame | null
+  recentCommits?: AiPromptCommitEntry[]
 }
 
 export type PreferredEditor = 'cursor' | 'vscode' | 'zed' | 'antigravity'
+export type AiCliTool = 'claude' | 'codex' | 'agy'
+export type IssueSortMode = 'recent' | 'count' | 'velocity'
 
 export function formatRelativeTime(iso: string | null | undefined): string {
   if (!iso)
@@ -557,6 +567,12 @@ export function buildAiFixPrompt(input: AiPromptInput): string {
     )
   }
 
+  if (Array.isArray(input.recentCommits) && input.recentCommits.length > 0) {
+    lines.push('', '## Recent Commits Touching This File')
+    for (const c of input.recentCommits.slice(0, 5))
+      lines.push(`- \`${c.shortHash}\` (${c.author}${c.relativeTime ? `, ${c.relativeTime}` : ''}): ${c.summary}`)
+  }
+
   if (sourceSnippet && sourceSnippet.lines.length > 0) {
     const lang = sourceSnippet.language && sourceSnippet.language !== 'plain' ? sourceSnippet.language : ''
     const rendered = sourceSnippet.lines
@@ -800,7 +816,103 @@ export function buildIssuesDigestMarkdown(
   return lines.join('\n')
 }
 
-export function buildAiCliCommand(tool: 'claude' | 'codex', input: AiPromptInput): string {
+/** Compute raw events/hour burn rate for velocity sorting across triage lists. */
+export function computeIssueBurnRate(
+  issue: Pick<SharedIssue, 'count' | 'firstSeen' | 'lastSeen' | 'status'>,
+  nowMs = Date.now(),
+): number {
+  if (issue.status === 'resolved' || issue.status === 'ignored')
+    return 0
+  const count = Math.max(0, Number(issue.count) || 0)
+  if (count <= 0)
+    return 0
+  const firstMs = issue.firstSeen ? Date.parse(issue.firstSeen) : Number.NaN
+  const lastMs = issue.lastSeen ? Date.parse(issue.lastSeen) : Number.NaN
+  const lastAgeHours = Number.isFinite(lastMs) ? Math.max(0, (nowMs - lastMs) / 3_600_000) : 72
+  const spanHours = (Number.isFinite(firstMs) && Number.isFinite(lastMs))
+    ? Math.max(0.25, (lastMs - firstMs) / 3_600_000)
+    : Math.max(0.25, lastAgeHours)
+  const rawRate = count / spanHours
+  // Decay stale issues so actively burning issues always float above old ones
+  const recencyWeight = lastAgeHours <= 6 ? 1.5 : (lastAgeHours <= 24 ? 1.0 : (lastAgeHours <= 72 ? 0.5 : 0.15))
+  return rawRate * recencyWeight
+}
+
+export function sortIssues<T extends Pick<SharedIssue, 'count' | 'firstSeen' | 'lastSeen' | 'status'>>(
+  list: T[],
+  mode: IssueSortMode,
+  nowMs = Date.now(),
+): T[] {
+  return [...list].sort((a, b) => {
+    if (mode === 'count')
+      return (b.count || 0) - (a.count || 0)
+    if (mode === 'velocity') {
+      const diff = computeIssueBurnRate(b, nowMs) - computeIssueBurnRate(a, nowMs)
+      if (Math.abs(diff) > 0.001)
+        return diff
+      return (b.count || 0) - (a.count || 0)
+    }
+    return String(b.lastSeen || '').localeCompare(String(a.lastSeen || ''))
+  })
+}
+
+export interface CrashingFileHotspot {
+  file: string
+  base: string
+  line: string | null
+  events: number
+  issues: number
+  pct: number
+  sharePct: number
+}
+
+/** Extract top crashing source files from issue culprits so Hotspots can jump straight to code. */
+export function extractTopCrashingFiles(issues: SharedIssue[], limit = 8): CrashingFileHotspot[] {
+  const map = new Map<string, { file: string, base: string, line: string | null, events: number, issues: number }>()
+  let totalEvents = 0
+  for (const item of issues) {
+    totalEvents += Math.max(0, Number(item.count) || 0)
+    const raw = String(item.culprit || '').trim()
+    if (!raw)
+      continue
+    const paren = raw.match(/\(([^()]+?\.[a-zA-Z0-9]{1,6}(?::\d+(?::\d+)?)?)\)/)
+    const direct = raw.match(/([~./a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_.-]+)*\.[a-zA-Z0-9]{1,6})(?::(\d+))?/)
+    const loc = paren?.[1] ?? (direct ? `${direct[1]}${direct[2] ? `:${direct[2]}` : ''}` : '')
+    if (!loc)
+      continue
+    const lineMatch = loc.match(/^(.*?):(\d+)(?::\d+)?$/)
+    const file = (lineMatch ? lineMatch[1] : loc) ?? ''
+    const line = lineMatch?.[2] ?? null
+    if (!file || !file.includes('.'))
+      continue
+    const slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'))
+    const base = slash >= 0 ? file.slice(slash + 1) : file
+    const entry = map.get(file) ?? { file, base, line, events: 0, issues: 0 }
+    entry.events += Math.max(0, Number(item.count) || 0)
+    entry.issues += 1
+    if (!entry.line && line)
+      entry.line = line
+    map.set(file, entry)
+  }
+  const list = [...map.values()].sort((a, b) => b.events - a.events).slice(0, limit)
+  const max = Math.max(1, list[0]?.events ?? 1)
+  const denom = Math.max(1, totalEvents)
+  return list.map(row => ({
+    ...row,
+    pct: Math.max(8, Math.round((row.events / max) * 100)),
+    sharePct: Math.max(1, Math.round((row.events / denom) * 100)),
+  }))
+}
+
+export function formatCodeSnippetCopyText(snippet: AiPromptSourceSnippet): string {
+  const header = `// ${snippet.displayPath}:${snippet.line}`
+  const body = snippet.lines
+    .map(ln => `${ln.isError ? '>' : ' '} ${String(ln.number).padStart(4, ' ')} | ${ln.text}`)
+    .join('\n')
+  return `${header}\n${body}`
+}
+
+export function buildAiCliCommand(tool: AiCliTool, input: AiPromptInput): string {
   const stack = input.event?.stackTrace || ''
   const exceptions = parseStackTrace(stack, input.issue.errorType, input.event?.message || input.issue.title)
   const primary = topAppFrame(exceptions)
@@ -820,5 +932,7 @@ export function buildAiCliCommand(tool: 'claude' | 'codex', input: AiPromptInput
   const cdPrefix = input.localPath ? `cd ${input.localPath} && ` : ''
   if (tool === 'codex')
     return `${cdPrefix}codex '${escaped}'`
+  if (tool === 'agy')
+    return `${cdPrefix}agy '${escaped}'`
   return `${cdPrefix}claude '${escaped}'`
 }

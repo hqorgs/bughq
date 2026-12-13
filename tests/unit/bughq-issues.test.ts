@@ -10,13 +10,17 @@ import {
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  computeIssueBurnRate,
   detectIssueVelocity,
   extractEnvironmentBreakdown,
   extractEventContext,
   extractReleaseBreakdown,
+  extractTopCrashingFiles,
+  formatCodeSnippetCopyText,
   formatCount,
   parseStackTrace,
   severityTone,
+  sortIssues,
   statusTone,
   topAppFrame,
 } from '../../resources/functions/bughq-issues'
@@ -404,5 +408,63 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(digest).toContain('## BugHQ Triage Digest (BugHQ)')
     expect(digest).toContain('https://bughq.org/issue/iss_1')
     expect(digest).toContain('| FATAL |')
+  })
+
+  it('sorts by velocity, extracts crashing file hotspots, formats snippet copy text, and builds agy CLI + recent commits AI prompts', () => {
+    const now = Date.parse('2026-12-13T18:00:00.000Z')
+    const olderBig = {
+      id: 'iss_old',
+      title: 'Old steady error',
+      culprit: 'handleAuth (app/Actions/Auth.ts:12)',
+      errorType: 'AuthError',
+      level: 'error',
+      status: 'unresolved',
+      count: 200,
+      firstSeen: '2026-11-01T00:00:00.000Z',
+      lastSeen: '2026-12-10T00:00:00.000Z',
+    }
+    const freshSpike = {
+      id: 'iss_spike',
+      title: 'Spiking checkout crash',
+      culprit: 'chargeCard (app/Actions/Checkout.ts:88)',
+      errorType: 'PaymentError',
+      level: 'fatal',
+      status: 'unresolved',
+      count: 60,
+      firstSeen: '2026-12-13T17:00:00.000Z',
+      lastSeen: '2026-12-13T17:58:00.000Z',
+    }
+    expect(computeIssueBurnRate(freshSpike, now)).toBeGreaterThan(computeIssueBurnRate(olderBig, now))
+    expect(sortIssues([olderBig, freshSpike], 'velocity', now)[0]?.id).toBe('iss_spike')
+    expect(sortIssues([olderBig, freshSpike], 'count', now)[0]?.id).toBe('iss_old')
+
+    const files = extractTopCrashingFiles([olderBig, freshSpike])
+    expect(files[0]?.base).toBe('Auth.ts')
+    expect(files[0]?.line).toBe('12')
+    expect(files[1]?.base).toBe('Checkout.ts')
+    expect(files[1]?.line).toBe('88')
+
+    const agyCmd = buildAiCliCommand('agy', { issue: freshSpike, localPath: '~/Code/Apps/bughq' })
+    expect(agyCmd).toContain('cd ~/Code/Apps/bughq && agy ')
+
+    const promptWithHistory = buildAiFixPrompt({
+      issue: freshSpike,
+      recentCommits: [
+        { shortHash: 'abc1234', author: 'Chris', summary: 'switch stripe idempotency key', relativeTime: '1h ago' },
+      ],
+    })
+    expect(promptWithHistory).toContain('## Recent Commits Touching This File')
+    expect(promptWithHistory).toContain('`abc1234` (Chris, 1h ago): switch stripe idempotency key')
+
+    const copyText = formatCodeSnippetCopyText({
+      displayPath: '~/Code/Apps/bughq/app/Actions/Checkout.ts',
+      line: 88,
+      lines: [
+        { number: 87, text: 'const fee = calc()' },
+        { number: 88, text: 'throw new PaymentError()', isError: true },
+      ],
+    })
+    expect(copyText).toContain('// ~/Code/Apps/bughq/app/Actions/Checkout.ts:88')
+    expect(copyText).toContain('>   88 | throw new PaymentError()')
   })
 })
