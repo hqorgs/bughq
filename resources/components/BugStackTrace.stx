@@ -212,6 +212,13 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
       </Pressable>
     </View>
+    <View :if="snippet()?.blame" class="flex-row gap-[6px] items-center px-[10px] py-[5px] border-b" style="border-color: separator; background-color: #7c3aed10">
+      <Icon symbol="arrow.triangle.branch" class="h-[10px] w-[10px]" style="color: #a78bfa" />
+      <Text class="font-bold font-mono text-[10px]" style="color: #a78bfa" :text="snippet()?.blame?.shortHash || ''" />
+      <Text class="font-medium text-[10px]" style="color: label" :text="snippet()?.blame?.author || ''" />
+      <Text class="flex-1 text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="snippet()?.blame?.summary || ''" />
+      <Text :if="snippet()?.blame?.relativeTime" class="text-[10px]" style="color: secondaryLabel" :text="snippet()?.blame?.relativeTime || ''" />
+    </View>
     <View class="flex-col py-[4px]">
       <View
         :for="ln in highlightedSnippetLines()"
@@ -336,6 +343,13 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <span class="inline-block h-3 w-3 i-hugeicons-arrow-up-right-01" aria-hidden="true"></span>
         <span :text="'Open in ' + activeEditorLabel()"></span>
       </button>
+    </div>
+    <div :if="snippet()?.blame" class="flex gap-2 items-center px-3 py-1 text-[11px] bg-violet-500/10 border-b border-zinc-200 dark:border-zinc-800">
+      <span class="inline-block shrink-0 h-3 w-3 text-violet-500 i-hugeicons-git-commit" aria-hidden="true"></span>
+      <span class="shrink-0 font-bold font-mono text-violet-600 dark:text-violet-400" :text="snippet()?.blame?.shortHash || ''"></span>
+      <span class="shrink-0 font-medium text-zinc-700 dark:text-zinc-200" :text="snippet()?.blame?.author || ''"></span>
+      <span class="flex-1 text-zinc-500 truncate dark:text-zinc-400" :text="snippet()?.blame?.summary || ''"></span>
+      <span :if="snippet()?.blame?.relativeTime" class="shrink-0 text-[10px] text-zinc-400" :text="snippet()?.blame?.relativeTime || ''"></span>
     </div>
     <div class="overflow-x-auto py-1.5 font-mono leading-5 text-[11.5px]">
       <div

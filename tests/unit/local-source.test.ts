@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildAbsoluteEditorUri, readLocalSourceSnippet, resolveLocalSourceFile } from '../../app/Desktop/local-source'
+import { buildAbsoluteEditorUri, readGitBlameLine, readLocalSourceSnippet, resolveLocalSourceFile } from '../../app/Desktop/local-source'
 
 const tempDirs: string[] = []
 function makeTempRepo(): string {
@@ -70,5 +70,20 @@ describe('local desktop source snippet reader and editor URI builder', () => {
       .toBe('zed://file/Users/chris/Code/app/Order.ts:42')
     expect(buildAbsoluteEditorUri('antigravity', '/Users/chris/Code/app/Order.ts', 42, 4))
       .toBe('antigravity://file/Users/chris/Code/app/Order.ts:42:4')
+  })
+
+  it('reads exact-line git blame suspect commit for tracked repository files', () => {
+    const repoRoot = process.cwd()
+    const snippet = readLocalSourceSnippet({
+      file: 'app/Desktop/local-source.ts',
+      line: 1,
+      localPath: repoRoot,
+      contextLines: 2,
+      allowedRoots: [repoRoot],
+    })
+    expect(snippet?.blame).toBeTruthy()
+    expect(snippet?.blame?.shortHash.length).toBeGreaterThanOrEqual(5)
+    expect(snippet?.blame?.author.length).toBeGreaterThan(0)
+    expect(readGitBlameLine('/nonexistent/file.ts', 1)).toBeNull()
   })
 })

@@ -1,9 +1,17 @@
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { detectCodeLanguage, tokenizeCodeSnippet } from '../../resources/functions/bughq-highlight'
 import type { HighlightedCodeLine, HighlightLanguage } from '../../resources/functions/bughq-highlight'
 import type { PreferredEditor } from '../../resources/functions/bughq-issues'
+
+export interface LocalSourceBlame {
+  hash: string
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime: string
+}
 
 export interface LocalSourceSnippet {
   resolvedPath: string
@@ -12,6 +20,7 @@ export interface LocalSourceSnippet {
   line: number
   startLine: number
   lines: HighlightedCodeLine[]
+  blame?: LocalSourceBlame | null
 }
 
 const MAX_SNIPPET_FILE_BYTES = 512 * 1024
@@ -138,6 +147,74 @@ export function resolveLocalSourceFile(
   return null
 }
 
+function formatUnixRelative(unixSec: number): string {
+  if (!Number.isFinite(unixSec) || unixSec <= 0)
+    return ''
+  const diff = Math.max(0, Math.floor(Date.now() / 1000) - unixSec)
+  if (diff < 60)
+    return 'just now'
+  if (diff < 3600)
+    return `${Math.floor(diff / 60)}m ago`
+  if (diff < 86400)
+    return `${Math.floor(diff / 3600)}h ago`
+  if (diff < 86400 * 30)
+    return `${Math.floor(diff / 86400)}d ago`
+  return new Date(unixSec * 1000).toISOString().slice(0, 10)
+}
+
+/**
+ * Read exact-line git blame ("suspect commit") for a resolved local source file.
+ * Fast (~15ms), read-only, bounded to 350ms, and non-fatal outside git repos.
+ */
+export function readGitBlameLine(resolvedPath: string, line: number): LocalSourceBlame | null {
+  try {
+    const target = Math.max(1, Math.floor(Number(line) || 1))
+    const res = Bun.spawnSync(
+      ['git', '-C', dirname(resolvedPath), 'blame', '-L', `${target},${target}`, '--porcelain', '--', basename(resolvedPath)],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 350 },
+    )
+    if (res.exitCode !== 0)
+      return null
+    const text = new TextDecoder().decode(res.stdout).trim()
+    if (!text)
+      return null
+    const lines = text.split('\n')
+    const first = lines[0]?.split(/\s+/)[0] ?? ''
+    if (!/^[0-9a-f]{7,40}$/i.test(first))
+      return null
+    if (/^0+$/.test(first)) {
+      return {
+        hash: first,
+        shortHash: 'local',
+        author: 'Working tree',
+        summary: 'Uncommitted local change',
+        relativeTime: 'now',
+      }
+    }
+    let author = ''
+    let summary = ''
+    let authorTime = 0
+    for (const row of lines.slice(1)) {
+      if (row.startsWith('author '))
+        author = row.slice('author '.length).trim()
+      else if (row.startsWith('summary '))
+        summary = row.slice('summary '.length).trim()
+      else if (row.startsWith('author-time '))
+        authorTime = Number(row.slice('author-time '.length).trim()) || 0
+    }
+    return {
+      hash: first,
+      shortHash: first.slice(0, 7),
+      author: author || 'Unknown',
+      summary: summary || 'Commit',
+      relativeTime: formatUnixRelative(authorTime),
+    }
+  }
+  catch {
+    return null
+  }
+}
+
 export function readLocalSourceSnippet(input: {
   file: string
   line: number
@@ -161,6 +238,7 @@ export function readLocalSourceSnippet(input: {
     const endIdx = Math.min(allLines.length, clampedLine + context)
     const slice = allLines.slice(startIdx, endIdx).join('\n')
     const language = detectCodeLanguage(resolvedPath)
+    const blame = readGitBlameLine(resolvedPath, clampedLine)
     return {
       resolvedPath,
       displayPath: toDisplayPath(resolvedPath),
@@ -168,6 +246,7 @@ export function readLocalSourceSnippet(input: {
       line: clampedLine,
       startLine: startIdx + 1,
       lines: tokenizeCodeSnippet(slice, language, startIdx + 1, clampedLine),
+      ...(blame ? { blame } : {}),
     }
   }
   catch {

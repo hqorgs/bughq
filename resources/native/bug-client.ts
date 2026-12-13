@@ -28,6 +28,14 @@ import {
 } from './desktop-sync'
 import type { HighlightedCodeLine, HighlightLanguage } from '../functions/bughq-highlight'
 
+export interface LocalSourceBlame {
+  hash: string
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime: string
+}
+
 export interface LocalSourceSnippetResult {
   resolvedPath: string
   displayPath: string
@@ -35,6 +43,7 @@ export interface LocalSourceSnippetResult {
   line: number
   startLine: number
   lines: HighlightedCodeLine[]
+  blame?: LocalSourceBlame | null
 }
 
 export {
