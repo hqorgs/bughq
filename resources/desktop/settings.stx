@@ -42,7 +42,34 @@ const saving = state(false)
 const statusMessage = state('')
 const errorMessage = state('')
 const connectFlow = state(null)
-let pollTimer = null
+
+const clearNoticeTimer = useTimeout(() => statusMessage.set(''), 3500)
+clearNoticeTimer.stop()
+
+const connectPoller = useInterval(async () => {
+  const flow = connectFlow()
+  if (!flow) {
+    connectPoller.pause()
+    return
+  }
+  try {
+    const res = await apiJson(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}`)
+    if (res.status === 'approved') {
+      stopPolling()
+      connectFlow.set(null)
+      await loadState()
+      broadcastSettingsChange(CHANNEL, { type: 'workspace' })
+      showNotice('Connected via browser approval.')
+    }
+    else if (res.status === 'expired' || res.status === 'error') {
+      stopPolling()
+      connectFlow.set(null)
+      errorMessage.set(res.error || 'Connection code expired. Try again.')
+    }
+  }
+  catch { /* keep polling */ }
+}, 2000)
+connectPoller.pause()
 
 const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
 
@@ -78,17 +105,11 @@ const SHORTCUTS = [
 
 function showNotice(text) {
   statusMessage.set(text)
-  setTimeout(() => {
-    if (statusMessage() === text)
-      statusMessage.set('')
-  }, 3500)
+  clearNoticeTimer.start()
 }
 
 function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  connectPoller.pause()
 }
 
 async function apiJson(path, init = {}) {
@@ -275,24 +296,7 @@ async function startBrowserConnect() {
     connectFlow.set(flow)
     if (flow.approveUrl)
       void openExternal(flow.approveUrl)
-    pollTimer = setInterval(async () => {
-      try {
-        const res = await apiJson(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}`)
-        if (res.status === 'approved') {
-          stopPolling()
-          connectFlow.set(null)
-          await loadState()
-          broadcastSettingsChange(CHANNEL, { type: 'workspace' })
-          showNotice('Connected via browser approval.')
-        }
-        else if (res.status === 'expired' || res.status === 'error') {
-          stopPolling()
-          connectFlow.set(null)
-          errorMessage.set(res.error || 'Connection code expired. Try again.')
-        }
-      }
-      catch { /* keep polling */ }
-    }, 2000)
+    connectPoller.resume()
   }
   catch (err) {
     errorMessage.set(err instanceof Error ? err.message : 'Could not start browser sign-in.')
@@ -360,102 +364,17 @@ onDestroy(() => {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
     <title>BugHQ Settings</title>
-    <style>
-      html, body {
-        margin: 0;
-        padding: 0;
-        height: 100%;
-        overflow: hidden;
-        background: transparent;
-        -webkit-font-smoothing: antialiased;
-      }
-      .hq-account-btn {
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        width: 100%;
-        padding: 7px 8px;
-        border: 0;
-        border-radius: 10px;
-        background: transparent;
-        color: var(--stx-mac-ink);
-        font: inherit;
-        text-align: left;
-        cursor: default;
-      }
-      .hq-account-btn:hover { background: var(--stx-mac-hover); }
-      .hq-account-avatar {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        width: 36px;
-        height: 36px;
-        border-radius: 9999px;
-        background: linear-gradient(145deg, #ef4444, #dc2626);
-        color: #ffffff;
-        font-size: 16px;
-        flex: none;
-        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
-      }
-      .hq-account-meta { min-width: 0; flex: 1; }
-      .hq-account-name {
-        font-size: 13px;
-        font-weight: 600;
-        line-height: 1.25;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .hq-account-sub {
-        font-size: 11px;
-        color: var(--stx-mac-ink-secondary);
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      .hq-mac-kbd {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 7px;
-        border-radius: 5px;
-        background: var(--stx-mac-well);
-        color: var(--stx-mac-ink);
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px;
-        font-weight: 500;
-      }
-      .hq-mac-badge {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        padding: 2px 8px;
-        border-radius: 9999px;
-        font-size: 11px;
-        font-weight: 500;
-      }
-      .hq-mac-badge-ok { background: color-mix(in srgb, #34c759 18%, transparent); color: #1b8a3a; }
-      .dark .hq-mac-badge-ok { color: #4cd964; }
-      .hq-mac-badge-muted { background: var(--stx-mac-well); color: var(--stx-mac-ink-secondary); }
-      .hq-mac-value { color: var(--stx-mac-ink-secondary); font-size: 12.5px; }
-      .hq-mac-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; color: var(--stx-mac-ink-secondary); }
-      .hq-mac-field-wrap { width: 240px; }
-      .hq-mac-banner { margin-bottom: 12px; padding: 8px 12px; border-radius: 8px; font-size: 12px; }
-      .hq-mac-banner-ok { background: color-mix(in srgb, #34c759 16%, transparent); color: #166534; }
-      .dark .hq-mac-banner-ok { color: #86efac; }
-      .hq-mac-banner-err { background: color-mix(in srgb, #ff3b30 15%, transparent); color: #b91c1c; }
-      .dark .hq-mac-banner-err { color: #fca5a5; }
-    </style>
   </head>
-  <body>
+  <body class="overflow-hidden m-0 p-0 h-full antialiased bg-transparent">
     <SettingsWindow id="bughq-settings" title="BugHQ Settings" storageKey="bughq-settings" v-model:pane="pane">
       <template #account>
-        <button type="button" class="hq-account-btn" @click="pane.set('connection')">
-          <span class="hq-account-avatar" aria-hidden="true">
+        <button type="button" class="flex gap-2.5 items-center px-2 py-1.5 w-full text-left bg-transparent hover:bg-black/5 dark:hover:bg-white/5 border-0 rounded-xl cursor-default" @click="pane.set('connection')">
+          <span class="flex items-center justify-center shrink-0 h-9 w-9 text-base text-white bg-rose-600 rounded-full" aria-hidden="true">
             <span class="i-f7-ant-fill"></span>
           </span>
-          <span class="hq-account-meta">
-            <span class="hq-account-name block">{{ projectName() || projectId() || 'BugHQ' }}</span>
-            <span class="hq-account-sub block">{{ connected() ? hostLabel() : 'Not Connected' }}</span>
+          <span class="flex-1 min-w-0">
+            <span class="block font-semibold leading-tight text-[13px] truncate">{{ projectName() || projectId() || 'BugHQ' }}</span>
+            <span class="block text-[11px] truncate opacity-60">{{ connected() ? hostLabel() : 'Not Connected' }}</span>
           </span>
         </button>
       </template>
@@ -507,7 +426,7 @@ onDestroy(() => {
       <SettingsPane id="shortcuts" title="Keyboard Shortcuts" parent="general">
         <SettingsGroup header="Navigation & Actions" footer="Shortcuts work anywhere in the main BugHQ window.">
           <SettingsRow :for="s in SHORTCUTS" :key="s.label" :label="s.label" :description="s.note">
-            <span class="hq-mac-kbd">{{ s.keys }}</span>
+            <span class="inline-flex items-center px-2 py-0.5 font-medium font-mono text-[11px] bg-black/5 dark:bg-white/10 rounded">{{ s.keys }}</span>
           </SettingsRow>
         </SettingsGroup>
       </SettingsPane>
@@ -538,10 +457,10 @@ onDestroy(() => {
         />
 
         @if(statusMessage())
-          <div class="hq-mac-banner hq-mac-banner-ok">{{ statusMessage() }}</div>
+          <div class="mb-3 px-3 py-2 text-emerald-700 text-xs dark:text-emerald-300 bg-emerald-500/15 rounded-lg">{{ statusMessage() }}</div>
         @endif
         @if(errorMessage())
-          <div class="hq-mac-banner hq-mac-banner-err">{{ errorMessage() }}</div>
+          <div class="mb-3 px-3 py-2 text-rose-700 text-xs dark:text-rose-300 bg-rose-500/15 rounded-lg">{{ errorMessage() }}</div>
         @endif
 
         <SettingsGroup header="Available Workspaces" footer="Run `buddy hq:open --sync` in any Stacks project to register its read-only profile in ~/.config/stacks/hq-desktop.json.">
@@ -554,7 +473,7 @@ onDestroy(() => {
             multiline
           >
             @if(activeProfileId() === p.id)
-              <span class="hq-mac-badge hq-mac-badge-ok">Active</span>
+              <span class="inline-flex gap-1 items-center px-2 py-0.5 font-medium text-[11px] text-emerald-700 dark:text-emerald-400 bg-emerald-500/15 rounded-full">Active</span>
             @else
               <Button appearance="mac" @click="switchWorkspace(p.id)">Switch</Button>
             @endif
@@ -572,23 +491,23 @@ onDestroy(() => {
         />
 
         @if(statusMessage())
-          <div class="hq-mac-banner hq-mac-banner-ok">{{ statusMessage() }}</div>
+          <div class="mb-3 px-3 py-2 text-emerald-700 text-xs dark:text-emerald-300 bg-emerald-500/15 rounded-lg">{{ statusMessage() }}</div>
         @endif
         @if(errorMessage())
-          <div class="hq-mac-banner hq-mac-banner-err">{{ errorMessage() }}</div>
+          <div class="mb-3 px-3 py-2 text-rose-700 text-xs dark:text-rose-300 bg-rose-500/15 rounded-lg">{{ errorMessage() }}</div>
         @endif
 
         <SettingsGroup header="Status">
           <SettingsRow label="Connection" setting="connection-status" keywords="linked online">
-            <span class="hq-mac-badge" :class="connected() ? 'hq-mac-badge-ok' : 'hq-mac-badge-muted'">
+            <span class="inline-flex gap-1 items-center px-2 py-0.5 font-medium text-[11px] rounded-full" :class="connected() ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-black/5 dark:bg-white/10 opacity-70'">
               {{ connected() ? 'Connected' : 'Not Connected' }}
             </span>
           </SettingsRow>
           <SettingsRow :if="connected() && projectId()" label="Project ID" setting="active-project">
-            <span class="hq-mac-mono">{{ projectId() }}</span>
+            <span class="font-mono text-[11.5px] opacity-70">{{ projectId() }}</span>
           </SettingsRow>
           <SettingsRow :if="connected()" label="Active Key" setting="key-hint" keywords="token secret masked">
-            <span class="hq-mac-mono">{{ keyHint() || 'Configured' }}</span>
+            <span class="font-mono text-[11.5px] opacity-70">{{ keyHint() || 'Configured' }}</span>
           </SettingsRow>
           <SettingsRow label="Sign in with Browser" description="Approve a read-only desktop key in your browser." setting="browser-connect" keywords="oauth login approve" multiline>
             <Button appearance="mac" variant="primary" @click="startBrowserConnect()">
@@ -599,23 +518,23 @@ onDestroy(() => {
 
         <SettingsGroup header="Manual Credentials" footer="Read keys can inspect issues, events, and stack traces without altering production projects.">
           <SettingsRow label="Server URL" setting="server-url" keywords="host endpoint">
-            <div class="hq-mac-field-wrap">
+            <div class="w-60">
               <TextInput variant="mac" :value="formUrl()" placeholder="https://bughq.org" @input="formUrl.set($event)" />
             </div>
           </SettingsRow>
           <SettingsRow label="Project ID" setting="project-id" keywords="project slug">
-            <div class="hq-mac-field-wrap">
+            <div class="w-60">
               <TextInput variant="mac" :value="formProject()" placeholder="stacks-56d0ce" @input="formProject.set($event)" />
             </div>
           </SettingsRow>
           <SettingsRow label="Read Key" setting="read-key" keywords="api key token secret">
-            <div class="hq-mac-field-wrap">
+            <div class="w-60">
               <PasswordInput variant="mac" :value="formKey()" :placeholder="keyHint() || 'bhq_read_…'" @input="formKey.set($event)" />
             </div>
           </SettingsRow>
           <SettingsRow label="Verify & Save" description="Validate against the BugHQ API and persist locally.">
-            <Button appearance="mac" variant="primary" :disabled="saving() || !formProject().trim() || !formKey().trim()" @click="saveCredentials()">
-              {{ saving() ? 'Saving…' : 'Save Key' }}
+            <Button appearance="mac" variant="primary" :loading="saving()" :disabled="saving() || !formProject().trim() || !formKey().trim()" @click="saveCredentials()">
+              {{ saving() ? 'Saving...' : 'Save Key' }}
             </Button>
           </SettingsRow>
         </SettingsGroup>
@@ -650,13 +569,13 @@ onDestroy(() => {
 
         <SettingsGroup header="Release Feed" footer="Automatic checks run every 12 hours while BugHQ is open.">
           <SettingsRow label="Channel" setting="update-channel" keywords="stable beta">
-            <span class="hq-mac-value">Stable</span>
+            <span class="text-[12.5px] opacity-70">Stable</span>
           </SettingsRow>
           <SettingsRow label="Signature" setting="update-signature" keywords="ed25519 developer id">
-            <span class="hq-mac-value">Ed25519 + Developer ID</span>
+            <span class="text-[12.5px] opacity-70">Ed25519 + Developer ID</span>
           </SettingsRow>
           <SettingsRow label="Feed URL" setting="update-feed" keywords="endpoint url">
-            <span class="hq-mac-mono">bughq.org/api/updates</span>
+            <span class="font-mono text-[11.5px] opacity-70">bughq.org/api/updates</span>
           </SettingsRow>
         </SettingsGroup>
       </SettingsPane>
@@ -672,16 +591,16 @@ onDestroy(() => {
 
         <SettingsGroup>
           <SettingsRow label="Version" setting="version" keywords="build release">
-            <span class="hq-mac-value">{{ appVersion() }}</span>
+            <span class="text-[12.5px] opacity-70">{{ appVersion() }}</span>
           </SettingsRow>
           <SettingsRow label="Bundle Identifier" setting="bundle-id" keywords="macos app id">
-            <span class="hq-mac-mono">org.bughq.desktop</span>
+            <span class="font-mono text-[11.5px] opacity-70">org.bughq.desktop</span>
           </SettingsRow>
           <SettingsRow label="URL Scheme" setting="url-scheme" keywords="deep link protocol">
-            <span class="hq-mac-mono">bughq://</span>
+            <span class="font-mono text-[11.5px] opacity-70">bughq://</span>
           </SettingsRow>
           <SettingsRow label="Distribution" setting="distribution" keywords="pantry registry">
-            <span class="hq-mac-value">Pantry (registry.pantry.dev)</span>
+            <span class="text-[12.5px] opacity-70">Pantry (registry.pantry.dev)</span>
           </SettingsRow>
           <SettingsRow label="Acknowledgements" to="acknowledgements" />
         </SettingsGroup>

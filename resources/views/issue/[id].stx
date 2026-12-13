@@ -523,7 +523,7 @@ function kvRows(obj: unknown): Array<{ k: string, v: string }> {
   const rec = obj as Record<string, unknown>
   return Object.keys(rec).map((k) => {
     let v: unknown = rec[k]
-    if (v === null || v === undefined) v = '—'
+    if (v === null || v === undefined) v = '-'
     else if (typeof v === 'object') v = JSON.stringify(v)
     else v = String(v)
     return { k, v: v as string }
@@ -746,7 +746,19 @@ function copyStack() {
         </div>
       </header>
 
-      <AutofixPanel issueId="{{ issueId }}" projectId="{{ projectId }}" />
+      <AutofixPanel
+        issueId="{{ issueId }}"
+        projectId="{{ projectId }}"
+        issueTitle="{{ (latest && latest.message) || issue.title || '' }}"
+        errorType="{{ issue.error_type || 'Error' }}"
+        culprit="{{ issue.culprit || '' }}"
+        level="{{ issue.level || 'error' }}"
+        status="{{ status }}"
+        count="{{ Number(issue.count || 1) }}"
+        stack="{{ stack }}"
+        environment="{{ latest?.environment || 'production' }}"
+        release="{{ latest?.release || '' }}"
+      />
 
       <!-- Two-column: stack + breadcrumbs (main), context (sidebar) -->
       <div class="grid grid-cols-[minmax(0,1fr)] gap-5 items-start">

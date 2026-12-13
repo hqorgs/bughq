@@ -2,9 +2,30 @@
 interface AutofixPanelProps {
   issueId: string
   projectId: string
+  issueTitle?: string
+  errorType?: string
+  culprit?: string
+  level?: string
+  status?: string
+  count?: number
+  stack?: string
+  environment?: string
+  release?: string
 }
 
-const { issueId, projectId } = defineProps<AutofixPanelProps>()
+const {
+  issueId,
+  projectId,
+  issueTitle = '',
+  errorType = 'Error',
+  culprit = '',
+  level = 'error',
+  status = 'unresolved',
+  count = 1,
+  stack = '',
+  environment = 'production',
+  release = '',
+} = defineProps<AutofixPanelProps>()
 </script>
 
 <script client>
@@ -14,6 +35,25 @@ const { issueId, projectId } = defineProps<AutofixPanelProps>()
 // and every request this panel makes 404'd on an id no route could match.
 const autofixIssueId = {{ issueId }}
 const autofixProjectId = {{ projectId }}
+const aiIssueObj = {
+  id: {{ issueId }},
+  title: {{ issueTitle }},
+  errorType: {{ errorType }},
+  culprit: {{ culprit }},
+  level: {{ level }},
+  status: {{ status }},
+  count: Number({{ count }}) || 1,
+  firstSeen: null,
+  lastSeen: null,
+}
+const aiEventObj = {
+  id: 'latest',
+  timestamp: '',
+  environment: {{ environment }},
+  release: {{ release }},
+  stackTrace: {{ stack }},
+  message: {{ issueTitle }},
+}
 const autofixState = state<AutofixState | null>(null)
 const autofixLoading = state(true)
 const autofixStarting = state(false)
@@ -280,7 +320,7 @@ loadAutofix(true)
   <div class="autofix-top">
     <div>
       <div class="autofix-title" id="autofix-heading"><i class="h-5 w-5 i-hugeicons-ai-magic"></i> AI Autofix</div>
-      <div class="mt-1 autofix-status">Analyze the issue and prepare a reviewable fix</div>
+      <div class="mt-1 autofix-status">Copy an AI fix prompt instantly or generate a reviewable GitHub pull request</div>
     </div>
     <div class="flex gap-2 items-center">
       <button type="button" class="btn-outline" @click="loadAutofix(false)" :disabled="autofixLoading()" :aria-busy="autofixLoading()" aria-label="Refresh Autofix">
@@ -289,16 +329,24 @@ loadAutofix(true)
     </div>
   </div>
 
+  <div class="mb-3">
+    <BugAiAssist
+      :issue="aiIssueObj"
+      :event="aiEventObj"
+      :projectSlug="autofixProjectId"
+    />
+  </div>
+
   <div :class="loadingClass()" aria-busy="true">
-    <div class="autofix-skeleton w-[42%]"></div>
-    <div class="autofix-skeleton w-[76%]"></div>
-    <div class="autofix-skeleton w-[61%]"></div>
+    <div class="w-[42%] autofix-skeleton"></div>
+    <div class="w-[76%] autofix-skeleton"></div>
+    <div class="w-[61%] autofix-skeleton"></div>
   </div>
 
   <div :class="disabledClass()" class="text-muted">AI Autofix is disabled in the server configuration.</div>
 
   <div :class="repositorySetupClass()">
-    <p class="mt-0 mx-0 mb-3 text-muted text-[.875rem]" :class="repositoryFieldsClass()">Connect the repository that produced this issue. BugHQ reads only the files selected for analysis and opens a draft pull request.</p>
+    <p class="mb-3 mt-0 mx-0 text-[.875rem] text-muted" :class="repositoryFieldsClass()">Connect the repository that produced this issue. BugHQ reads only the files selected for analysis and opens a draft pull request.</p>
     <div :class="repositoryFieldsClass()">
       <div class="autofix-fields">
         <div class="autofix-field">
@@ -322,7 +370,7 @@ loadAutofix(true)
       <div class="font-semibold text-sm">Prepare a repository fix</div>
       <p class="mt-1 max-w-2xl text-subtle text-xs">BugHQ will inspect the stack trace, read a bounded set of source files, and open a draft pull request for review.</p>
     </div>
-    <button type="button" :class="runButtonClass()" @click="startAutofix" :disabled="autofixStarting()">
+    <button type="button" :class="runButtonClass()" @click="startAutofix" :disabled="autofixStarting()" :aria-busy="autofixStarting()">
       <i class="h-4 w-4 i-hugeicons-ai-magic"></i> Run Autofix
     </button>
   </div>

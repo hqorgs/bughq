@@ -61,7 +61,7 @@ const customFrom = isCustom ? String(qFrom).slice(0, 10) : ''
 const customTo = isCustom ? String(qTo).slice(0, 10) : ''
 const fmtDayLabel = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
 const rangeLabel = isCustom
-  ? (customFrom.slice(0, 4) === customTo.slice(0, 4) ? `${fmtDayLabel(customFrom)} \u2013 ${fmtDayLabel(customTo)}, ${customTo.slice(0, 4)}` : `${fmtDayLabel(customFrom)}, ${customFrom.slice(0, 4)} \u2013 ${fmtDayLabel(customTo)}, ${customTo.slice(0, 4)}`)
+  ? (customFrom.slice(0, 4) === customTo.slice(0, 4) ? `${fmtDayLabel(customFrom)} - ${fmtDayLabel(customTo)}, ${customTo.slice(0, 4)}` : `${fmtDayLabel(customFrom)}, ${customFrom.slice(0, 4)} - ${fmtDayLabel(customTo)}, ${customTo.slice(0, 4)}`)
   : (activeRange.interval ? activeRange.label : 'All time')
 
 const PAGE_SIZE = 25
@@ -529,7 +529,19 @@ function snoozeLeft(until: string | null): string {
 const issueStatuses: Record<string, string> = Object.fromEntries(
   issues.map((i): [string, string] => [String(i.id), String(i.status || 'unresolved')]),
 )
-defineClientPayload({ issueStatuses, pendingInviteCount, statusFilter })
+const issueSummaries: Record<string, { id: string, title: string, culprit: string, errorType: string, level: string, status: string, count: number, lastSeen: string | null }> = Object.fromEntries(
+  issues.map(i => [String(i.id), {
+    id: String(i.id),
+    title: String(i.title || ''),
+    culprit: String(i.culprit || ''),
+    errorType: String(i.error_type || 'Error'),
+    level: String(i.level || 'error').toLowerCase(),
+    status: String(i.status || 'unresolved'),
+    count: Number(i.count || 0),
+    lastSeen: i.last_seen ? String(i.last_seen) : null,
+  }]),
+)
+defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusFilter })
 </script>
 
 <script client>
@@ -630,23 +642,64 @@ const triaging = state('')
 const triaged = state<Record<string, string>>({})
 const undoable = state<{ id: string, from: string, to: string } | null>(null)
 const triageError = state('')
+const quickSearch = state('')
+const levelFilter = state('all')
+const copiedAiId = state('')
+const clearCopiedAi = useTimeout(() => copiedAiId.set(''), 1800)
+clearCopiedAi.stop()
 
-/**
- * Has this row left the current tab?
- *
- * On All nothing ever leaves, because every status is welcome there. On a
- * single-status tab a row whose status no longer equals it has moved somewhere
- * else and showing it would be a lie about what the tab contains.
- */
+function updateQuickSearch(event: Event): void {
+  const target = event.target
+  quickSearch.set(target instanceof HTMLInputElement ? target.value : '')
+}
+
 function rowHidden(id: string): boolean {
   const to = triaged()[id]
-  if (!to)
-    return false
-  // 'gone' is set by snooze/wake, which move a row off the current tab without
-  // it landing on a status this tab could be showing.
-  if (to === 'gone')
-    return true
-  return statusFilter !== 'all' && to !== statusFilter
+  if (to) {
+    if (to === 'gone')
+      return true
+    if (statusFilter !== 'all' && to !== statusFilter)
+      return true
+  }
+  const summary = issueSummaries[id]
+  if (summary) {
+    const lvl = levelFilter()
+    if (lvl !== 'all' && summary.level !== lvl)
+      return true
+    const q = quickSearch().trim().toLowerCase()
+    if (q) {
+      const hay = `${summary.title} ${summary.culprit} ${summary.errorType}`.toLowerCase()
+      if (!hay.includes(q))
+        return true
+    }
+  }
+  return false
+}
+
+async function copyRowAiPrompt(id: string): Promise<void> {
+  const summary = issueSummaries[id]
+  if (!summary)
+    return
+  const prompt = [
+    'Fix this production bug reported in BugHQ:',
+    '',
+    `- Issue ID: ${summary.id}`,
+    `- Title: ${summary.title}`,
+    `- Type: ${summary.errorType}`,
+    `- Level: ${summary.level.toUpperCase()}`,
+    summary.culprit ? `- Culprit: ${summary.culprit}` : '',
+    `- Occurrences: ${summary.count}`,
+    '',
+    'Inspect the culprit and call sites, identify the root cause, implement the narrowest safe fix, and add a regression test.',
+  ].filter(Boolean).join('\n')
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(prompt)
+      copiedAiId.set(id)
+      clearCopiedAi.start()
+    }
+    catch {}
+  }
 }
 
 function triage(id: string, to: string): void {
@@ -839,7 +892,7 @@ fetch('/api/me', { credentials: 'same-origin' })
            classList sniffing to work out which button was hit. --}}
       <div class="mb-7">
         @foreach (pendingInvites as inv)
-          <div class="flex flex-wrap gap-3 items-center mb-2.5 px-5 py-3.5 panel !border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] !bg-[color-mix(in_srgb,var(--accent)_6%,var(--panel))]" @if="!dismissed().includes('{{ inv.token }}')">
+          <div class="flex flex-wrap gap-3 items-center mb-2.5 px-5 py-3.5 !bg-[color-mix(in_srgb,var(--accent)_6%,var(--panel))] !border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] panel" @if="!dismissed().includes('{{ inv.token }}')">
             <span class="text-sm">🎉 You've been invited to <span class="font-semibold">{{ inv.project_name }}</span>.</span>
             <div class="flex gap-2 items-center ml-auto">
               <Button variant="ghost" @click="joinInvite('{{ inv.token }}')" :loading="joining() === '{{ inv.token }}'" className="btn-join">Join</Button>
@@ -954,6 +1007,22 @@ fetch('/api/me', { credentials: 'same-origin' })
     </div>
 
     <section class="overflow-hidden panel reveal">
+      <div class="flex flex-wrap gap-3 items-center justify-between px-5 py-3 border-b border-line">
+        <div class="flex flex-wrap gap-1.5 items-center">
+          <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'all' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('all')">All levels</button>
+          <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'fatal' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('fatal')">Fatal</button>
+          <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'error' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('error')">Error</button>
+          <button type="button" class="px-2.5 py-1 font-medium text-xs border pill" :style="levelFilter() === 'warning' ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)'" @click="levelFilter.set('warning')">Warning</button>
+        </div>
+        <input
+          type="search"
+          class="px-3 py-1.5 w-full sm:w-64 text-xs bg-transparent border border-line rounded-lg"
+          placeholder="Filter title, type, or file..."
+          :value="quickSearch()"
+          @input="updateQuickSearch"
+          aria-label="Filter issues"
+        >
+      </div>
       <div class="flex gap-4 items-center px-5 py-3.5 border-b border-line issue-columns">
         <span class="shrink-0 w-1"></span>
         <span class="flex-1 min-w-0 font-semibold text-subtle text-xs tracking-wider uppercase">Issues</span>
@@ -1038,7 +1107,7 @@ fetch('/api/me', { credentials: 'same-origin' })
               <span class="tabular-nums text-subtle mono">{{ Number(issue.users_affected).toLocaleString() }}</span>
             @endif
             @if (issue.users_affected === 0)
-              <span class="text-subtle opacity-[.35]">&mdash;</span>
+              <span class="text-subtle opacity-[.35]">-</span>
             @endif
           </div>
           <div class="hidden sm:block shrink-0 w-20 text-right">
@@ -1047,7 +1116,10 @@ fetch('/api/me', { credentials: 'same-origin' })
           {{-- Triage without opening the issue. Which controls appear depends on
                where the row currently sits, so the same row never offers an
                action that would be a no-op. --}}
-          <div class="flex gap-1.5 items-center justify-end row-actions shrink-0 w-24">
+          <div class="flex gap-1.5 items-center justify-end row-actions shrink-0 w-28">
+            <button type="button" @click="copyRowAiPrompt('{{ issue.id }}')"
+              class="act" aria-label="Copy AI fix prompt" :title="copiedAiId() === '{{ issue.id }}' ? 'Copied AI prompt' : 'Copy AI fix prompt'"
+              :text="copiedAiId() === '{{ issue.id }}' ? '✓' : 'AI'"></button>
             @if (issue.status !== 'resolved')
               <button @click="triage('{{ issue.id }}', 'resolved')" :disabled="triaging() === '{{ issue.id }}'"
                 class="act act-resolve" aria-label="Resolve" title="Resolve: alerts again only if it comes back">&#10003;</button>
@@ -1144,7 +1216,7 @@ fetch('/api/me', { credentials: 'same-origin' })
         @foreach (releaseHealth as r)
           <div class="flex gap-4 items-center px-5 py-3 text-sm border-b border-line">
             <span class="w-28 truncate mono" title="{{ r.release }}">{{ r.release }}</span>
-            <span class="flex-1 h-1.5 rounded-full bg-[var(--border)]">
+            <span class="flex-1 h-1.5 bg-[var(--border)] rounded-full">
               <span class="block h-1.5 rounded-full" style="width: {{ r.width }}%; background: {{ r.tone }}"></span>
             </span>
             <span class="w-16 text-right mono">{{ r.crashFree }}</span>

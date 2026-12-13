@@ -18,6 +18,8 @@ import {
   restartToFinishUpdate,
   watchSystemAppearance,
 } from '../functions/desktop-bridge'
+import { formatRelativeTime } from '../functions/bughq-issues'
+import { normalizeIssueEvent } from '../native/bug-client'
 
 const SETTINGS_CHANNEL = 'bughq-settings'
 const MOD = modifierLabel()
@@ -33,7 +35,6 @@ const activeProfileId = state('')
 const switcherOpen = state(false)
 const toastText = state('')
 const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
-let toastTimer = null
 const loading = state(true)
 const refreshing = state(false)
 const errorMessage = state('')
@@ -57,6 +58,8 @@ const refreshIntervalSec = state(Number(readPref('bughq:refreshInterval', 45)) |
 const selectedIssue = state(null)
 const selectedEvents = state([])
 const loadingDetail = state(false)
+const triageBusy = state(false)
+const triageNotice = state('')
 
 const formUrl = state('https://bughq.org')
 const formProject = state('')
@@ -64,7 +67,33 @@ const formKey = state('')
 const savingConfig = state(false)
 const configError = state('')
 const connectFlow = state(null)
-let pollTimer = null
+
+const clearToastTimer = useTimeout(() => toastText.set(''), 2200)
+clearToastTimer.stop()
+const focusSearchTimer = useTimeout(() => focusSelector('[data-search-input]'), 20)
+focusSearchTimer.stop()
+
+const connectPoller = useInterval(async () => {
+  const flow = connectFlow()
+  if (!flow) {
+    connectPoller.pause()
+    return
+  }
+  const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
+  const pollData = await pollRes.json().catch(() => ({}))
+  if (pollData.status === 'approved') {
+    stopPolling()
+    connectFlow.set(null)
+    activeTab.set('overview')
+    await fetchOverview()
+  }
+  else if (pollData.status === 'expired') {
+    stopPolling()
+    connectFlow.set(null)
+    configError.set('Connection code expired. Try again.')
+  }
+}, 2000)
+connectPoller.pause()
 
 const NAV_ITEMS = [
   { id: 'overview', label: 'Overview', icon: 'i-hugeicons-bug-01' },
@@ -112,13 +141,22 @@ const filteredIssues = derived(() => {
 const maxBucket = derived(() => Math.max(1, ...activityBuckets().map(b => b.count)))
 const maxTypeEvents = derived(() => Math.max(1, ...byErrorType().map(t => t.events)))
 const overviewIssues = derived(() => issues().slice(0, 8))
-const recentSelectedEvents = derived(() => selectedEvents().slice(0, 10))
+const normalizedSelectedEvents = derived(() => selectedEvents().map(ev => normalizeIssueEvent(ev)))
+const latestSelectedEvent = derived(() => normalizedSelectedEvents()[0] ?? null)
+const topSelectedStack = derived(() => {
+  const ev = normalizedSelectedEvents().find(e => e.stackTrace)
+  return ev?.stackTrace || ''
+})
+const selectedIssueUrl = derived(() => {
+  const sel = selectedIssue()
+  if (!sel)
+    return ''
+  return `${hostUrl()}/issue/${encodeURIComponent(sel.id)}`
+})
 
 function showToast(msg) {
   toastText.set(msg)
-  if (toastTimer)
-    clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => toastText.set(''), 2200)
+  clearToastTimer.start()
 }
 
 async function copyWithToast(value, label) {
@@ -212,40 +250,6 @@ function formatNum(n) {
   return Number(n || 0).toLocaleString()
 }
 
-function formatRelative(iso) {
-  if (!iso)
-    return 'Unknown'
-  const t = new Date(iso).getTime()
-  if (Number.isNaN(t))
-    return iso
-  const sec = Math.max(0, Math.round((Date.now() - t) / 1000))
-  if (sec < 60)
-    return `${sec}s ago`
-  const min = Math.round(sec / 60)
-  if (min < 60)
-    return `${min}m ago`
-  const hr = Math.round(min / 60)
-  if (hr < 24)
-    return `${hr}h ago`
-  return `${Math.round(hr / 24)}d ago`
-}
-
-function levelBadgeClass(level) {
-  if (level === 'fatal' || level === 'error')
-    return 'bhq-pill-danger'
-  if (level === 'warning')
-    return 'bhq-pill-warn'
-  return 'bhq-pill-muted'
-}
-
-function statusBadgeClass(status) {
-  if (status === 'resolved')
-    return 'bhq-pill-ok'
-  if (status === 'ignored')
-    return 'bhq-pill-muted'
-  return 'bhq-pill-danger'
-}
-
 function barHeightPct(count) {
   if (!count)
     return '4%'
@@ -262,29 +266,10 @@ function usagePercent(meter) {
   return Math.min(100, Math.round((meter.used / meter.limit) * 100))
 }
 
-function extractStack(ev) {
-  if (!ev)
-    return ''
-  if (typeof ev.stack_trace === 'string' && ev.stack_trace.trim())
-    return ev.stack_trace
-  if (typeof ev.stack === 'string' && ev.stack.trim())
-    return ev.stack
-  if (ev.payload) {
-    try {
-      const p = typeof ev.payload === 'string' ? JSON.parse(ev.payload) : ev.payload
-      if (typeof p?.stack === 'string')
-        return p.stack
-      if (Array.isArray(p?.frames))
-        return p.frames.map(f => `at ${f.function || '<anonymous>'} (${f.filename || 'unknown'}:${f.lineno || 0})`).join('\n')
-    }
-    catch { /* ignore */ }
-  }
-  return ''
-}
-
 async function inspectIssue(issue) {
   selectedIssue.set(issue)
   selectedEvents.set([])
+  triageNotice.set('')
   loadingDetail.set(true)
   try {
     const res = await fetch(`/__desktop/issues/${encodeURIComponent(issue.id)}`)
@@ -297,6 +282,36 @@ async function inspectIssue(issue) {
   }
   finally {
     loadingDetail.set(false)
+  }
+}
+
+async function updateSelectedStatus(nextStatus) {
+  const sel = selectedIssue()
+  if (!sel || triageBusy())
+    return
+  triageBusy.set(true)
+  triageNotice.set('')
+  try {
+    const res = await fetch(`/__desktop/issues/${encodeURIComponent(sel.id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextStatus }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      triageNotice.set(data.error || 'Could not update issue status.')
+      return
+    }
+    const updated = { ...sel, status: nextStatus }
+    selectedIssue.set(updated)
+    issues.set(issues().map(item => item.id === sel.id ? updated : item))
+    showToast(`Marked as ${nextStatus}`)
+  }
+  catch (err) {
+    triageNotice.set(err instanceof Error ? err.message : 'Could not update issue status.')
+  }
+  finally {
+    triageBusy.set(false)
   }
 }
 
@@ -395,10 +410,7 @@ async function disconnectAccount() {
 }
 
 function stopPolling() {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
+  connectPoller.pause()
 }
 
 async function startBrowserConnect() {
@@ -417,27 +429,7 @@ async function startBrowserConnect() {
     }
     connectFlow.set(data)
     void openExternal(data.approveUrl)
-
-    pollTimer = setInterval(async () => {
-      const flow = connectFlow()
-      if (!flow) {
-        stopPolling()
-        return
-      }
-      const pollRes = await fetch(`/__desktop/connect/poll?code=${encodeURIComponent(flow.code)}&url=${encodeURIComponent(flow.host)}`)
-      const pollData = await pollRes.json().catch(() => ({}))
-      if (pollData.status === 'approved') {
-        stopPolling()
-        connectFlow.set(null)
-        activeTab.set('overview')
-        await fetchOverview()
-      }
-      else if (pollData.status === 'expired') {
-        stopPolling()
-        connectFlow.set(null)
-        configError.set('Connection code expired. Try again.')
-      }
-    }, 2000)
+    connectPoller.resume()
   }
   catch (err) {
     configError.set(err instanceof Error ? err.message : 'Failed to start connect flow.')
@@ -464,7 +456,7 @@ useEventListener('keydown', (event) => {
   else if (!typing && event.key === '/') {
     event.preventDefault()
     activeTab.set('issues')
-    setTimeout(() => focusSelector('[data-search-input]'), 20)
+    focusSearchTimer.start()
   }
   else if (event.key === 'Escape') {
     if (switcherOpen())
@@ -504,7 +496,7 @@ onMount(() => {
     onRefresh: () => { void fetchOverview() },
     onFind: () => {
       activeTab.set('issues')
-      setTimeout(() => focusSelector('[data-search-input]'), 20)
+      focusSearchTimer.start()
     },
     onCheckUpdates: () => openSettings('updates'),
   })
@@ -540,8 +532,6 @@ onDestroy(() => {
     stopSettingsSync()
   if (stopSystemAppearance)
     stopSystemAppearance()
-  if (toastTimer)
-    clearTimeout(toastTimer)
 })
 </script>
 
@@ -552,587 +542,503 @@ onDestroy(() => {
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BugHQ</title>
-    <style>
-      [data-hq-theme] {
-        color-scheme: light;
-        --bg: #faf9f9;
-        --sidebar: rgba(244, 241, 242, 0.72);
-        --surface: #ffffff;
-        --surface-2: #f5f2f3;
-        --line: rgba(24, 24, 27, 0.09);
-        --line-strong: rgba(24, 24, 27, 0.2);
-        --fg: #18181b;
-        --fg-2: #52525b;
-        --fg-3: #71717a;
-        --accent: #e11d48;
-        --accent-soft: rgba(225, 29, 72, 0.1);
-        --accent-fg: #be123c;
-        --ok: #059669;
-        --ok-soft: rgba(5, 150, 105, 0.12);
-        --warn: #d97706;
-        --warn-soft: rgba(217, 119, 6, 0.12);
-        --danger: #e11d48;
-        --danger-soft: rgba(225, 29, 72, 0.11);
-        --shadow: 0 14px 36px -12px rgba(24, 24, 27, 0.2);
-        --stx-mac-card: var(--surface);
-        --stx-mac-ink: var(--fg);
-        --stx-mac-ink-secondary: var(--fg-2);
-        --stx-mac-accent: var(--accent);
-        --stx-mac-separator: var(--line);
-      }
-      [data-hq-theme].dark {
-        color-scheme: dark;
-        --bg: #111013;
-        --sidebar: rgba(22, 20, 25, 0.72);
-        --surface: #1b1920;
-        --surface-2: #24212b;
-        --line: rgba(255, 255, 255, 0.08);
-        --line-strong: rgba(255, 255, 255, 0.18);
-        --fg: #f4f4f5;
-        --fg-2: #a1a1aa;
-        --fg-3: #71717a;
-        --accent: #f43f5e;
-        --accent-soft: rgba(244, 63, 94, 0.15);
-        --accent-fg: #fb7185;
-        --ok: #34d399;
-        --ok-soft: rgba(52, 211, 153, 0.14);
-        --warn: #fbbf24;
-        --warn-soft: rgba(251, 191, 36, 0.14);
-        --danger: #fb7185;
-        --danger-soft: rgba(251, 113, 133, 0.15);
-        --shadow: 0 20px 52px -12px rgba(0, 0, 0, 0.7);
-      }
-      html, body { background: #faf9f9; margin: 0; padding: 0; }
-      @media (prefers-color-scheme: dark) { html, body { background: #111013; } }
-      body {
-        font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif;
-        overflow: hidden;
-        height: 100vh;
-      }
-      .mono-num {
-        font-family: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
-        font-variant-numeric: tabular-nums;
-      }
-      .hq-shell { background: var(--bg); color: var(--fg); }
-      .hq-sidebar { background: var(--sidebar); border-right: 1px solid var(--line); }
-      .hq-surface { background: var(--surface); border: 1px solid var(--line); }
-      .hq-surface-2 { background: var(--surface-2); }
-      .hq-line { border-color: var(--line); }
-      .hq-fg-2 { color: var(--fg-2); }
-      .hq-fg-3 { color: var(--fg-3); }
-      .hq-accent-btn { background: var(--accent); color: #ffffff; }
-      .hq-accent-btn:hover:not(:disabled) { filter: brightness(1.07); }
-      .hq-ghost-btn { border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
-      .hq-ghost-btn:hover { border-color: var(--line-strong); background: var(--surface-2); }
-      .hq-titlebar {
-        height: max(44px, calc(var(--craft-window-controls-inset-y, 0px) * 2 + var(--craft-window-controls-height, 0px)));
-        padding: 0 14px 0 calc(var(--craft-window-controls-inset-x, 0px) + var(--craft-window-controls-width, 0px) + 14px);
-        border-bottom: 1px solid var(--line);
-        background: var(--sidebar);
-        user-select: none;
-        -webkit-user-select: none;
-      }
-      .hq-nav-item { color: var(--fg-2); border-radius: 8px; }
-      .hq-nav-item:hover { background: var(--surface-2); color: var(--fg); }
-      .hq-nav-active { background: var(--accent-soft); color: var(--accent-fg); font-weight: 600; }
-      .bhq-pill-ok { background: var(--ok-soft); color: var(--ok); }
-      .bhq-pill-warn { background: var(--warn-soft); color: var(--warn); }
-      .bhq-pill-danger { background: var(--danger-soft); color: var(--danger); }
-      .bhq-pill-muted { background: var(--surface-2); color: var(--fg-3); }
-      .hq-drawer { background: var(--surface); border-left: 1px solid var(--line); box-shadow: var(--shadow); }
-      .hq-input { background: var(--surface); border: 1px solid var(--line); color: var(--fg); }
-      .hq-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-    </style>
   </head>
-  <body class="antialiased">
-    <div :class="themeClass()" data-hq-theme class="h-screen flex flex-col hq-shell">
-      <header class="hq-titlebar flex items-center justify-between shrink-0 gap-3" data-window-drag>
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div class="h-6 w-6 rounded-md flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
+  <body class="overflow-hidden m-0 p-0 h-screen antialiased text-zinc-900 dark:text-zinc-100 bg-stone-50 dark:bg-zinc-950">
+    <div :class="themeClass()" class="flex flex-col h-screen text-zinc-900 dark:text-zinc-100 bg-stone-50 dark:bg-zinc-950">
+      <header class="flex gap-3 items-center justify-between shrink-0 px-3.5 h-11 bg-zinc-100/80 dark:bg-zinc-900/80 border-b border-zinc-200 dark:border-zinc-800 select-none" data-window-drag>
+        <div class="flex gap-2.5 items-center pl-16 min-w-0">
+          <div class="flex items-center justify-center h-6 w-6 text-rose-600 dark:text-rose-400 bg-rose-500/15 rounded-md">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-bug-01" aria-hidden="true"></span>
           </div>
           <span class="font-semibold text-[13px] tracking-tight">BugHQ</span>
           @if(connected())
-            <span class="text-[11px] px-2 py-0.5 rounded-full font-medium mono-num" :class="counts().unresolved > 0 ? 'bhq-pill-danger' : 'bhq-pill-ok'">
+            <span class="px-2 py-0.5 font-medium font-mono text-[11px] rounded-full" :class="counts().unresolved > 0 ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'">
               {{ counts().unresolved > 0 ? (counts().unresolved + ' unresolved') : 'Zero unresolved' }}
             </span>
           @endif
         </div>
 
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex gap-2 items-center shrink-0">
           @if(updateStatus().state === 'available' || updateStatus().state === 'installed')
-            <button type="button" class="hq-accent-btn h-7 px-2.5 rounded-md text-[11px] font-medium flex items-center gap-1.5" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
+            <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 font-medium text-[11px] text-white bg-rose-600 hover:bg-rose-500 rounded-md" @click="updateStatus().state === 'installed' ? relaunchApp() : openSettings('updates')">
               <span class="inline-block h-3.5 w-3.5 i-hugeicons-download-04" aria-hidden="true"></span>
               <span>{{ updateStatus().state === 'installed' ? 'Restart to Update' : ('Update ' + (updateStatus().version || 'Ready')) }}</span>
             </button>
           @endif
           @if(connected() && fetchedAt())
-            <span class="text-[11px] hq-fg-3 mono-num hidden sm:inline">Synced {{ formatRelative(fetchedAt()) }}</span>
+            <span class="hidden sm:inline font-mono text-[11px] text-zinc-500">Synced {{ formatRelativeTime(fetchedAt()) }}</span>
           @endif
-          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" @click="fetchOverview()">
+          <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 text-xs bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" :title="'Refresh (' + MOD + '+R)'" :disabled="refreshing()" :aria-busy="refreshing()" @click="fetchOverview()">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-refresh" :class="refreshing() ? 'animate-spin' : ''" aria-hidden="true"></span>
             <span>Refresh</span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
+          <button type="button" class="flex items-center justify-center h-7 w-7 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" :title="'Settings (' + MOD + ',)'" @click="openSettings()">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center" title="Toggle appearance" @click="toggleTheme()">
+          <button type="button" class="flex items-center justify-center h-7 w-7 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" title="Toggle appearance" @click="toggleTheme()">
             <span :class="theme() === 'dark' ? 'i-hugeicons-sun-03' : 'i-hugeicons-moon-02'" class="inline-block h-3.5 w-3.5" aria-hidden="true"></span>
           </button>
-          <button type="button" class="hq-ghost-btn h-7 px-2.5 rounded-md text-xs flex items-center gap-1.5" @click="openExternal(hostUrl() + '/dashboard')">
+          <button type="button" class="flex gap-1.5 items-center px-2.5 h-7 text-xs bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="openExternal(selectedIssueUrl() || (hostUrl() + '/dashboard'))">
             <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
-            <span>Web</span>
+            <span>{{ selectedIssue() ? 'Issue' : 'Web' }}</span>
           </button>
         </div>
       </header>
 
       <div class="flex flex-1 min-h-0">
-        <aside class="hq-sidebar w-56 shrink-0 flex flex-col justify-between p-3">
+        <aside class="flex flex-col justify-between shrink-0 p-3 w-56 bg-zinc-100/70 dark:bg-zinc-900/70 border-r border-zinc-200 dark:border-zinc-800">
           <nav class="space-y-1" aria-label="BugHQ sections">
             @foreach(NAV_ITEMS as item)
               <button
                 type="button"
-                class="w-full flex items-center justify-between px-2.5 py-2 text-[13px] hq-nav-item"
-                :class="activeTab() === item.id ? 'hq-nav-active' : ''"
+                class="flex items-center justify-between px-2.5 py-2 w-full text-[13px] rounded-lg transition-colors"
+                :class="activeTab() === item.id ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 font-semibold' : 'text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60'"
                 @click="activeTab.set(item.id)"
               >
-                <span class="flex items-center gap-2.5">
+                <span class="flex gap-2.5 items-center">
                   <span :class="item.icon" class="inline-block h-4 w-4" aria-hidden="true"></span>
                   <span>{{ item.label }}</span>
                 </span>
                 @if(item.id === 'issues' && counts().unresolved > 0)
-                  <span class="mono-num text-[11px] px-1.5 rounded-full bhq-pill-danger">{{ counts().unresolved }}</span>
+                  <span class="px-1.5 font-mono text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/15 rounded-full">{{ counts().unresolved }}</span>
                 @endif
               </button>
             @endforeach
           </nav>
 
-          <div class="space-y-2 pt-3 border-t hq-line">
-            <button type="button" class="w-full flex items-center justify-between px-2.5 py-1.5 text-[12px] hq-nav-item" @click="openSettings()">
-              <span class="flex items-center gap-2">
+          <div class="pt-3 space-y-2 border-t border-zinc-200 dark:border-zinc-800">
+            <button type="button" class="flex items-center justify-between px-2.5 py-1.5 w-full text-[12px] text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200/60 dark:hover:bg-zinc-800/60 rounded-lg" @click="openSettings()">
+              <span class="flex gap-2 items-center">
                 <span class="inline-block h-3.5 w-3.5 i-hugeicons-settings-01" aria-hidden="true"></span>
-                <span>Settings…</span>
+                <span>Settings...</span>
               </span>
-              <span class="mono-num text-[10px] hq-fg-3">{{ MOD }},</span>
+              <span class="font-mono text-[10px] text-zinc-500">{{ MOD }},</span>
             </button>
             <div class="relative">
-              <button type="button" class="w-full text-left hq-surface rounded-lg p-2.5 text-[11px] space-y-1 hover:border-[var(--line-strong)] transition-colors" @click="switcherOpen.set(!switcherOpen())">
-              <div class="flex items-center justify-between gap-2">
-                <span class="font-medium truncate">{{ projectName() || 'No Project' }}</span>
-                <span class="flex items-center gap-1.5 shrink-0">
-                  <span class="h-2 w-2 rounded-full" :style="connected() ? 'background: var(--ok)' : 'background: var(--fg-3)'"></span>
-                  <span class="inline-block h-3 w-3 hq-fg-3 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
-                </span>
-              </div>
-              <div class="hq-fg-3 truncate mono-num">{{ connected() ? keyHint() : 'Not connected' }}</div>
-            </button>
-            @if(switcherOpen())
-              <div class="absolute bottom-full left-0 right-0 mb-1.5 z-40 hq-surface rounded-xl p-1.5 space-y-1" style="box-shadow: var(--shadow);">
-                <div class="px-2 py-1 text-[10px] uppercase font-semibold hq-fg-3">Projects</div>
-                @foreach(profiles() as p)
-                  <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 hover:bg-black/5 dark:hover:bg-white/5" :class="activeProfileId() === p.id ? 'hq-nav-active' : ''" @click="switchProfile(p.id)">
-                    <span class="truncate font-medium">{{ p.name }}</span>
-                    <span class="text-[10px] uppercase hq-fg-3 shrink-0">{{ p.source }}</span>
+              <button type="button" class="p-2.5 space-y-1 w-full text-[11px] text-left bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800 hover:border-zinc-300 dark:hover:border-zinc-700 transition-colors" @click="switcherOpen.set(!switcherOpen())">
+                <div class="flex gap-2 items-center justify-between">
+                  <span class="font-medium truncate">{{ projectName() || 'No Project' }}</span>
+                  <span class="flex gap-1.5 items-center shrink-0">
+                    <span class="h-2 w-2 rounded-full" :class="connected() ? 'bg-emerald-500' : 'bg-zinc-400'"></span>
+                    <span class="inline-block h-3 w-3 text-zinc-500 i-hugeicons-arrow-up-down" aria-hidden="true"></span>
+                  </span>
+                </div>
+                <div class="font-mono text-zinc-500 truncate">{{ connected() ? keyHint() : 'Not connected' }}</div>
+              </button>
+              @if(switcherOpen())
+                <div class="absolute bottom-full left-0 right-0 z-40 mb-1.5 p-1.5 space-y-1 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800 shadow-xl">
+                  <div class="px-2 py-1 font-semibold text-[10px] text-zinc-500 uppercase">Projects</div>
+                  @foreach(profiles() as p)
+                    <button type="button" class="flex gap-2 items-center justify-between px-2 py-1.5 w-full text-left text-xs hover:bg-black/5 dark:hover:bg-white/5 rounded-lg" :class="activeProfileId() === p.id ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 font-semibold' : ''" @click="switchProfile(p.id)">
+                      <span class="font-medium truncate">{{ p.name }}</span>
+                      <span class="shrink-0 text-[10px] text-zinc-500 uppercase">{{ p.source }}</span>
+                    </button>
+                  @endforeach
+                  <button type="button" class="flex gap-1.5 items-center mt-1 pt-2 px-2 py-1.5 w-full text-left text-xs text-zinc-600 dark:text-zinc-400 hover:bg-black/5 dark:hover:bg-white/5 border-t border-zinc-200 rounded-lg dark:border-zinc-800" @click="switcherOpen.set(false); activeTab.set('settings')">
+                    <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
+                    <span>Connect project</span>
                   </button>
-                @endforeach
-                <button type="button" class="w-full text-left px-2 py-1.5 rounded-lg text-xs hq-fg-2 hover:bg-black/5 dark:hover:bg-white/5 flex items-center gap-1.5 border-t hq-line mt-1 pt-2" @click="switcherOpen.set(false); activeTab.set('settings')">
-                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-add-01" aria-hidden="true"></span>
-                  <span>Connect project</span>
-                </button>
-              </div>
+                </div>
               @endif
             </div>
           </div>
         </aside>
 
-        <main class="flex-1 overflow-y-auto min-w-0 p-6 space-y-6">
-          @if(errorMessage())
-            <div class="rounded-xl p-3.5 text-xs flex items-center justify-between gap-3 bhq-pill-danger" role="alert">
-              <span>{{ errorMessage() }}</span>
-              <button type="button" class="underline font-medium shrink-0" @click="activeTab.set('settings')">Settings</button>
-            </div>
-          @endif
-
-          @if(loading())
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
-              <div class="hq-surface rounded-xl h-28 animate-pulse"></div>
-            </div>
-          @elseif(!connected() && activeTab() !== 'settings')
-            <section class="max-w-xl mx-auto mt-10 hq-surface rounded-2xl p-8 text-center space-y-5">
-              <div class="h-12 w-12 rounded-2xl mx-auto flex items-center justify-center" style="background: var(--accent-soft); color: var(--accent-fg);">
-                <span class="inline-block h-6 w-6 i-hugeicons-bug-01" aria-hidden="true"></span>
+        <SplitPane direction="horizontal" storageKey="bughq-webview-issues-split" sizes="60,40" minSize="280" className="flex-1 min-h-0 min-w-0">
+          <main data-split-pane class="overflow-y-auto flex-1 p-6 space-y-6 min-w-0">
+            @if(errorMessage())
+              <div class="flex gap-3 items-center justify-between p-3.5 text-rose-600 text-xs dark:text-rose-400 bg-rose-500/15 rounded-xl" role="alert">
+                <span>{{ errorMessage() }}</span>
+                <button type="button" class="shrink-0 font-medium underline" @click="activeTab.set('settings')">Settings</button>
               </div>
-              <div class="space-y-2">
-                <h1 class="text-xl font-semibold tracking-tight">Connect BugHQ</h1>
-                <p class="text-sm hq-fg-2 leading-relaxed">Stream production exceptions, error frequency charts, culprit hotspots, and full stack traces straight into your native BugHQ desktop workspace.</p>
+            @endif
+
+            @if(loading())
+              <div class="grid gap-4 grid-cols-2 lg:grid-cols-4">
+                <div class="h-28 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800 animate-pulse"></div>
+                <div class="h-28 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800 animate-pulse"></div>
+                <div class="h-28 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800 animate-pulse"></div>
+                <div class="h-28 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800 animate-pulse"></div>
               </div>
-              <div class="flex items-center justify-center gap-3 pt-1">
-                <button type="button" class="hq-accent-btn h-9 px-4 rounded-lg text-sm font-medium flex items-center gap-2" @click="activeTab.set('settings'); startBrowserConnect()">
-                  <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
-                  <span>Connect in Browser</span>
-                </button>
-                <button type="button" class="hq-ghost-btn h-9 px-4 rounded-lg text-sm font-medium" @click="activeTab.set('settings')">
-                  Enter Project & Key
-                </button>
-              </div>
-            </section>
-          @elseif(activeTab() === 'overview')
-            <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <article class="hq-surface rounded-xl p-4 space-y-2">
-                <div class="text-xs hq-fg-2 flex items-center justify-between">
-                  <span>Unresolved Issues</span>
-                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-alert-diamond" aria-hidden="true"></span>
+            @elseif(!connected() && activeTab() !== 'settings')
+              <section class="mt-10 mx-auto p-8 space-y-5 max-w-xl text-center bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                <div class="flex items-center justify-center mx-auto h-12 w-12 text-rose-600 dark:text-rose-400 bg-rose-500/15 rounded-2xl">
+                  <span class="inline-block h-6 w-6 i-hugeicons-bug-01" aria-hidden="true"></span>
                 </div>
-                <div class="text-2xl font-semibold mono-num tracking-tight" :style="counts().unresolved > 0 ? 'color: var(--danger)' : 'color: var(--ok)'">{{ formatNum(counts().unresolved) }}</div>
-                <div class="text-[11px] hq-fg-3">{{ formatNum(counts().resolved) }} resolved, {{ formatNum(counts().ignored) }} ignored</div>
-              </article>
-
-              <article class="hq-surface rounded-xl p-4 space-y-2">
-                <div class="text-xs hq-fg-2 flex items-center justify-between">
-                  <span>Active Last 24h</span>
-                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-clock-01" aria-hidden="true"></span>
-                </div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(counts().last24h) }}</div>
-                <div class="text-[11px] hq-fg-3">Issues seen in the last 24 hours</div>
-              </article>
-
-              <article class="hq-surface rounded-xl p-4 space-y-2">
-                <div class="text-xs hq-fg-2 flex items-center justify-between">
-                  <span>Total Occurrences</span>
-                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-bar-chart" aria-hidden="true"></span>
-                </div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ formatNum(counts().totalEvents) }}</div>
-                <div class="text-[11px] hq-fg-3">Across {{ formatNum(counts().total) }} recent issues</div>
-              </article>
-
-              <article class="hq-surface rounded-xl p-4 space-y-2">
-                <div class="text-xs hq-fg-2 flex items-center justify-between">
-                  <span>Distinct Error Types</span>
-                  <span class="inline-block h-4 w-4 hq-fg-3 i-hugeicons-code" aria-hidden="true"></span>
-                </div>
-                <div class="text-2xl font-semibold mono-num tracking-tight">{{ byErrorType().length }}</div>
-                <div class="text-[11px] hq-fg-3">Project {{ projectId() }}</div>
-              </article>
-            </section>
-
-            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <div>
-                  <h2 class="text-sm font-semibold">7-Day Error Activity</h2>
-                  <p class="text-[11px] hq-fg-3">Occurrence volume grouped by most recent issue day.</p>
-                </div>
-                <div class="h-36 flex items-end justify-between gap-2 pt-4">
-                  @foreach(activityBuckets() as bucket)
-                    <div class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end">
-                      <span class="text-[10px] mono-num hq-fg-3">{{ bucket.count > 0 ? bucket.count : '' }}</span>
-                      <div class="w-full rounded-t-md transition-all" :style="'height:' + barHeightPct(bucket.count) + '; background: var(--accent)'"></div>
-                      <span class="text-[10px] hq-fg-3">{{ bucket.label }}</span>
-                    </div>
-                  @endforeach
-                </div>
-              </section>
-
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <div>
-                  <h2 class="text-sm font-semibold">Top Exception Types</h2>
-                  <p class="text-[11px] hq-fg-3">Most frequent error classes across occurrences.</p>
-                </div>
-                @if(byErrorType().length === 0)
-                  <div class="py-10 text-center text-xs hq-fg-3">No exception types recorded.</div>
-                @else
-                  <div class="space-y-3">
-                    @foreach(byErrorType() as item)
-                      <div class="space-y-1">
-                        <div class="flex items-center justify-between text-xs gap-2">
-                          <span class="font-medium mono-num truncate">{{ item.type }}</span>
-                          <span class="mono-num hq-fg-2 shrink-0">{{ formatNum(item.events) }}</span>
-                        </div>
-                        <div class="h-1.5 rounded-full hq-surface-2 overflow-hidden">
-                          <div class="h-full rounded-full" :style="'width:' + typeWidthPct(item.events) + '; background: var(--accent)'"></div>
-                        </div>
-                      </div>
-                    @endforeach
-                  </div>
-                @endif
-              </section>
-
-              <section class="hq-surface rounded-2xl p-5 space-y-4">
-                <div>
-                  <h2 class="text-sm font-semibold">Hottest Culprits</h2>
-                  <p class="text-[11px] hq-fg-3">Code locations producing the highest crash load.</p>
-                </div>
-                @if(topCulprits().length === 0)
-                  <div class="py-10 text-center text-xs hq-fg-3">No culprits captured yet.</div>
-                @else
-                  <div class="space-y-2.5">
-                    @foreach(topCulprits() as c)
-                      <div class="flex items-center justify-between gap-2 text-xs py-1 border-b hq-line last:border-0">
-                        <span class="mono-num truncate hq-fg-2">{{ c.culprit }}</span>
-                        <span class="mono-num font-semibold shrink-0">{{ formatNum(c.events) }}</span>
-                      </div>
-                    @endforeach
-                  </div>
-                @endif
-              </section>
-            </div>
-
-            <section class="hq-surface rounded-2xl overflow-hidden">
-              <div class="px-5 py-3.5 border-b hq-line flex items-center justify-between">
-                <div>
-                  <h2 class="text-sm font-semibold">Latest Issues</h2>
-                  <p class="text-[11px] hq-fg-3">Click any issue to inspect stack traces and recent events.</p>
-                </div>
-                <button type="button" class="text-xs font-medium" style="color: var(--accent-fg);" @click="activeTab.set('issues')">Open Triage Queue</button>
-              </div>
-              @if(issues().length === 0)
-                <div class="p-10 text-center space-y-2">
-                  <span class="inline-block h-7 w-7 i-hugeicons-checkmark-circle-02" style="color: var(--ok);" aria-hidden="true"></span>
-                  <div class="text-sm font-medium">Clean bill of health</div>
-                  <div class="text-xs hq-fg-3">No errors have been reported to {{ projectName() || projectId() }}.</div>
-                </div>
-              @else
-                <div class="divide-y hq-line">
-                  @foreach(overviewIssues() as issue)
-                    <button type="button" class="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-black/5 dark:hover:bg-white/5" @click="inspectIssue(issue)">
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-2">
-                          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(issue.level)">{{ issue.level }}</span>
-                          <span class="text-xs font-semibold mono-num" style="color: var(--accent-fg);">{{ issue.errorType }}</span>
-                          <span class="text-sm font-medium truncate">{{ issue.title }}</span>
-                        </div>
-                        <div class="text-[11px] hq-fg-3 mono-num truncate mt-1">{{ issue.culprit || 'No culprit attached' }}</div>
-                      </div>
-                      <div class="text-right mono-num shrink-0">
-                        <div class="text-xs font-semibold">{{ formatNum(issue.count) }} events</div>
-                        <div class="text-[11px] hq-fg-3">{{ formatRelative(issue.lastSeen) }}</div>
-                      </div>
-                    </button>
-                  @endforeach
-                </div>
-              @endif
-            </section>
-          @elseif(activeTab() === 'issues')
-            <section class="space-y-4">
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-1.5">
-                  @foreach(STATUS_TABS as tab)
-                    <button type="button" class="h-8 px-3 rounded-lg text-xs font-medium" :class="statusFilter() === tab.id ? 'hq-accent-btn' : 'hq-ghost-btn'" @click="statusFilter.set(tab.id)">{{ tab.label }}</button>
-                  @endforeach
-                </div>
-                <div class="flex items-center gap-2">
-                  <select :value="levelFilter()" @change="levelFilter.set($event.target.value)" class="hq-input h-8 px-2.5 rounded-lg text-xs">
-                    <option value="all">All levels</option>
-                    <option value="fatal">Fatal</option>
-                    <option value="error">Error</option>
-                    <option value="warning">Warning</option>
-                  </select>
-                  <input type="text" data-search-input :value="searchQuery()" @input="searchQuery.set($event.target.value)" placeholder="Search title, type, file (/)..." class="hq-input h-8 px-3 rounded-lg text-xs w-56">
-                  <select :value="sortBy()" @change="sortBy.set($event.target.value)" class="hq-input h-8 px-2.5 rounded-lg text-xs">
-                    <option value="recent">Sort: Last Seen</option>
-                    <option value="count">Sort: Event Count</option>
-                    <option value="first">Sort: Newest</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="hq-surface rounded-2xl overflow-hidden">
-                @if(filteredIssues().length === 0)
-                  <div class="p-10 text-center text-xs hq-fg-3">No issues match your current filters.</div>
-                @else
-                  <div class="divide-y hq-line">
-                    @foreach(filteredIssues() as issue)
-                      <button type="button" class="w-full text-left px-5 py-3.5 flex items-center justify-between gap-4 hover:bg-black/5 dark:hover:bg-white/5" @click="inspectIssue(issue)">
-                        <div class="min-w-0 flex-1">
-                          <div class="flex items-center gap-2">
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="statusBadgeClass(issue.status)">{{ issue.status }}</span>
-                            <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(issue.level)">{{ issue.level }}</span>
-                            <span class="text-sm font-medium truncate">{{ issue.title }}</span>
-                          </div>
-                          <div class="text-xs hq-fg-3 mono-num truncate mt-1">{{ issue.errorType }} in {{ issue.culprit || 'unknown' }}</div>
-                        </div>
-                        <div class="text-right mono-num shrink-0">
-                          <div class="text-xs font-semibold">{{ formatNum(issue.count) }}x</div>
-                          <div class="text-[11px] hq-fg-3">Seen {{ formatRelative(issue.lastSeen) }}</div>
-                        </div>
-                      </button>
-                    @endforeach
-                  </div>
-                @endif
-              </div>
-            </section>
-          @elseif(activeTab() === 'settings')
-            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-4xl">
-              <section class="hq-surface rounded-2xl p-6 space-y-4">
-                <div>
-                  <h2 class="text-sm font-semibold">Project Connection</h2>
-                  <p class="text-xs hq-fg-2 mt-1">Read key is kept locally with 0600 permissions inside the desktop app data folder.</p>
-                </div>
-
-                @if(configError())
-                  <div class="rounded-lg p-3 text-xs bhq-pill-danger">{{ configError() }}</div>
-                @endif
-
-                @if(connectFlow())
-                  <div class="rounded-xl p-4 space-y-3 border hq-line hq-surface-2">
-                    <div class="text-xs font-medium">Confirm this code in your browser to link BugHQ:</div>
-                    <div class="text-2xl font-bold mono-num tracking-[0.25em] text-center py-2 rounded-lg hq-surface">{{ connectFlow().confirmCode }}</div>
-                    <div class="flex items-center justify-between text-[11px] hq-fg-3">
-                      <span>Waiting for approval...</span>
-                      <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
-                    </div>
-                  </div>
-                @endif
-
-                <div class="space-y-3">
-                  <div class="space-y-1">
-                    <label class="text-xs font-medium hq-fg-2">BugHQ URL</label>
-                    <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://bughq.org" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                  </div>
-
-                  <button type="button" class="hq-accent-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="startBrowserConnect()">
-                    <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
-                    <span>Connect in Browser (Recommended)</span>
-                  </button>
-
-                  <div class="pt-3 border-t hq-line space-y-2.5">
-                    <label class="text-xs font-medium hq-fg-2">Or enter Project ID & Read Key</label>
-                    <input type="text" :value="formProject()" @input="formProject.set($event.target.value)" placeholder="Project ID (e.g. stacks-56d0ce)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                    <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (bhq_read_...)" class="hq-input w-full h-9 px-3 rounded-lg text-xs mono-num">
-                    <div class="flex items-center gap-2">
-                      <button type="button" class="hq-ghost-btn flex-1 h-9 rounded-lg text-xs font-medium" :disabled="savingConfig()" @click="saveManualConfig()">
-                        {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
-                      </button>
-                      @if(connected())
-                        <button type="button" class="h-9 px-3 rounded-lg text-xs font-medium bhq-pill-danger" @click="disconnectAccount()">Disconnect</button>
-                      @endif
-                    </div>
-                  </div>
-                </div>
-              </section>
-
-              <section class="hq-surface rounded-2xl p-6 space-y-4">
-                <div>
-                  <h2 class="text-sm font-semibold">Monthly Event Quotas</h2>
-                  <p class="text-xs hq-fg-2 mt-1">Account meters reported by {{ hostUrl() }}.</p>
-                </div>
-                @if(usage().length === 0)
-                  <div class="py-8 text-center text-xs hq-fg-3">Connect BugHQ to inspect monthly event allowances.</div>
-                @else
-                  <div class="space-y-4">
-                    @foreach(usage() as meter)
-                      <div class="p-4 rounded-xl hq-surface-2 space-y-2">
-                        <div class="flex items-center justify-between text-xs">
-                          <span class="font-semibold capitalize">{{ meter.meter }}</span>
-                          <span class="mono-num font-medium">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
-                        </div>
-                        @if(meter.limit)
-                          <div class="h-2 rounded-full overflow-hidden hq-surface">
-                            <div class="h-full rounded-full" :style="'width:' + usagePercent(meter) + '%; background: var(--accent)'"></div>
-                          </div>
-                        @endif
-                        <div class="flex items-center justify-between text-[11px] hq-fg-3">
-                          <span>Period: {{ meter.period || 'month' }}</span>
-                          <span class="uppercase font-medium">{{ meter.state || 'ok' }}</span>
-                        </div>
-                      </div>
-                    @endforeach
-                  </div>
-                @endif
-              </section>
-
-              <section class="lg:col-span-2 hq-surface rounded-2xl p-5">
-                <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
-                  <SettingsUpdateRow
-                    appName="BugHQ"
-                    :status="updateStatus()"
-                    @check="checkForUpdate()"
-                    @install="installUpdate()"
-                    @relaunch="relaunchApp()"
-                  />
-                </SettingsGroup>
-              </section>
-            </div>
-          @endif
-        </main>
-
-        @if(selectedIssue())
-          <aside class="hq-drawer w-[440px] shrink-0 flex flex-col min-h-0" aria-label="Issue Inspector">
-            <div class="px-5 py-4 border-b hq-line flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="levelBadgeClass(selectedIssue().level)">{{ selectedIssue().level }}</span>
-                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase" :class="statusBadgeClass(selectedIssue().status)">{{ selectedIssue().status }}</span>
-                </div>
-                <h2 class="text-sm font-semibold mt-2 leading-snug">{{ selectedIssue().title }}</h2>
-                <div class="text-[11px] hq-fg-3 mono-num truncate mt-0.5">{{ selectedIssue().culprit }}</div>
-              </div>
-              <button type="button" class="hq-ghost-btn h-7 w-7 rounded-md flex items-center justify-center shrink-0" @click="selectedIssue.set(null)">
-                <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
-              </button>
-            </div>
-
-            <div class="flex-1 overflow-y-auto p-5 space-y-5">
-              <div class="grid grid-cols-3 gap-2.5">
-                <div class="hq-surface-2 rounded-xl p-3">
-                  <div class="text-[10px] uppercase hq-fg-3">Events</div>
-                  <div class="text-sm font-semibold mono-num mt-1">{{ formatNum(selectedIssue().count) }}</div>
-                </div>
-                <div class="hq-surface-2 rounded-xl p-3">
-                  <div class="text-[10px] uppercase hq-fg-3">First Seen</div>
-                  <div class="text-xs font-semibold mono-num mt-1">{{ formatRelative(selectedIssue().firstSeen) }}</div>
-                </div>
-                <div class="hq-surface-2 rounded-xl p-3">
-                  <div class="text-[10px] uppercase hq-fg-3">Last Seen</div>
-                  <div class="text-xs font-semibold mono-num mt-1">{{ formatRelative(selectedIssue().lastSeen) }}</div>
-                </div>
-              </div>
-
-              @if(loadingDetail())
-                <div class="text-xs hq-fg-3 py-6 text-center">Loading stack trace and recent events...</div>
-              @else
-                @if(selectedEvents().length > 0 && extractStack(selectedEvents()[0]))
-                  <div class="space-y-2">
-                    <div class="flex items-center justify-between">
-                      <span class="text-xs font-semibold">Latest Stack Trace</span>
-                      <button type="button" class="text-[11px] font-medium flex items-center gap-1" style="color: var(--accent-fg);" @click="copyWithToast(extractStack(selectedEvents()[0]), 'stack trace')">
-                        <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
-                        <span>Copy</span>
-                      </button>
-                    </div>
-                    <pre class="p-3.5 rounded-xl hq-surface-2 mono-num text-[11px] leading-relaxed overflow-x-auto whitespace-pre-wrap break-words">{{ extractStack(selectedEvents()[0]) }}</pre>
-                  </div>
-                @endif
-
                 <div class="space-y-2">
-                  <div class="text-xs font-semibold">Recent Occurrences ({{ selectedEvents().length }})</div>
-                  @if(selectedEvents().length === 0)
-                    <div class="text-xs hq-fg-3">No individual event payloads stored for this issue.</div>
+                  <h1 class="font-semibold text-xl tracking-tight">Connect BugHQ</h1>
+                  <p class="leading-relaxed text-sm text-zinc-600 dark:text-zinc-400">Stream production exceptions, culprit hotspots, stack traces, and AI fix workflows inside BugHQ Desktop.</p>
+                </div>
+                <div class="flex gap-3 items-center justify-center pt-1">
+                  <button type="button" class="flex gap-2 items-center px-4 h-9 font-medium text-sm text-white bg-rose-600 hover:bg-rose-500 rounded-lg" @click="activeTab.set('settings'); startBrowserConnect()">
+                    <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                    <span>Connect in Browser</span>
+                  </button>
+                  <button type="button" class="px-4 h-9 font-medium text-sm bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800" @click="activeTab.set('settings')">
+                    Enter Project & Key
+                  </button>
+                </div>
+              </section>
+            @elseif(activeTab() === 'overview')
+              <section class="grid gap-4 grid-cols-2 lg:grid-cols-4">
+                <article class="p-4 space-y-2 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800">
+                  <div class="flex items-center justify-between text-xs text-zinc-500">
+                    <span>Unresolved Issues</span>
+                    <span class="inline-block h-4 w-4 i-hugeicons-alert-diamond" aria-hidden="true"></span>
+                  </div>
+                  <div class="font-mono font-semibold text-2xl tracking-tight" :class="counts().unresolved > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-emerald-600 dark:text-emerald-400'">{{ formatNum(counts().unresolved) }}</div>
+                  <div class="text-[11px] text-zinc-500">{{ formatNum(counts().resolved) }} resolved, {{ formatNum(counts().ignored) }} ignored</div>
+                </article>
+
+                <article class="p-4 space-y-2 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800">
+                  <div class="flex items-center justify-between text-xs text-zinc-500">
+                    <span>Active Last 24h</span>
+                    <span class="inline-block h-4 w-4 i-hugeicons-clock-01" aria-hidden="true"></span>
+                  </div>
+                  <div class="font-mono font-semibold text-2xl tracking-tight">{{ formatNum(counts().last24h) }}</div>
+                  <div class="text-[11px] text-zinc-500">Issues seen in the last 24 hours</div>
+                </article>
+
+                <article class="p-4 space-y-2 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800">
+                  <div class="flex items-center justify-between text-xs text-zinc-500">
+                    <span>Total Occurrences</span>
+                    <span class="inline-block h-4 w-4 i-hugeicons-bar-chart" aria-hidden="true"></span>
+                  </div>
+                  <div class="font-mono font-semibold text-2xl tracking-tight">{{ formatNum(counts().totalEvents) }}</div>
+                  <div class="text-[11px] text-zinc-500">Across {{ formatNum(counts().total) }} recent issues</div>
+                </article>
+
+                <article class="p-4 space-y-2 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-xl dark:border-zinc-800">
+                  <div class="flex items-center justify-between text-xs text-zinc-500">
+                    <span>Distinct Error Types</span>
+                    <span class="inline-block h-4 w-4 i-hugeicons-code" aria-hidden="true"></span>
+                  </div>
+                  <div class="font-mono font-semibold text-2xl tracking-tight">{{ byErrorType().length }}</div>
+                  <div class="text-[11px] text-zinc-500">Project {{ projectId() }}</div>
+                </article>
+              </section>
+
+              <div class="grid gap-5 grid-cols-1 lg:grid-cols-3">
+                <section class="p-5 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">7-Day Error Activity</h2>
+                    <p class="text-[11px] text-zinc-500">Occurrence volume grouped by most recent issue day.</p>
+                  </div>
+                  <div class="flex gap-2 items-end justify-between pt-4 h-36">
+                    @foreach(activityBuckets() as bucket)
+                      <div class="flex flex-1 flex-col gap-1.5 items-center justify-end h-full">
+                        <span class="font-mono text-[10px] text-zinc-500">{{ bucket.count > 0 ? bucket.count : '' }}</span>
+                        <div class="w-full bg-rose-600 rounded-t-md transition-all" :style="'height:' + barHeightPct(bucket.count)"></div>
+                        <span class="text-[10px] text-zinc-500">{{ bucket.label }}</span>
+                      </div>
+                    @endforeach
+                  </div>
+                </section>
+
+                <section class="p-5 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">Top Exception Types</h2>
+                    <p class="text-[11px] text-zinc-500">Most frequent error classes across occurrences.</p>
+                  </div>
+                  @if(byErrorType().length === 0)
+                    <div class="py-10 text-center text-xs text-zinc-500">No exception types recorded.</div>
                   @else
-                    <div class="divide-y hq-line border rounded-xl overflow-hidden">
-                      @foreach(recentSelectedEvents() as ev)
-                        <div class="px-3 py-2 text-xs flex items-center justify-between gap-2 mono-num">
-                          <span class="truncate hq-fg-2">{{ ev.environment || 'production' }} {{ ev.release ? ('@ ' + ev.release) : '' }}</span>
-                          <span class="hq-fg-3 text-[11px] shrink-0">{{ formatRelative(ev.timestamp || ev.created_at) }}</span>
+                    <div class="space-y-3">
+                      @foreach(byErrorType() as item)
+                        <div class="space-y-1">
+                          <div class="flex gap-2 items-center justify-between text-xs">
+                            <span class="font-medium font-mono truncate">{{ item.type }}</span>
+                            <span class="shrink-0 font-mono text-zinc-500">{{ formatNum(item.events) }}</span>
+                          </div>
+                          <div class="overflow-hidden h-1.5 bg-zinc-200 dark:bg-zinc-800 rounded-full">
+                            <div class="h-full bg-rose-600 rounded-full" :style="'width:' + typeWidthPct(item.events)"></div>
+                          </div>
                         </div>
                       @endforeach
                     </div>
                   @endif
-                </div>
-              @endif
+                </section>
 
-              <button type="button" class="hq-ghost-btn w-full h-9 rounded-lg text-xs font-medium flex items-center justify-center gap-2" @click="openExternal(hostUrl() + '/dashboard/issues/' + selectedIssue().id)">
-                <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
-                <span>Open Issue in BugHQ</span>
-              </button>
-            </div>
+                <section class="p-5 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">Hottest Culprits</h2>
+                    <p class="text-[11px] text-zinc-500">Code locations producing the highest crash load.</p>
+                  </div>
+                  @if(topCulprits().length === 0)
+                    <div class="py-10 text-center text-xs text-zinc-500">No culprits captured yet.</div>
+                  @else
+                    <div class="space-y-2.5">
+                      @foreach(topCulprits() as c)
+                        <div class="flex gap-2 items-center justify-between py-1 text-xs border-b border-zinc-200 dark:border-zinc-800 last:border-0">
+                          <span class="font-mono text-zinc-600 truncate dark:text-zinc-400">{{ c.culprit }}</span>
+                          <span class="shrink-0 font-mono font-semibold">{{ formatNum(c.events) }}</span>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                </section>
+              </div>
+
+              <section class="overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                <div class="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">Latest Issues</h2>
+                    <p class="text-[11px] text-zinc-500">Click any issue to inspect stack traces and resolve with AI.</p>
+                  </div>
+                  <button type="button" class="font-medium text-rose-600 text-xs dark:text-rose-400" @click="activeTab.set('issues')">Open Triage Queue</button>
+                </div>
+                @if(issues().length === 0)
+                  <div class="p-10 space-y-2 text-center">
+                    <span class="inline-block h-7 w-7 text-emerald-500 i-hugeicons-checkmark-circle-02" aria-hidden="true"></span>
+                    <div class="font-medium text-sm">Clean bill of health</div>
+                    <div class="text-xs text-zinc-500">No errors have been reported to {{ projectName() || projectId() }}.</div>
+                  </div>
+                @else
+                  <div class="divide-y divide-zinc-200 dark:divide-zinc-800">
+                    @foreach(overviewIssues() as issue)
+                      <button type="button" class="flex gap-4 items-center justify-between px-5 py-3.5 w-full text-left hover:bg-black/5 dark:hover:bg-white/5" @click="inspectIssue(issue)">
+                        <div class="flex-1 min-w-0">
+                          <div class="flex gap-2 items-center">
+                            <BugStatusBadge kind="level" :value="issue.level" />
+                            <span class="font-mono font-semibold text-rose-600 text-xs dark:text-rose-400">{{ issue.errorType }}</span>
+                            <span class="font-medium text-sm truncate">{{ issue.title }}</span>
+                          </div>
+                          <div class="mt-1 font-mono text-[11px] text-zinc-500 truncate">{{ issue.culprit || 'No culprit attached' }}</div>
+                        </div>
+                        <div class="shrink-0 font-mono text-right">
+                          <div class="font-semibold text-xs">{{ formatNum(issue.count) }} events</div>
+                          <div class="text-[11px] text-zinc-500">{{ formatRelativeTime(issue.lastSeen) }}</div>
+                        </div>
+                      </button>
+                    @endforeach
+                  </div>
+                @endif
+              </section>
+            @elseif(activeTab() === 'issues')
+              <section class="space-y-4">
+                <div class="flex flex-wrap gap-3 items-center justify-between">
+                  <div class="flex gap-1.5 items-center">
+                    @foreach(STATUS_TABS as tab)
+                      <button type="button" class="px-3 h-8 font-medium text-xs rounded-lg" :class="statusFilter() === tab.id ? 'bg-rose-600 text-white' : 'border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900'" @click="statusFilter.set(tab.id)">{{ tab.label }}</button>
+                    @endforeach
+                  </div>
+                  <div class="flex gap-2 items-center">
+                    <select :value="levelFilter()" @change="levelFilter.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <option value="all">All levels</option>
+                      <option value="fatal">Fatal</option>
+                      <option value="error">Error</option>
+                      <option value="warning">Warning</option>
+                    </select>
+                    <input type="text" data-search-input :value="searchQuery()" @input="searchQuery.set($event.target.value)" placeholder="Search title, type, file (/)..." class="px-3 h-8 w-56 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                    <select :value="sortBy()" @change="sortBy.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <option value="recent">Sort: Last Seen</option>
+                      <option value="count">Sort: Event Count</option>
+                      <option value="first">Sort: Newest</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="overflow-hidden bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  @if(filteredIssues().length === 0)
+                    <div class="p-10 text-center text-xs text-zinc-500">No issues match your current filters.</div>
+                  @else
+                    <div class="divide-y divide-zinc-200 dark:divide-zinc-800">
+                      @foreach(filteredIssues() as issue)
+                        <button type="button" class="flex gap-4 items-center justify-between px-5 py-3.5 w-full text-left hover:bg-black/5 dark:hover:bg-white/5" :class="selectedIssue()?.id === issue.id ? 'bg-rose-500/10' : ''" @click="inspectIssue(issue)">
+                          <div class="flex-1 min-w-0">
+                            <div class="flex gap-2 items-center">
+                              <BugStatusBadge kind="status" :value="issue.status" />
+                              <BugStatusBadge kind="level" :value="issue.level" />
+                              <span class="font-medium text-sm truncate">{{ issue.title }}</span>
+                            </div>
+                            <div class="mt-1 font-mono text-xs text-zinc-500 truncate">{{ issue.errorType }} in {{ issue.culprit || 'unknown' }}</div>
+                          </div>
+                          <div class="shrink-0 font-mono text-right">
+                            <div class="font-semibold text-xs">{{ formatNum(issue.count) }}x</div>
+                            <div class="text-[11px] text-zinc-500">Seen {{ formatRelativeTime(issue.lastSeen) }}</div>
+                          </div>
+                        </button>
+                      @endforeach
+                    </div>
+                  @endif
+                </div>
+              </section>
+            @elseif(activeTab() === 'settings')
+              <div class="grid gap-6 grid-cols-1 lg:grid-cols-2 max-w-4xl">
+                <section class="p-6 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">Project Connection</h2>
+                    <p class="mt-1 text-xs text-zinc-500">Read key is kept locally with 0600 permissions inside the desktop app data folder.</p>
+                  </div>
+
+                  @if(configError())
+                    <div class="p-3 text-rose-600 text-xs dark:text-rose-400 bg-rose-500/15 rounded-lg">{{ configError() }}</div>
+                  @endif
+
+                  @if(connectFlow())
+                    <div class="p-4 space-y-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 rounded-xl dark:border-zinc-800">
+                      <div class="font-medium text-xs">Confirm this code in your browser to link BugHQ:</div>
+                      <div class="py-2 font-bold font-mono text-2xl text-center tracking-[0.25em] bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">{{ connectFlow().confirmCode }}</div>
+                      <div class="flex items-center justify-between text-[11px] text-zinc-500">
+                        <span>Waiting for approval...</span>
+                        <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                      </div>
+                    </div>
+                  @endif
+
+                  <div class="space-y-3">
+                    <div class="space-y-1">
+                      <label class="font-medium text-xs text-zinc-600 dark:text-zinc-400">BugHQ URL</label>
+                      <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://bughq.org" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                    </div>
+
+                    <button type="button" class="flex gap-2 items-center justify-center h-9 w-full font-medium text-white text-xs bg-rose-600 hover:bg-rose-500 rounded-lg" @click="startBrowserConnect()">
+                      <span class="inline-block h-4 w-4 i-hugeicons-link-04" aria-hidden="true"></span>
+                      <span>Connect in Browser (Recommended)</span>
+                    </button>
+
+                    <div class="pt-3 space-y-2.5 border-t border-zinc-200 dark:border-zinc-800">
+                      <label class="font-medium text-xs text-zinc-600 dark:text-zinc-400">Or enter Project ID & Read Key</label>
+                      <input type="text" :value="formProject()" @input="formProject.set($event.target.value)" placeholder="Project ID (e.g. stacks-56d0ce)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (bhq_read_...)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <div class="flex gap-2 items-center">
+                        <button type="button" class="flex-1 h-9 font-medium text-xs bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800" :disabled="savingConfig()" :aria-busy="savingConfig()" @click="saveManualConfig()">
+                          {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
+                        </button>
+                        @if(connected())
+                          <button type="button" class="px-3 h-9 font-medium text-rose-600 text-xs dark:text-rose-400 bg-rose-500/15 rounded-lg" @click="disconnectAccount()">Disconnect</button>
+                        @endif
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <section class="p-6 space-y-4 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <div>
+                    <h2 class="font-semibold text-sm">Monthly Event Quotas</h2>
+                    <p class="mt-1 text-xs text-zinc-500">Account meters reported by {{ hostUrl() }}.</p>
+                  </div>
+                  @if(usage().length === 0)
+                    <div class="py-8 text-center text-xs text-zinc-500">Connect BugHQ to inspect monthly event allowances.</div>
+                  @else
+                    <div class="space-y-4">
+                      @foreach(usage() as meter)
+                        <div class="p-4 space-y-2 bg-zinc-50 dark:bg-zinc-950 rounded-xl">
+                          <div class="flex items-center justify-between text-xs">
+                            <span class="capitalize font-semibold">{{ meter.meter }}</span>
+                            <span class="font-medium font-mono">{{ formatNum(meter.used) }} / {{ meter.limit ? formatNum(meter.limit) : 'Unlimited' }}</span>
+                          </div>
+                          @if(meter.limit)
+                            <div class="overflow-hidden h-2 bg-zinc-200 dark:bg-zinc-800 rounded-full">
+                              <div class="h-full bg-rose-600 rounded-full" :style="'width:' + usagePercent(meter) + '%'"></div>
+                            </div>
+                          @endif
+                          <div class="flex items-center justify-between text-[11px] text-zinc-500">
+                            <span>Period: {{ meter.period || 'month' }}</span>
+                            <span class="font-medium uppercase">{{ meter.state || 'ok' }}</span>
+                          </div>
+                        </div>
+                      @endforeach
+                    </div>
+                  @endif
+                </section>
+
+                <section class="lg:col-span-2 p-5 bg-white dark:bg-zinc-900 border border-zinc-200 rounded-2xl dark:border-zinc-800">
+                  <SettingsGroup header="Software Update" footer="Signed with Ed25519 and verified against your Developer ID before replacing the installed bundle.">
+                    <SettingsUpdateRow
+                      appName="BugHQ"
+                      :status="updateStatus()"
+                      @check="checkForUpdate()"
+                      @install="installUpdate()"
+                      @relaunch="relaunchApp()"
+                    />
+                  </SettingsGroup>
+                </section>
+              </div>
+            @endif
+          </main>
+
+          <aside data-split-pane class="flex flex-col min-h-0 min-w-0 bg-white dark:bg-zinc-900" aria-label="Issue Inspector">
+            @if(!selectedIssue())
+              <div class="flex flex-1 flex-col gap-2 items-center justify-center p-8 text-center text-zinc-500">
+                <span class="inline-block h-7 w-7 opacity-60 i-hugeicons-bug-01" aria-hidden="true"></span>
+                <div class="font-semibold text-sm text-zinc-800 dark:text-zinc-200">Select an issue to inspect</div>
+                <p class="max-w-xs text-xs">View parsed stack traces, copy AI fix prompts, and triage status. Drag the vertical border to resize.</p>
+              </div>
+            @else
+              <div class="flex gap-3 items-start justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
+                <div class="min-w-0">
+                  <div class="flex gap-2 items-center">
+                    <BugStatusBadge kind="level" :value="selectedIssue().level" />
+                    <BugStatusBadge kind="status" :value="selectedIssue().status" />
+                  </div>
+                  <h2 class="mt-2 break-words font-semibold leading-snug text-sm">{{ selectedIssue().title }}</h2>
+                  <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate">{{ selectedIssue().culprit }}</div>
+                </div>
+                <button type="button" class="flex items-center justify-center shrink-0 h-7 w-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="selectedIssue.set(null)">
+                  <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <div class="flex overflow-y-auto flex-1 flex-col gap-4 p-5">
+                <div class="flex gap-2 items-center">
+                  <button
+                    type="button"
+                    class="flex-1 h-8 font-semibold text-white text-xs bg-rose-600 hover:bg-rose-500 rounded-lg"
+                    :disabled="triageBusy()"
+                    :aria-busy="triageBusy()"
+                    @click="updateSelectedStatus(selectedIssue().status === 'resolved' ? 'unresolved' : 'resolved')"
+                  >
+                    {{ triageBusy() ? 'Updating...' : (selectedIssue().status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue') }}
+                  </button>
+                  <button
+                    :if="selectedIssue().status !== 'ignored'"
+                    type="button"
+                    class="px-3 h-8 font-medium text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800"
+                    :disabled="triageBusy()"
+                    :aria-busy="triageBusy()"
+                    @click="updateSelectedStatus('ignored')"
+                  >
+                    Ignore
+                  </button>
+                </div>
+
+                @if(triageNotice())
+                  <div class="text-rose-600 text-xs dark:text-rose-400">{{ triageNotice() }}</div>
+                @endif
+
+                <BugAiAssist
+                  :issue="selectedIssue()"
+                  :event="latestSelectedEvent()"
+                  :projectName="projectName()"
+                  :projectSlug="projectId()"
+                  :issueUrl="selectedIssueUrl()"
+                />
+
+                <BugStackTrace
+                  :stack="topSelectedStack()"
+                  :errorType="selectedIssue().errorType"
+                  :message="selectedIssue().title"
+                  :loading="loadingDetail()"
+                />
+
+                <BugIssueMeta
+                  :issue="selectedIssue()"
+                  :event="latestSelectedEvent()"
+                  :events="normalizedSelectedEvents()"
+                />
+
+                <button type="button" class="flex gap-2 items-center justify-center h-9 w-full font-medium text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800" @click="openExternal(selectedIssueUrl())">
+                  <span class="inline-block h-3.5 w-3.5 i-hugeicons-link-square-02" aria-hidden="true"></span>
+                  <span>Open Issue in BugHQ</span>
+                </button>
+              </div>
+            @endif
           </aside>
-        @endif
+        </SplitPane>
       </div>
       @if(toastText())
-        <div class="fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg text-xs font-medium hq-surface" style="box-shadow: var(--shadow);">{{ toastText() }}</div>
+        <div class="bottom-4 fixed right-4 z-50 px-3.5 py-2 font-medium text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800 shadow-lg">{{ toastText() }}</div>
       @endif
     </div>
   </body>
