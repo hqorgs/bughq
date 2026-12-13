@@ -171,6 +171,9 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
         first_seen: recentIso,
         last_seen: nowIso,
         snoozed_until: null,
+        priority: 'high',
+        assignee_email: 'chris@bughq.org',
+        sparkline: [0, 0, 1, 3, 5, 8, 12, 6, 18, 22, 14, 9],
       },
       {
         id: 'iss_sql',
@@ -183,8 +186,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
         first_seen: '2026-12-01T10:00:00.000Z',
         last_seen: recentIso,
         snoozed_until: null,
+        priority: 'medium',
+        sparkline: [1, 1, 0, 2, 1, 2, 1, 0, 2, 1, 2, 1],
       },
     ]
+    const commentsByIssue: Record<string, Array<{ id: string, author_email: string, body: string, created_at: string }>> = {
+      iss_range: [
+        { id: 'c_init', author_email: 'chris@bughq.org', body: 'Investigating depth guard in serializer', created_at: recentIso },
+      ],
+    }
 
     const eventsByIssue: Record<string, any[]> = {
       iss_range: [
@@ -243,12 +253,58 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           return Response.json({ meters: [{ label: 'Monthly Events', used: 98, limit: 10000 }] })
         if (url.pathname === '/api/projects/bughq-e2e/issues')
           return Response.json({ issues: issuesState })
+        if (url.pathname === '/api/projects/bughq-e2e/performance') {
+          return Response.json({
+            summary: { count: 42, p50Ms: 110, p75Ms: 240, p95Ms: 420, p99Ms: 680, apdex: 0.94, errorRatePct: 1.2, webVitals: { lcpP75: 1850, inpP75: 95, clsP75: 0.03, ttfbP75: 120 } },
+            transactions: [{ id: 'tx_1', trace_id: 'tr_1', name: 'POST /api/checkout', op: 'http.server', duration_ms: 420, status: 'ok' }],
+            n_plus_one: [{ query: 'SELECT * FROM items WHERE order_id = ?', count: 14, totalDurationMs: 185 }],
+          })
+        }
+        if (url.pathname === '/api/projects/bughq-e2e/cron-monitors') {
+          return Response.json({
+            monitors: [{ id: 'cm_1', slug: 'nightly-billing', name: 'Nightly Billing', schedule: '0 2 * * *', status: 'ok', computed_status: 'ok' }],
+          })
+        }
+        if (url.pathname === '/api/projects/bughq-e2e/uptime-monitors') {
+          return Response.json({
+            monitors: [{ id: 'um_1', name: 'BugHQ API', url: 'https://bughq.org/health', status: 'up', last_latency_ms: 38 }],
+          })
+        }
+        if (url.pathname === '/api/projects/bughq-e2e/replays') {
+          return Response.json({
+            replays: [{ id: 'rp_1', session_id: 'sess_e2e', url: '/checkout', duration_ms: 45000, error_count: 1, rage_clicks: 2, dead_clicks: 1 }],
+          })
+        }
+        if (url.pathname === '/api/projects/bughq-e2e/feedback') {
+          return Response.json({
+            feedback: [{ id: 'fb_1', name: 'Alex', email: 'alex@example.com', message: 'Checkout button froze on Safari', created_at: recentIso }],
+          })
+        }
+        const commentsMatch = url.pathname.match(/^\/api\/issues\/([^/]+)\/comments$/)
+        if (commentsMatch) {
+          const id = decodeURIComponent(commentsMatch[1]!)
+          if (req.method === 'POST') {
+            const body = await req.json().catch(() => ({})) as { body?: string }
+            const created = { id: `c_${Date.now()}`, author_email: 'chris@bughq.org', body: String(body.body || ''), created_at: nowIso }
+            commentsByIssue[id] = [...(commentsByIssue[id] ?? []), created]
+            return Response.json({ ok: true, comment: created }, 201)
+          }
+          return Response.json({ comments: commentsByIssue[id] ?? [] })
+        }
         const showMatch = url.pathname.match(/^\/api\/issues\/([^/]+)$/)
         if (showMatch) {
           const id = decodeURIComponent(showMatch[1]!)
           const issue = issuesState.find(i => i.id === id)
           if (!issue)
             return Response.json({ error: 'Not found' }, { status: 404 })
+          if (req.method === 'PATCH') {
+            const body = await req.json().catch(() => ({})) as { priority?: string, assignee_email?: string | null }
+            if (body.priority)
+              issue.priority = body.priority
+            if ('assignee_email' in body)
+              issue.assignee_email = body.assignee_email
+            return Response.json({ ok: true, issue })
+          }
           return Response.json({ issue, events: eventsByIssue[id] ?? [] })
         }
         const statusMatch = url.pathname.match(/^\/api\/projects\/[^/]+\/issues\/([^/]+)\/status$/)
@@ -395,6 +451,14 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('recent-event-ev_range_2')
           await app.waitForText('Event 2 of 2')
 
+          // Test priority update + live issue comment posting (workflow card sits below stack trace inside ScrollView)
+          await app.waitForText('Investigating depth guard in serializer', { includeOffscreen: true })
+          await app.press('priority-critical')
+          await app.waitForText('Priority set to critical')
+          await app.fill('comment-input', 'Root cause confirmed via E2E')
+          await app.press('comment-submit')
+          await app.waitForText('Root cause confirmed via E2E', { includeOffscreen: true })
+
           // 5. Test Snooze -> Snoozed tab -> Unsnooze lifecycle E2E
           await app.press('btn-snooze')
           await app.waitForText('Snoozed issue for 24 hours')
@@ -431,6 +495,9 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('sort-toggle')
           await app.waitForText('Sort: Recent')
 
+          // Structured Sentry search syntax works instantaneously in live search bar
+          await app.fill('issues-search', 'level:fatal priority:critical')
+          await app.waitForNode('issue-row-iss_range')
           await app.fill('issues-search', 'PostgresError')
           await app.waitForNode('issue-row-iss_sql')
           await app.fill('issues-search', '')
@@ -455,6 +522,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('nav-hotspots')
           await app.waitForText('Top Crashing Files')
           await app.waitForText('Velocity Leaders')
+
+          // 9. Verify new Observability section (APM P95, Web Vitals, N+1 SQL, Cron Monitors, Replays, Feedback)
+          await app.press('nav-observability')
+          await app.waitForText('420ms')
+          await app.waitForText('1850ms LCP')
+          await app.waitForText('N+1 SQL QUERIES DETECTED')
+          await app.waitForText('Nightly Billing')
+          await app.waitForText('Checkout button froze on Safari')
+
           await app.press('nav-quotas')
           await app.waitForText('Quotas')
           app.assertNoErrors().assertNoSessionError().assertPureNative()

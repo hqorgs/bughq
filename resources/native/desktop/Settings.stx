@@ -2,6 +2,8 @@
 import type { BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
   activeProfile,
+  buildProjectMcpEndpoint,
+  buildProjectSentryDsn,
   DEFAULT_BUG_URL,
   fetchLocalCapabilities,
   getPreferredEditor,
@@ -52,6 +54,7 @@ const stacksRegistryExists = state(false)
 const agentAvailable = state(false)
 const scanning = state(false)
 const copiedKey = state(false)
+const copiedIntegration = state('')
 const statusNotice = state('')
 
 const newRootInput = state('')
@@ -65,7 +68,10 @@ const localCaps = state<LocalDesktopCapabilities | null>(null)
 const launchAtLogin = state(false)
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
-const resetCopiedKey = useTimeout(() => copiedKey.set(false), 1800)
+const resetCopiedKey = useTimeout(() => {
+  copiedKey.set(false)
+  copiedIntegration.set('')
+}, 1800)
 resetCopiedKey.stop()
 const canSelfUpdate = derived(() => {
   const s = updateStatus()
@@ -154,6 +160,18 @@ async function copyActiveKey(): Promise<void> {
     resetCopiedKey.start()
   }
 }
+
+async function copyIntegrationText(kind: string, value: string): Promise<void> {
+  if (!value)
+    return
+  if (await copyToClipboard(value)) {
+    copiedIntegration.set(kind)
+    resetCopiedKey.start()
+  }
+}
+
+const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
+const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
 
 function chooseEditor(ed: PreferredEditor): void {
   preferredEditor.set(ed)
@@ -479,6 +497,27 @@ onMount(() => {
             <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
           </Pressable>
         </View>
+      </SettingsRow>
+      <SettingsRow
+        :if="profile()"
+        label="Sentry Drop-In DSN"
+        description="Point any Sentry SDK straight at BugHQ with zero code changes."
+        setting="sentry-dsn"
+        keywords="sentry dsn envelope drop-in sdk"
+      >
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('dsn', sentryDsnText())">
+          <Text class="font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
+        </Pressable>
+      </SettingsRow>
+      <SettingsRow
+        label="BugHQ MCP Server"
+        :description="mcpEndpointText()"
+        setting="mcp-endpoint"
+        keywords="mcp ai claude codex cursor antigravity"
+      >
+        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('mcp', mcpEndpointText())">
+          <Text class="font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
+        </Pressable>
       </SettingsRow>
     </SettingsGroup>
 

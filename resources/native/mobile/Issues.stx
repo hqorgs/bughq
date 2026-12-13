@@ -10,6 +10,7 @@ import {
   formatCount,
   formatRelativeTime,
   loadProfiles,
+  matchesIssueSearchQuery,
   openExternalUrl,
   readEventText,
   selectProfile,
@@ -59,7 +60,7 @@ const filteredIssues = derived(() => {
       return false
     if (lvl !== 'all' && item.level !== lvl)
       return false
-    if (q && !`${item.title} ${item.errorType} ${item.culprit}`.toLowerCase().includes(q))
+    if (q && !matchesIssueSearchQuery(item, q))
       return false
     return true
   })

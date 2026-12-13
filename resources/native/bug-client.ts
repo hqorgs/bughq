@@ -16,6 +16,9 @@ import {
   formatCodeSnippetCopyText,
   formatCount,
   formatRelativeTime,
+  matchesIssueSearchQuery,
+  normalizeSparklineBuckets,
+  parseIssueSearchQuery,
   parseStackTrace,
   resolveLocalFramePath,
   severityTone,
@@ -24,6 +27,8 @@ import {
   topAppFrame,
 } from '../functions/bughq-issues'
 import type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
+import { matchesIssueSearchQuery, normalizeSparklineBuckets, parseIssueSearchQuery } from '../functions/bughq-search'
+import type { IssueSparkline, ParsedIssueSearch } from '../functions/bughq-search'
 import {
   deleteLocalProject,
   fetchLocalDiscoverySnapshot,
@@ -97,6 +102,9 @@ export {
   formatCodeSnippetCopyText,
   formatCount,
   formatRelativeTime,
+  matchesIssueSearchQuery,
+  normalizeSparklineBuckets,
+  parseIssueSearchQuery,
   parseStackTrace,
   resolveLocalFramePath,
   severityTone,
@@ -104,7 +112,7 @@ export {
   statusTone,
   topAppFrame,
 }
-export type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor }
+export type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueSparkline, IssueVelocityBadge, ParsedIssueSearch, PreferredEditor }
 
 export interface BugProfile {
   id: string
@@ -131,6 +139,37 @@ export interface BugIssue {
   lastSeen: string | null
   snoozedUntil?: string | null
   usersAffected?: number
+  assigneeEmail?: string | null
+  priority?: 'low' | 'medium' | 'high' | 'critical'
+  resolvedInRelease?: string | null
+  substatus?: string | null
+  sparkline?: number[]
+}
+
+export interface BugIssueComment {
+  id: string
+  authorEmail: string
+  body: string
+  createdAt: string
+}
+
+export interface BugObservabilitySnapshot {
+  performance: {
+    count: number
+    p50Ms: number
+    p75Ms: number
+    p95Ms: number
+    p99Ms: number
+    apdex: number
+    errorRatePct: number
+    webVitals: { lcpP75: number | null, inpP75: number | null, clsP75: number | null, ttfbP75: number | null }
+  } | null
+  transactions: Array<{ id: string, trace_id: string, name: string, op: string, duration_ms: number, status: string }>
+  nPlusOne: Array<{ query: string, count: number, totalDurationMs: number }>
+  cronMonitors: Array<{ id: string, slug: string, name: string, schedule: string, computed_status?: string, status: string, last_checkin_at?: string | null }>
+  uptimeMonitors: Array<{ id: string, name: string, url: string, status: string, last_latency_ms?: number | null }>
+  replays: Array<{ id: string, session_id: string, url?: string | null, duration_ms: number, error_count: number, rage_clicks: number, dead_clicks: number }>
+  feedback: Array<{ id: string, name?: string | null, email?: string | null, message: string, created_at: string }>
 }
 
 export interface BugIssueEvent {
@@ -690,6 +729,11 @@ export function normalizeIssue(raw: Record<string, unknown>): BugIssue {
     lastSeen: raw.last_seen ? String(raw.last_seen) : (raw.lastSeen ? String(raw.lastSeen) : null),
     ...(rawSnoozed ? { snoozedUntil: rawSnoozed } : {}),
     usersAffected: raw.users_affected != null ? Number(raw.users_affected) || 0 : undefined,
+    assigneeEmail: raw.assignee_email ? String(raw.assignee_email) : (raw.assigneeEmail ? String(raw.assigneeEmail) : null),
+    priority: (raw.priority === 'low' || raw.priority === 'high' || raw.priority === 'critical' ? raw.priority : 'medium'),
+    resolvedInRelease: raw.resolved_in_release ? String(raw.resolved_in_release) : null,
+    substatus: raw.substatus ? String(raw.substatus) : null,
+    sparkline: Array.isArray(raw.sparkline) ? raw.sparkline.map(n => Number(n) || 0) : undefined,
   }
 }
 
@@ -985,5 +1029,108 @@ export async function triggerIssueAutofix(
     enabled: true,
     canRun: true,
     run: res.body?.run ?? null,
+  }
+}
+
+export function buildProjectSentryDsn(profile: BugProfile | null): string {
+  if (!profile)
+    return ''
+  try {
+    const parsed = new URL(profile.url)
+    return `${parsed.protocol}//${encodeURIComponent(profile.readKey)}@${parsed.host}/${encodeURIComponent(profile.project)}`
+  }
+  catch {
+    return `${profile.url}/${profile.project}`
+  }
+}
+
+export function buildProjectMcpEndpoint(profile: BugProfile | null): string {
+  const host = (profile?.url || DEFAULT_BUG_URL).replace(/\/+$/, '')
+  return `${host}/mcp`
+}
+
+export async function fetchIssueComments(
+  profile: BugProfile,
+  issueId: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<BugIssueComment[]> {
+  try {
+    const res = await apiGet(profile.url, `/api/issues/${encodeURIComponent(issueId)}/comments`, profile.readKey, fetcher)
+    if (!res.ok || !Array.isArray(res.body?.comments))
+      return []
+    return res.body.comments.map((c: any) => ({
+      id: String(c.id ?? ''),
+      authorEmail: String(c.author_email ?? 'member'),
+      body: String(c.body ?? ''),
+      createdAt: String(c.created_at ?? ''),
+    }))
+  }
+  catch {
+    return []
+  }
+}
+
+export async function postIssueComment(
+  profile: BugProfile,
+  issueId: string,
+  bodyText: string,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<BugIssueComment> {
+  const token = profile.triageToken || profile.readKey
+  const res = await apiPost(profile.url, `/api/issues/${encodeURIComponent(issueId)}/comments`, token, { body: bodyText }, fetcher)
+  if (!res.ok)
+    throw new Error(res.body?.error || `Could not post comment (HTTP ${res.status}).`)
+  const c = res.body?.comment ?? {}
+  return {
+    id: String(c.id ?? `c-${Date.now()}`),
+    authorEmail: String(c.author_email ?? 'you'),
+    body: String(c.body ?? bodyText),
+    createdAt: String(c.created_at ?? new Date().toISOString()),
+  }
+}
+
+export async function updateIssueWorkflow(
+  profile: BugProfile,
+  issueId: string,
+  patch: { priority?: 'low' | 'medium' | 'high' | 'critical', assignee_email?: string | null, resolved_in_release?: string | null },
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<boolean> {
+  const token = profile.triageToken || profile.readKey
+  const res = await fetcher(`${profile.url}/api/issues/${encodeURIComponent(issueId)}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify(patch),
+  })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null) as { error?: string } | null
+    throw new Error(body?.error || `Could not update issue (HTTP ${res.status}).`)
+  }
+  return true
+}
+
+export async function fetchProjectObservability(
+  profile: BugProfile,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<BugObservabilitySnapshot> {
+  const slug = encodeURIComponent(profile.project)
+  const [perf, crons, uptimes, replays, feedback] = await Promise.all([
+    apiGet(profile.url, `/api/projects/${slug}/performance`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+    apiGet(profile.url, `/api/projects/${slug}/cron-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+    apiGet(profile.url, `/api/projects/${slug}/uptime-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+    apiGet(profile.url, `/api/projects/${slug}/replays`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+    apiGet(profile.url, `/api/projects/${slug}/feedback`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+  ])
+  return {
+    performance: perf.ok && perf.body?.summary ? perf.body.summary : null,
+    transactions: perf.ok && Array.isArray(perf.body?.transactions) ? perf.body.transactions.slice(0, 12) : [],
+    nPlusOne: perf.ok && Array.isArray(perf.body?.n_plus_one) ? perf.body.n_plus_one.slice(0, 8) : [],
+    cronMonitors: crons.ok && Array.isArray(crons.body?.monitors) ? crons.body.monitors : [],
+    uptimeMonitors: uptimes.ok && Array.isArray(uptimes.body?.monitors) ? uptimes.body.monitors : [],
+    replays: replays.ok && Array.isArray(replays.body?.replays) ? replays.body.replays : [],
+    feedback: feedback.ok && Array.isArray(feedback.body?.feedback) ? feedback.body.feedback : [],
   }
 }
