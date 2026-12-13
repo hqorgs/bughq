@@ -4,6 +4,7 @@ import {
   stackTraceToHtml,
   tokenizeCodeLine,
   tokenizeCodeSnippet,
+  tokenizeDiffLines,
   tokenizeJson,
   tokenizeStackTrace,
 } from '../../resources/functions/bughq-highlight'
@@ -65,5 +66,38 @@ describe('shared BugHQ syntax highlighter', () => {
     expect(snippet[1]?.number).toBe(11)
     expect(snippet[1]?.isError).toBe(true)
     expect(snippet[1]?.tokens.some(t => t.text === 'throw' && t.kind === 'keyword')).toBe(true)
+  })
+
+  it('detects Ruby, Java, C++, YAML, TOML, CSS and highlights Rust, Ruby, Zig, Swift stack traces and git diffs', () => {
+    expect(detectCodeLanguage('app/controllers/orders.rb')).toBe('ruby')
+    expect(detectCodeLanguage('Main.java')).toBe('java')
+    expect(detectCodeLanguage('engine.cpp')).toBe('cpp')
+    expect(detectCodeLanguage('deploy.yml')).toBe('yaml')
+    expect(detectCodeLanguage('Cargo.toml')).toBe('toml')
+    expect(detectCodeLanguage('styles.css')).toBe('css')
+
+    const multiStack = [
+      '   0: bughq_ingest::pipeline::store_event',
+      '             at ./src/pipeline.rs:84:13',
+      'app/controllers/orders_controller.rb:88:in `create\'',
+      '/Users/chris/Code/Home/lang/src/http.zig:142:19: 0x104a1b2c0 in handleRequest (home)',
+      '0   MyApp  0x0000000104a1b2c0 MyApp.OrderView.submit() + 120 (OrderView.swift:42)',
+    ].join('\n')
+    const lines = tokenizeStackTrace(multiStack)
+    expect(lines.every(l => l.kind === 'app-frame')).toBe(true)
+    expect(lines[0]?.tokens.some(t => t.text === 'bughq_ingest::pipeline::store_event' && t.kind === 'function')).toBe(true)
+    expect(lines[1]?.tokens.some(t => t.text === ':84:13' && t.kind === 'location')).toBe(true)
+    expect(lines[2]?.tokens.some(t => t.text === 'create' && t.kind === 'function')).toBe(true)
+    expect(lines[3]?.tokens.some(t => t.text === 'handleRequest' && t.kind === 'function')).toBe(true)
+    expect(lines[4]?.tokens.some(t => t.text === ':42' && t.kind === 'location')).toBe(true)
+
+    const diff = tokenizeDiffLines([
+      'diff --git a/app/Order.ts b/app/Order.ts',
+      '@@ -10,3 +10,3 @@ export function charge()',
+      '-  return total / 0',
+      '+  return total / Math.max(1, count)',
+      ' }',
+    ].join('\n'))
+    expect(diff.map(d => d.kind)).toEqual(['header', 'hunk', 'del', 'add', 'context'])
   })
 })

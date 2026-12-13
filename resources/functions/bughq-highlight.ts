@@ -50,11 +50,26 @@ export type HighlightLanguage =
   | 'go'
   | 'rust'
   | 'zig'
+  | 'ruby'
+  | 'java'
+  | 'csharp'
+  | 'cpp'
+  | 'yaml'
+  | 'toml'
+  | 'css'
   | 'html'
   | 'json'
   | 'sql'
   | 'bash'
   | 'plain'
+
+export interface HighlightedDiffLine {
+  number: number
+  kind: 'add' | 'del' | 'hunk' | 'header' | 'context'
+  text: string
+  color: string
+  bg: string
+}
 
 const TOKEN_COLORS: Record<TokenKind, string> = {
   plain: 'label',
@@ -91,15 +106,16 @@ export function tokenCssClass(kind: TokenKind): string {
 }
 
 const KEYWORDS_COMMON = new Set([
-  'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default', 'defer',
-  'def', 'delete', 'do', 'elif', 'else', 'enum', 'export', 'extends', 'false', 'final', 'finally',
-  'fn', 'for', 'from', 'func', 'function', 'guard', 'if', 'implements', 'import', 'in', 'init',
-  'instanceof', 'interface', 'is', 'let', 'match', 'new', 'nil', 'None', 'null', 'override',
-  'package', 'private', 'protected', 'pub', 'public', 'raise', 'readonly', 'return', 'satisfies',
-  'select', 'self', 'static', 'struct', 'super', 'switch', 'this', 'throw', 'throws', 'trait',
-  'true', 'True', 'False', 'try', 'type', 'typeof', 'undefined', 'use', 'val', 'var', 'void',
-  'where', 'while', 'with', 'yield', 'FROM', 'SELECT', 'WHERE', 'JOIN', 'LEFT', 'RIGHT', 'ON',
-  'AND', 'OR', 'ORDER', 'BY', 'LIMIT', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE',
+  'actor', 'async', 'await', 'break', 'case', 'catch', 'class', 'comptime', 'const', 'continue',
+  'crate', 'default', 'defer', 'def', 'delete', 'do', 'elif', 'else', 'end', 'ensure', 'enum',
+  'errdefer', 'export', 'extends', 'false', 'final', 'finally', 'fn', 'for', 'from', 'func',
+  'function', 'guard', 'if', 'impl', 'implements', 'import', 'in', 'init', 'instanceof', 'interface',
+  'is', 'let', 'match', 'module', 'mut', 'new', 'nil', 'None', 'null', 'override', 'package',
+  'private', 'protected', 'protocol', 'pub', 'public', 'raise', 'readonly', 'rescue', 'return',
+  'satisfies', 'select', 'self', 'static', 'struct', 'super', 'switch', 'this', 'throw', 'throws',
+  'trait', 'true', 'True', 'False', 'try', 'type', 'typeof', 'undefined', 'use', 'val', 'var',
+  'void', 'where', 'while', 'with', 'yield', 'FROM', 'SELECT', 'WHERE', 'JOIN', 'LEFT', 'RIGHT',
+  'ON', 'AND', 'OR', 'ORDER', 'BY', 'LIMIT', 'INSERT', 'INTO', 'VALUES', 'UPDATE', 'SET', 'DELETE',
   'GROUP', 'AS', 'DISTINCT', 'NULL', 'NOT', 'IN', 'EXISTS',
 ])
 
@@ -129,6 +145,20 @@ export function detectCodeLanguage(filePath: string | null | undefined): Highlig
     return 'rust'
   if (/\.zig$/.test(clean))
     return 'zig'
+  if (/\.rb$/.test(clean))
+    return 'ruby'
+  if (/\.java$/.test(clean))
+    return 'java'
+  if (/\.cs$/.test(clean))
+    return 'csharp'
+  if (/\.(?:c|h|cc|cpp|cxx|hpp|mm?)$/.test(clean))
+    return 'cpp'
+  if (/\.ya?ml$/.test(clean))
+    return 'yaml'
+  if (/\.toml$/.test(clean))
+    return 'toml'
+  if (/\.(?:css|scss|less)$/.test(clean))
+    return 'css'
   if (/\.(?:stx|html|htm|vue|xml|svg)$/.test(clean))
     return 'html'
   if (/\.jsonc?$/.test(clean))
@@ -147,7 +177,7 @@ export function tokenizeCodeLine(line: string, language: HighlightLanguage = 'ty
   const tokens: HighlightToken[] = []
   let i = 0
   const len = line.length
-  const hashComment = language === 'python' || language === 'bash' || language === 'php'
+  const hashComment = language === 'python' || language === 'bash' || language === 'php' || language === 'ruby' || language === 'yaml' || language === 'toml'
 
   while (i < len) {
     const ch = line[i]!
@@ -356,6 +386,91 @@ export function tokenizeStackTrace(stack: string | null | undefined): Highlighte
       return { number, kind: 'cause', tokens }
     }
 
+    // Zig stack frame: `/path/to/file.zig:42:19: 0x104a in handle (app)`
+    const zigFrame = line.match(/^(\s*)([^\s:]+\.zig:\d+:\d+)(:\s+0x[0-9a-f]+\s+in\s+)([^\s(]+)(.*)$/i)
+    if (zigFrame) {
+      const loc = zigFrame[2] ?? ''
+      const vendor = VENDOR_RE.test(loc)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          ...(zigFrame[1] ? [tok(zigFrame[1], 'plain')] : []),
+          ...tokenizeFrameLocation(loc, vendor),
+          tok(zigFrame[3] ?? ' in ', 'muted'),
+          tok(zigFrame[4] ?? '', vendor ? 'muted' : 'function'),
+          ...(zigFrame[5] ? [tok(zigFrame[5], 'muted')] : []),
+        ],
+      }
+    }
+
+    // Ruby / Rails frame: `app/controllers/orders_controller.rb:88:in `create'`
+    const rubyFrame = line.match(/^(\s*(?:from\s+)?)([^\s:]+\.rb:\d+)(:in\s+[`'])([^`']+)([`']\s*)$/i)
+    if (rubyFrame) {
+      const loc = rubyFrame[2] ?? ''
+      const vendor = VENDOR_RE.test(loc)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          ...(rubyFrame[1] ? [tok(rubyFrame[1], 'muted')] : []),
+          ...tokenizeFrameLocation(loc, vendor),
+          tok(rubyFrame[3] ?? ':in `', 'operator'),
+          tok(rubyFrame[4] ?? '', vendor ? 'muted' : 'function'),
+          tok(rubyFrame[5] ?? '\'', 'operator'),
+        ],
+      }
+    }
+
+    // Rust backtrace numbered function header: `   0: my_crate::orders::charge`
+    const rustFunc = line.match(/^(\s*\d+:\s+(?:0x[0-9a-f]+\s+-\s+)?)([a-zA-Z0-9_<>:]+(?:::[a-zA-Z0-9_<>:{}]+)+)\s*$/)
+    if (rustFunc) {
+      const fnName = rustFunc[2] ?? ''
+      const vendor = /^(?:std|core|alloc|tokio|rust_begin_unwind)::/i.test(fnName)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          tok(rustFunc[1] ?? '', 'muted'),
+          tok(fnName, vendor ? 'muted' : 'function'),
+        ],
+      }
+    }
+
+    // Rust backtrace location line: `             at ./src/orders.rs:42:13`
+    const rustLoc = line.match(/^(\s*at\s+)([^\s:]+\.rs:\d+(?::\d+)?)\s*$/i)
+    if (rustLoc) {
+      const loc = rustLoc[2] ?? ''
+      const vendor = VENDOR_RE.test(loc) || /\/rustc\/|\.cargo\/registry\//i.test(loc)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          tok(rustLoc[1] ?? '  at ', 'muted'),
+          ...tokenizeFrameLocation(loc, vendor),
+        ],
+      }
+    }
+
+    // Swift / Apple crash frame: `0   MyApp  0x0000000104a1b2c0 MyApp.OrderView.submit() + 120 (OrderView.swift:42)`
+    const swiftFrame = line.match(/^(\s*\d+\s+\S+\s+0x[0-9a-f]+\s+)(.+?)(\s+\+\s+\d+)?(\s+\()([^:()\s]+:\d+(?::\d+)?)(\)\s*)$/i)
+    if (swiftFrame) {
+      const loc = swiftFrame[5] ?? ''
+      const vendor = VENDOR_RE.test(line)
+      return {
+        number,
+        kind: vendor ? 'vendor-frame' : 'app-frame',
+        tokens: [
+          tok(swiftFrame[1] ?? '', 'muted'),
+          tok(swiftFrame[2] ?? '', vendor ? 'muted' : 'function'),
+          ...(swiftFrame[3] ? [tok(swiftFrame[3], 'muted')] : []),
+          tok(swiftFrame[4] ?? ' (', 'operator'),
+          ...tokenizeFrameLocation(loc, vendor),
+          tok(swiftFrame[6] ?? ')', 'operator'),
+        ],
+      }
+    }
+
     // Python frame: `  File "/app/views.py", line 42, in handle_request`
     const pyFrame = line.match(/^(\s*File\s+")([^"]+)(")(,\s*line\s+)(\d+)(?:(,\s*in\s+)(.+))?$/)
     if (pyFrame) {
@@ -499,4 +614,24 @@ export function stackTraceToHtml(stack: string | null | undefined): string {
     const inner = tokensToHtml(line.tokens)
     return rowCls ? `<span class="${rowCls}">${inner}</span>` : inner
   }).join('\n')
+}
+
+export function tokenizeDiffLines(diffText: string | null | undefined, maxLines = 80): HighlightedDiffLine[] {
+  const raw = String(diffText || '').replace(/\r\n/g, '\n').trimEnd()
+  if (!raw)
+    return []
+  const all = raw.split('\n')
+  const sliced = all.length > maxLines ? [...all.slice(0, maxLines), `... (${all.length - maxLines} more diff lines)`] : all
+  return sliced.map((text, idx) => {
+    const number = idx + 1
+    if (text.startsWith('+++') || text.startsWith('---') || text.startsWith('diff --git') || text.startsWith('index '))
+      return { number, kind: 'header', text, color: '#a78bfa', bg: '' }
+    if (text.startsWith('@@'))
+      return { number, kind: 'hunk', text, color: '#38bdf8', bg: '#38bdf814' }
+    if (text.startsWith('+'))
+      return { number, kind: 'add', text, color: '#34d399', bg: '#0596691e' }
+    if (text.startsWith('-'))
+      return { number, kind: 'del', text, color: '#f43f5e', bg: '#e11d481e' }
+    return { number, kind: 'context', text: text || ' ', color: 'secondaryLabel', bg: '' }
+  })
 }
