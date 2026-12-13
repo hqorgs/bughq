@@ -25,6 +25,7 @@ import { scrubDesktopText, scrubValue } from '../Errors/scrub'
 import { sessionFromEvent } from '../Releases/health'
 import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
+import { extractSentryKey, normalizeSentryEvent, normalizeSentrySession, parseSentryEnvelope } from '../Errors/sentry-envelope'
 import { bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
 import { ingestUrl } from '../Support/urls'
 import {
@@ -47,7 +48,7 @@ const RATE_WINDOW_MS = 10_000
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, X-BugHQ-Key, Authorization',
+  'Access-Control-Allow-Headers': 'Content-Type, X-BugHQ-Key, X-Sentry-Auth, Content-Encoding, Authorization',
   'Access-Control-Max-Age': '86400',
   // Without this a browser SDK cannot read the header the ingest answers with.
   'Access-Control-Expose-Headers': USAGE_HEADER,
@@ -392,6 +393,166 @@ async function errorBatchIngest(request: any): Promise<Response> {
   return json({ ok: true, accepted, sampled, issues }, 202, lastUsageHeader ? { [USAGE_HEADER]: lastUsageHeader } : {})
 }
 
+
+async function readRawIngestBytes(request: any, maxBytes: number): Promise<Uint8Array | null> {
+  let rawBytes: Uint8Array
+  if (typeof request.arrayBuffer === 'function') {
+    rawBytes = new Uint8Array(await request.arrayBuffer())
+  }
+  else if (typeof request.text === 'function') {
+    rawBytes = new TextEncoder().encode(await request.text())
+  }
+  else if (typeof request.body === 'string') {
+    rawBytes = new TextEncoder().encode(request.body)
+  }
+  else if (request.jsonBody != null) {
+    rawBytes = new TextEncoder().encode(JSON.stringify(request.jsonBody))
+  }
+  else {
+    return new Uint8Array(0)
+  }
+  if (rawBytes.byteLength > maxBytes)
+    return null
+  const enc = String(request.headers?.get?.('content-encoding') ?? '').toLowerCase()
+  if (enc.includes('gzip') && rawBytes.byteLength > 0) {
+    try {
+      const gunzipped = Bun.gunzipSync(rawBytes)
+      if (gunzipped.byteLength > maxBytes * 4)
+        return null
+      return gunzipped
+    }
+    catch {
+      return null
+    }
+  }
+  return rawBytes
+}
+
+/**
+ * Drop-in Sentry Store API (`POST /api/{projectId}/store/`).
+ * Accepts legacy & modern Sentry JSON event payloads using `X-Sentry-Auth`,
+ * `?sentry_key=...`, or Basic auth.
+ */
+async function sentryStoreIngest(request: any): Promise<Response> {
+  const projectParam = String(request.params?.projectId ?? '').trim() || null
+  const rawBytes = await readRawIngestBytes(request, MAX_BODY_BYTES)
+  if (!rawBytes)
+    return json({ error: 'payload too large' }, 413)
+
+  let rawEvent: Record<string, any> | null = null
+  if (rawBytes.byteLength > 0) {
+    try {
+      rawEvent = JSON.parse(new TextDecoder().decode(rawBytes))
+    }
+    catch {
+      return json({ error: 'invalid json' }, 400)
+    }
+  }
+  else if (request.jsonBody && typeof request.jsonBody === 'object') {
+    rawEvent = request.jsonBody
+  }
+  if (!rawEvent || typeof rawEvent !== 'object')
+    return json({ error: 'invalid event payload' }, 400)
+
+  const ip = clientIp(request)
+  const ipLimit = await rateLimit(`ip:${ip}`, IP_LIMIT, RATE_WINDOW_MS)
+  if (!ipLimit.ok)
+    return json({ error: 'rate limited' }, 429, { 'Retry-After': String(ipLimit.retryAfter) })
+
+  const providedKey = extractSentryKey({ headers: request.headers, url: String(request.url ?? '') })
+  const project = await lookupIngestProject(projectParam, providedKey)
+  const auth = authorizeIngest(project, providedKey)
+  if (!auth.ok)
+    return json({ error: auth.error }, auth.status)
+
+  const projectId = String(project.id)
+  const projLimit = await rateLimit(`proj:${projectId}`, PROJECT_LIMIT, RATE_WINDOW_MS)
+  if (!projLimit.ok)
+    return json({ error: 'rate limited' }, 429, { 'Retry-After': String(projLimit.retryAfter) })
+
+  const ownerId = project?.owner_id == null ? null : Number(project.owner_id)
+  const ownerPro = await isPro(ownerId)
+  const normalized = normalizeSentryEvent(rawEvent)
+  const meta: BatchMeta = {}
+  await storeIngestEvent(project, projectId, ownerPro, normalized.body, normalized.parsed, request, meta)
+  return json(
+    { id: normalized.eventId, ...(meta.issue ? { issue: meta.issue } : {}), ...(meta.sampled ? { sampled: true } : {}) },
+    200,
+    meta.usageHeader ? { [USAGE_HEADER]: meta.usageHeader } : {},
+  )
+}
+
+/**
+ * Drop-in Sentry Envelope API (`POST /api/{projectId}/envelope/`).
+ * Accepts multi-item NDJSON envelopes (`event`, `session`, `transaction`,
+ * `check_in`, `attachment`, `user_report`, `feedback`, `replay_event`,
+ * `replay_recording`) from any official Sentry SDK.
+ */
+async function sentryEnvelopeIngest(request: any): Promise<Response> {
+  const projectParam = String(request.params?.projectId ?? '').trim() || null
+  const rawBytes = await readRawIngestBytes(request, MAX_BODY_BYTES * 4)
+  if (!rawBytes)
+    return json({ error: 'payload too large' }, 413)
+
+  const envelope = parseSentryEnvelope(rawBytes)
+  if (!envelope)
+    return json({ error: 'invalid sentry envelope' }, 400)
+
+  const ip = clientIp(request)
+  const ipLimit = await rateLimit(`ip:${ip}`, IP_LIMIT, RATE_WINDOW_MS)
+  if (!ipLimit.ok)
+    return json({ error: 'rate limited' }, 429, { 'Retry-After': String(ipLimit.retryAfter) })
+
+  const providedKey = extractSentryKey({
+    headers: request.headers,
+    url: String(request.url ?? ''),
+    dsn: typeof envelope.header.dsn === 'string' ? envelope.header.dsn : null,
+  })
+  const project = await lookupIngestProject(projectParam, providedKey)
+  const auth = authorizeIngest(project, providedKey)
+  if (!auth.ok)
+    return json({ error: auth.error }, auth.status)
+
+  const projectId = String(project.id)
+  const projLimit = await rateLimit(`proj:${projectId}`, PROJECT_LIMIT * 2, RATE_WINDOW_MS)
+  if (!projLimit.ok)
+    return json({ error: 'rate limited' }, 429, { 'Retry-After': String(projLimit.retryAfter) })
+
+  const ownerId = project?.owner_id == null ? null : Number(project.owner_id)
+  const ownerPro = await isPro(ownerId)
+  const sessions = []
+  let lastEventId = String(envelope.header.event_id ?? '')
+  let lastUsageHeader: string | null = null
+  let accepted = 0
+
+  for (const item of envelope.items) {
+    const kind = String(item.header.type || '').toLowerCase()
+    if (kind === 'event' && item.json) {
+      const normalized = normalizeSentryEvent(item.json, envelope.header)
+      lastEventId = normalized.eventId
+      const meta: BatchMeta = {}
+      await storeIngestEvent(project, projectId, ownerPro, normalized.body, normalized.parsed, request, meta)
+      if (meta.usageHeader)
+        lastUsageHeader = meta.usageHeader
+      if (meta.issue)
+        accepted++
+    }
+    else if (kind === 'session' && item.json) {
+      const sess = normalizeSentrySession(item.json)
+      if (sess)
+        sessions.push(sess)
+    }
+  }
+
+  if (sessions.length > 0)
+    await recordSessions(projectId, sessions).catch(err => console.error('[sentry-envelope] sessions failed:', err instanceof Error ? err.message : err))
+
+  return json(
+    { id: lastEventId || randomId(), accepted },
+    200,
+    lastUsageHeader ? { [USAGE_HEADER]: lastUsageHeader } : {},
+  )
+}
 
 // ---------------------------------------------------------------------------
 // Session ingest (release health)
@@ -915,6 +1076,8 @@ const ERROR_HANDLERS = {
   'cors': corsPreflight,
   'ingest': errorIngest,
   'ingest.batch': errorBatchIngest,
+  'sentry.envelope': sentryEnvelopeIngest,
+  'sentry.store': sentryStoreIngest,
   'sessions.ingest': sessionIngest,
   'issues.list': listProjectIssues,
   'issues.show': showIssue,
