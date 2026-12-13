@@ -15,6 +15,7 @@ import { admitError, usageCounter } from '../Billing/meter'
 import { isPro } from '../Billing/pro'
 import { clientIp } from '../Support/client-ip'
 import { dispatchAlerts } from '../Errors/alerts'
+import { evaluateAndDispatchAlertRules } from '../Errors/alert-rules'
 import { categorize, culprit, fingerprint, fingerprintFromParts, issueTitle, randomId } from '../Errors/fingerprint'
 import { applyServerPiiRules, checkSpikeProtection, evaluateFingerprintRules, evaluateInboundFilter, parseProjectIngestRules } from '../Errors/inbound-filters'
 import { authorizeIngest } from '../Errors/ingest'
@@ -360,6 +361,26 @@ async function storeIngestEvent(
       count: Number(rolled.count ?? 1),
     }, kind).catch(err => console.error(`[alerts] ${kind} alert failed:`, err instanceof Error ? err.message : err))
   }
+
+  // Evaluate project-configured threshold, user-impact, and routed alert rules
+  const evalBase = {
+    issueId,
+    title,
+    culprit: where,
+    level: body.level ?? 'error',
+    environment: body.environment ?? 'production',
+    tags: stored.tags && typeof stored.tags === 'object' ? stored.tags : null,
+  }
+  if (isNewIssue || isRegression) {
+    evaluateAndDispatchAlertRules(String(projectId), {
+      ...evalBase,
+      trigger: isNewIssue ? 'new_issue' : 'regression',
+    }).catch(() => {})
+  }
+  evaluateAndDispatchAlertRules(String(projectId), {
+    ...evalBase,
+    trigger: 'event_threshold',
+  }).catch(() => {})
 
   await db.insertInto('error_events').values({
     id: randomId(),

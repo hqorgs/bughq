@@ -16,6 +16,7 @@ export default {
   api: 'api',
   errors: { path: 'errors', prefix: '' },
   issues: { path: 'issues', prefix: '' },
+  platform: { path: 'platform', prefix: '' },
   mcp: { path: 'mcp', prefix: '' },
   autofix: { path: 'autofix', prefix: '' },
   auth: { path: 'auth', prefix: '' },
