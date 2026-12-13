@@ -707,8 +707,38 @@ async function triageIssue(request: any): Promise<Response> {
   const ids = bulkIssueIds([issueId])
   if (!ids)
     return json({ error: 'invalid issue id' }, 400)
+  const projectId = String(request.params.projectId ?? '')
+
+  if ('snooze' in (request.jsonBody ?? {})) {
+    if (!sameOrigin(request))
+      return json({ error: 'forbidden' }, 403)
+    const access = await projectTriageAccess(request, projectId)
+    if (!access.ok)
+      return json({ error: access.error }, access.status)
+    const key = request.jsonBody.snooze
+    if (key === null) {
+      const rows = await db.unsafe(
+        'UPDATE issues SET snoozed_until = NULL WHERE project_id = $1 AND id = $2 RETURNING id',
+        [projectId, issueId],
+      )
+      if (!rows?.length)
+        return json({ error: 'not found' }, 404)
+      return json({ ok: true, snoozed_until: null })
+    }
+    const until = snoozedUntil(key)
+    if (!until)
+      return json({ error: 'invalid snooze duration' }, 400)
+    const rows = await db.unsafe(
+      `UPDATE issues SET snoozed_until = $1, status = 'unresolved' WHERE project_id = $2 AND id = $3 RETURNING id`,
+      [until, projectId, issueId],
+    )
+    if (!rows?.length)
+      return json({ error: 'not found' }, 404)
+    return json({ ok: true, snoozed_until: until })
+  }
+
   const status = request.jsonBody?.status ?? 'resolved'
-  const { response, updated } = await changeIssueStatuses(request, String(request.params.projectId ?? ''), ids, status)
+  const { response, updated } = await changeIssueStatuses(request, projectId, ids, status)
   if (response.status !== 200)
     return response
   // One issue asked for, so one that is not this project's is a 404 rather

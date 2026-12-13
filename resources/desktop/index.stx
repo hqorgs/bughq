@@ -392,6 +392,33 @@ async function inspectIssue(issue) {
   }
 }
 
+async function snoozeSelected(duration) {
+  const sel = selectedIssue()
+  if (!sel || triageBusy())
+    return
+  triageBusy.set(true)
+  triageNotice.set('')
+  try {
+    const res = await fetch(`/__desktop/issues/${encodeURIComponent(sel.id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snooze: duration }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      triageNotice.set(data.error || 'Could not snooze issue.')
+      return
+    }
+    showToast(`Snoozed for ${duration === '1d' ? '24 hours' : duration}`)
+  }
+  catch (err) {
+    triageNotice.set(err instanceof Error ? err.message : 'Could not snooze issue.')
+  }
+  finally {
+    triageBusy.set(false)
+  }
+}
+
 async function updateSelectedStatus(nextStatus) {
   const sel = selectedIssue()
   if (!sel || triageBusy())
@@ -1136,6 +1163,16 @@ onDestroy(() => {
                     @click="updateSelectedStatus(selectedIssue().status === 'resolved' ? 'unresolved' : 'resolved')"
                   >
                     {{ triageBusy() ? 'Updating...' : (selectedIssue().status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue') }}
+                  </button>
+                  <button
+                    :if="selectedIssue().status !== 'ignored'"
+                    type="button"
+                    class="px-2.5 h-8 font-medium text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800"
+                    :disabled="triageBusy()"
+                    :aria-busy="triageBusy()"
+                    @click="snoozeSelected('1d')"
+                  >
+                    Snooze 1d
                   </button>
                   <button
                     :if="selectedIssue().status !== 'ignored'"

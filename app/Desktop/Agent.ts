@@ -390,8 +390,9 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
       const issueId = decodeURIComponent(inner)
       if (!issueId)
         return json({ error: 'Missing issue id.' }, 400)
-      const payload = await request.json().catch(() => null) as { status?: string } | null
+      const payload = await request.json().catch(() => null) as { status?: string, snooze?: string | null } | null
       const status = String(payload?.status ?? 'resolved')
+      const bodyPayload = payload && 'snooze' in payload ? { snooze: payload.snooze } : { status }
       try {
         const res = await fetcher(`${conn.url}/api/projects/${encodeURIComponent(conn.project)}/issues/${encodeURIComponent(issueId)}/status`, {
           method: 'POST',
@@ -400,7 +401,7 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
             'Content-Type': 'application/json',
             Accept: 'application/json',
           },
-          body: JSON.stringify({ status }),
+          body: JSON.stringify(bodyPayload),
         })
         const body = await res.json().catch(() => null) as any
         if (!res.ok) {
@@ -409,7 +410,7 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
             : (body?.error || `Could not update status (HTTP ${res.status}).`)
           return json({ error: message }, res.status || 502)
         }
-        return json({ ok: true, status, issue: body?.issue ?? { id: issueId, status } })
+        return json({ ok: true, status, snoozed_until: body?.snoozed_until ?? null, issue: body?.issue ?? { id: issueId, status } })
       }
       catch (err) {
         return json({ error: err instanceof Error ? err.message : 'Could not update issue status.' }, 502)

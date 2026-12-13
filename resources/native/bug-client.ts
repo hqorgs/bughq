@@ -683,6 +683,28 @@ export async function updateIssueStatus(
   return true
 }
 
+export async function snoozeIssue(
+  profile: BugProfile,
+  issueId: string,
+  duration: '1h' | '4h' | '1d' | '1w' | null,
+  fetcher: typeof fetch = globalThis.fetch,
+): Promise<string | null> {
+  const token = profile.triageToken || profile.readKey
+  const res = await apiPost(
+    profile.url,
+    `/api/projects/${encodeURIComponent(profile.project)}/issues/${encodeURIComponent(issueId)}/status`,
+    token,
+    { snooze: duration },
+    fetcher,
+  )
+  if (!res.ok) {
+    if (res.status === 401 && !profile.triageToken)
+      throw new Error('Read-only key cannot snooze issues. Add a Triage API Token in Settings or snooze in Web.')
+    throw new Error(res.body?.error || `Could not snooze issue (HTTP ${res.status}).`)
+  }
+  return res.body?.snoozed_until ? String(res.body.snoozed_until) : null
+}
+
 export async function bulkUpdateIssueStatus(
   profile: BugProfile,
   issueIds: string[],
