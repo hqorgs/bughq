@@ -1,0 +1,402 @@
+#!/usr/bin/env bun
+/**
+ * Build BugHQ.app for macOS using:
+ *   1. Craft pure native AppKit host (`craft-runtime`, ZERO WebView / WebKit)
+ *   2. Home standalone runtime (`home-app` v0.3.6 from `~/Code/Home/lang`, 5.27 MB, ZERO Bun)
+ *   3. Zstd-compressed sibling agent bundle (`Contents/Resources/launcher.bundle.js.zst`)
+ *   4. Optimized Retina `AppIcon.icns`
+ *
+ * Cuts `BugHQ.app` from ~112 MB (95 MB Bun + 15 MB Craft) down to ~12-20 MB
+ * (~5-10 MB `.dmg`) while preserving Developer ID hardened-runtime signing,
+ * notarization, local `.env` auto-discovery, local source + git blame snippets,
+ * exact-line editor open, and native draggable SplitView.
+ *
+ * Usage:
+ *   DESKTOP_DISTRIBUTION=developer-id bun scripts/build-desktop-home.ts
+ *   bun scripts/build-desktop-home.ts --distribution development --launch
+ */
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import process from 'node:process'
+import { pathToFileURL } from 'node:url'
+import {
+  agentHostArguments,
+  assembleMacosApp,
+  developerIdProblem,
+  findDeveloperIdIdentity,
+  findDevelopmentIdentity,
+  loadMacosDesktop,
+  looksLikeBunExecutable,
+  macosBuildRecordFile,
+  macosOutputDirectory,
+  macosScreens,
+  macosSelfUpdates,
+  validateMacosDesktop,
+} from '@stacksjs/desktop-build'
+import {
+  buildOptimizedIcns,
+  bundleForHomeApp,
+  compressHomeAppBundleZstd,
+  HOME_APP_VERSION,
+  resolveHomeAppRuntime,
+} from './home-app-bundle'
+
+const root = process.cwd()
+
+function argValue(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag)
+  return idx >= 0 ? process.argv[idx + 1] : undefined
+}
+
+function formatMB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
+}
+
+function formatKB(bytes: number): string {
+  return `${(bytes / 1024).toFixed(1)} KB`
+}
+
+function resolveCraftMacosEntry(): string {
+  if (process.env.CRAFT_MACOS_SRC)
+    return pathToFileURL(resolve(root, process.env.CRAFT_MACOS_SRC)).href
+  const localCraft = join(homedir(), 'Code/Tools/craft-settlers-pantry-receipt-bootstrap/packages/macos/src/index.ts')
+  if (existsSync(localCraft) && process.env.BUGHQ_USE_PUBLISHED_CRAFT !== '1')
+    return pathToFileURL(localCraft).href
+  try {
+    const desktop = Bun.resolveSync('@stacksjs/desktop-build/package.json', root)
+    return pathToFileURL(Bun.resolveSync('craft-native/macos', dirname(desktop))).href
+  }
+  catch {
+    return 'craft-native/macos'
+  }
+}
+
+function resolveSlimZigJs(minimumSystemVersion: string): { source: string, library: string } | undefined {
+  const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
+  const defaultLib = join(
+    homedir(),
+    '.cache/craft/toolchain',
+    `zig-js-slim-${arch}-macos.${minimumSystemVersion}`,
+    'lib/libzig-js.a',
+  )
+  const envSrc = process.env.CRAFT_ZIG_JS_SOURCE?.trim()
+  const envLib = process.env.CRAFT_ZIG_JS_LIB?.trim()
+  const source = envSrc ? resolve(envSrc) : join(homedir(), 'Code/Libraries/zig-js')
+  const library = envLib ? resolve(envLib) : defaultLib
+
+  if (existsSync(library) && existsSync(join(source, 'include/module.modulemap')))
+    return { source, library }
+  return undefined
+}
+
+function hostCacheKey(entry: string, minimumSystemVersion: string, updater: boolean, slimLib?: string): string {
+  const hash = createHash('sha256')
+  hash.update(`minimumSystemVersion:${minimumSystemVersion}`)
+  if (updater)
+    hash.update('updater')
+  if (slimLib && existsSync(slimLib)) {
+    hash.update('zig-js-slim')
+    hash.update(String(statSync(slimLib).size))
+    hash.update(String(Math.floor(statSync(slimLib).mtimeMs)))
+  }
+  const entryPath = entry.startsWith('file:') ? new URL(entry).pathname : entry
+  hash.update(entryPath)
+  const templates = join(dirname(entryPath), '../templates')
+  if (existsSync(templates)) {
+    for (const file of readdirSync(templates).sort())
+      hash.update(readFileSync(join(templates, file)))
+  }
+  return hash.digest('hex').slice(0, 16)
+}
+
+function assertNoWebKitOrBun(appPath: string, executableName: string): void {
+  const agentBin = join(appPath, 'Contents/MacOS', executableName)
+  const hostBin = join(appPath, 'Contents/MacOS/craft-runtime')
+  if (looksLikeBunExecutable(agentBin))
+    throw new Error(`${agentBin} embeds the Bun runtime; expected slim home-app binary.`)
+  if (existsSync(hostBin) && looksLikeBunExecutable(hostBin))
+    throw new Error(`${hostBin} embeds the Bun runtime; expected pure Craft AppKit host.`)
+
+  for (const bin of [agentBin, hostBin].filter(p => existsSync(p))) {
+    const linked = execFileSync('xcrun', ['otool', '-L', bin], { encoding: 'utf8' })
+    if (/WebKit\.framework|JavaScriptCore\.framework/i.test(linked))
+      throw new Error(`${basename(bin)} unexpectedly links WebKit or system JavaScriptCore:\n${linked}`)
+  }
+}
+
+async function main(): Promise<void> {
+  if (process.platform !== 'darwin')
+    throw new Error('The native macOS BugHQ build must run on macOS.')
+
+  const pkg = existsSync(join(root, 'package.json'))
+    ? JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { version?: string }
+    : {}
+  const config = await loadMacosDesktop(root, pkg.version)
+  if (!config)
+    throw new Error('config/desktop.ts has no macos section.')
+
+  const errors = validateMacosDesktop(config)
+  if (errors.length)
+    throw new Error(`config/desktop.ts macos is not buildable:\n${errors.map(e => `  - ${e}`).join('\n')}`)
+
+  const requested = argValue('--distribution') || process.env.DESKTOP_DISTRIBUTION || 'development'
+  if (requested !== 'development' && requested !== 'developer-id')
+    throw new Error(`DESKTOP_DISTRIBUTION must be "development" or "developer-id", got "${requested}".`)
+  const distribution = requested as 'development' | 'developer-id'
+  const launching = process.argv.includes('--launch') || process.env.STACKS_DESKTOP_LAUNCH === '1'
+  const rehearsal = distribution === 'developer-id'
+    && (process.env.DESKTOP_RELEASE_DRY_RUN === '1' || process.env.DESKTOP_RELEASE_PACKAGE_ONLY === '1')
+
+  const output = macosOutputDirectory(root, config)
+  const work = join(output, '.home-build')
+  mkdirSync(work, { recursive: true })
+
+  // 1. Compile STX native screens (Main + Settings) into minified native-screen.js
+  const screens = Object.fromEntries(
+    Object.entries(macosScreens(config)).map(([name, file]) => [name, join(root, file)]),
+  )
+  for (const [name, file] of Object.entries(screens)) {
+    if (!existsSync(file))
+      throw new Error(`macos.nativeScreens: screen "${name}" is ${file}, which does not exist`)
+  }
+  const { compileNativeBundle } = await (
+    process.env.STX_NATIVE_SRC
+      ? import(pathToFileURL(process.env.STX_NATIVE_SRC).href)
+      : import('@stacksjs/stx/native')
+  )
+  const nativeBundlePath = join(work, 'native-screen.js')
+  console.log('[home-desktop] Compiling STX native screens (Main, Settings)...')
+  const compiled = await compileNativeBundle({
+    screens,
+    initialScreen: config.initialScreen,
+    minify: true,
+    outFile: nativeBundlePath,
+    root,
+    ...(config.nativeApp ? { app: join(root, config.nativeApp) } : {}),
+  })
+  const problems = (compiled.diagnostics ?? []).filter((item: any) => item.message !== 'dropped-subtree: script')
+  for (const item of problems)
+    console.warn(`[stx] ${item.file ? `${item.file}: ` : ''}${item.message}`)
+  if (problems.some((item: any) => item.level === 'error'))
+    throw new Error('The native screens did not compile.')
+  const nativeBundle = compiled.outFile ?? nativeBundlePath
+
+  // 2. Build or reuse pure Craft AppKit host (ZERO WebKit / WebView)
+  const updater = macosSelfUpdates(config, distribution)
+  const craftEntry = resolveCraftMacosEntry()
+  const slimZigJs = resolveSlimZigJs(config.minimumSystemVersion)
+  const key = hostCacheKey(craftEntry, config.minimumSystemVersion, updater, slimZigJs?.library)
+  const hostDirectory = join(root, 'storage/framework/desktop/host', key)
+  const hostBinary = join(hostDirectory, 'craft-native-macos')
+
+  if (!existsSync(hostBinary)) {
+    console.log(
+      `[home-desktop] Building pure Craft AppKit host (${slimZigJs ? 'slim ReleaseSmall zig-js' : 'pinned zig-js'}${updater ? ' + updater' : ''})...`,
+    )
+    const builder = await import(craftEntry)
+    mkdirSync(hostDirectory, { recursive: true })
+    const resolvedZig = slimZigJs
+      ? (process.env.CRAFT_ZIG || (typeof builder.resolveZig === 'function' ? await builder.resolveZig() : undefined))
+      : undefined
+    await builder.buildMacOSNative({
+      outdir: hostDirectory,
+      nativeBundle,
+      minimumSystemVersion: config.minimumSystemVersion,
+      ...(updater ? { updater: true } : {}),
+      ...(slimZigJs ? { zigJS: slimZigJs, ...(resolvedZig ? { zig: resolvedZig } : {}) } : {}),
+    })
+  }
+  else {
+    console.log(`[home-desktop] Reusing cached Craft AppKit host (${formatMB(statSync(hostBinary).size)})`)
+  }
+
+  // 3. Resolve slim `home-app` v0.3.6 runtime (5.27 MB, ZERO Bun)
+  const target = process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-arm64'
+  const homeAppBinary = await resolveHomeAppRuntime(target, { root })
+  console.log(`[home-desktop] Using Home runtime v${HOME_APP_VERSION}: ${basename(homeAppBinary)} (${formatMB(statSync(homeAppBinary).size)})`)
+
+  // 4. Bundle NativeAgent.ts + desktop-build launcher for home-app (zstd-19 compressed)
+  const launcherModule = Bun.resolveSync('@stacksjs/desktop-build/agent-launcher', root)
+  const nativeAgentEntry = resolve(root, config.agent?.entry || 'app/Desktop/NativeAgent.ts')
+  const agentHomeEntry = join(work, 'agent-home-entry.ts')
+  writeFileSync(agentHomeEntry, [
+    '// Generated by scripts/build-desktop-home.ts (Home standalone agent, zero Bun).',
+    `import process from 'node:process'`,
+    `import { findAgentManifest, readAgentManifest, runDesktopAgentApp } from ${JSON.stringify(launcherModule)}`,
+    `import nativeAgentHandler from ${JSON.stringify(nativeAgentEntry)}`,
+    '',
+    'const file = findAgentManifest()',
+    'if (!file) {',
+    `  console.error('No desktop-agent.json beside this executable, and STACKS_DESKTOP_AGENT_MANIFEST is not set.')`,
+    '  process.exit(1)',
+    '}',
+    'const manifest = readAgentManifest(file)',
+    'process.exit(await runDesktopAgentApp({',
+    '  manifest,',
+    '  handler: () => Promise.resolve(nativeAgentHandler),',
+    '}))',
+    '',
+  ].join('\n'))
+
+  const virtualExe = join(output, `${config.appName}.app`, 'Contents', 'MacOS', config.executable)
+  const bundleJs = await bundleForHomeApp(agentHomeEntry, virtualExe, { root, minify: true })
+  const bundleZst = compressHomeAppBundleZstd(bundleJs)
+  console.log(`[home-desktop] Bundled NativeAgent: ${formatKB(Buffer.byteLength(bundleJs))} JS -> ${formatKB(bundleZst.byteLength)} zstd`)
+
+  // 5. Build compact Retina AppIcon.icns (~200-350 KB vs 1.2 MB raw iconutil)
+  let optimizedIconPath: string | undefined
+  if (config.icon) {
+    const iconSrc = resolve(root, config.icon)
+    if (existsSync(iconSrc) && !iconSrc.endsWith('.icns')) {
+      optimizedIconPath = join(work, 'AppIcon.icns')
+      buildOptimizedIcns(iconSrc, optimizedIconPath, join(work, 'icon-scratch'))
+      console.log(`[home-desktop] Optimized AppIcon.icns: ${formatKB(statSync(optimizedIconPath).size)}`)
+    }
+  }
+
+  // 6. Resolve signing identity
+  const identity = argValue('--identity')
+    || (distribution === 'developer-id'
+      ? (process.env.DESKTOP_SIGNING_IDENTITY || process.env.APPLE_SIGNING_IDENTITY || findDeveloperIdIdentity() || (rehearsal ? '-' : undefined))
+      : (process.env.DESKTOP_SIGNING_IDENTITY || process.env.APPLE_DEVELOPMENT_IDENTITY || findDevelopmentIdentity() || '-'))
+  if (!identity)
+    throw new Error('A Developer ID build requires a Developer ID Application certificate (pass --identity or DESKTOP_SIGNING_IDENTITY).')
+
+  const effectiveConfig = {
+    ...config,
+    ...(optimizedIconPath ? { icon: optimizedIconPath } : {}),
+    agent: config.agent ?? {
+      entry: 'app/Desktop/NativeAgent.ts',
+      appRoutes: false,
+      port: 47901,
+    },
+  }
+
+  const manifest = {
+    appName: config.appName,
+    bundleId: config.bundleId,
+    version: config.version,
+    hostArguments: agentHostArguments(config),
+    ...(effectiveConfig.agent.port ? { port: effectiveConfig.agent.port } : {}),
+    appRoutes: false,
+  }
+
+  // 7. Assemble BugHQ.app using home-app as Contents/MacOS/BugHQ + Craft as craft-runtime
+  const sandboxed = distribution === 'development' && process.env.DESKTOP_SANDBOX === '1'
+  const assembled = assembleMacosApp({
+    config: effectiveConfig,
+    root,
+    host: hostBinary,
+    nativeBundle,
+    output,
+    distribution,
+    signingIdentity: identity,
+    unsandboxed: !sandboxed,
+    agent: {
+      launcher: homeAppBinary,
+      manifest,
+    },
+    rehearsal,
+  })
+
+  // 8. Stage zstd-compressed sibling bundle (auto-booted by home-app v0.3.6 without mutating the signed Mach-O)
+  const bundleOut = join(assembled.appPath, 'Contents/Resources/launcher.bundle.js.zst')
+  writeFileSync(bundleOut, bundleZst)
+  chmodSync(bundleOut, 0o644)
+
+  // 9. Re-sign outer app bundle cleanly so the CodeResources seal includes launcher.bundle.js.zst
+  const signArgs = [
+    'codesign',
+    '--force',
+    '--options',
+    'runtime',
+    ...(identity === '-' ? [] : ['--timestamp']),
+    '--entitlements',
+    assembled.entitlementsPath,
+    '--sign',
+    identity,
+    assembled.appPath,
+  ]
+  execFileSync(signArgs[0]!, signArgs.slice(1), { stdio: 'inherit' })
+  execFileSync('codesign', ['--verify', '--deep', '--strict', assembled.appPath], { stdio: 'inherit' })
+
+  if (distribution === 'developer-id' && !(rehearsal && identity === '-')) {
+    const signature = Bun.spawnSync(['codesign', '-dvv', assembled.appPath], { stderr: 'pipe' })
+    const problem = developerIdProblem(`${signature.stdout.toString()}${signature.stderr.toString()}`)
+    if (problem)
+      throw new Error(`${assembled.appPath} is not a valid Developer ID build: ${problem}`)
+  }
+
+  // 10. Hard assertion: zero Bun runtime, zero WebKit / system JavaScriptCore
+  assertNoWebKitOrBun(assembled.appPath, config.executable)
+
+  // 11. Write build record compatible with Stacks release tooling
+  const revision = Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: root, stdout: 'pipe', stderr: 'ignore' })
+  const record = {
+    appName: config.appName,
+    bundleId: config.bundleId,
+    version: config.version,
+    buildNumber: config.buildNumber,
+    url: null,
+    agent: true,
+    runtime: 'home-app',
+    homeAppVersion: HOME_APP_VERSION,
+    webkit: false,
+    host: {
+      key,
+      sha256: createHash('sha256').update(readFileSync(hostBinary)).digest('hex'),
+    },
+    signedWith: identity === '-' ? 'ad hoc' : identity,
+    sandboxed,
+    distribution,
+    updater,
+    architecture: process.arch,
+    sourceRevision: revision.exitCode === 0 ? revision.stdout.toString().trim() : null,
+  }
+  writeFileSync(macosBuildRecordFile(output, config.appName), `${JSON.stringify(record, null, 2)}\n`)
+
+  // 12. Print full size report
+  const totalBytes = (() => {
+    let sum = 0
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const p = join(dir, entry.name)
+        if (entry.isDirectory())
+          walk(p)
+        else
+          sum += statSync(p).size
+      }
+    }
+    walk(assembled.appPath)
+    return sum
+  })()
+
+  console.log(`\n[home-desktop] Built ${assembled.appPath} (${formatMB(totalBytes)} total, ZERO Bun, ZERO WebKit):`)
+  console.log(`  Contents/MacOS/${config.executable}: ${formatMB(statSync(join(assembled.appPath, 'Contents/MacOS', config.executable)).size)} (home-app ${HOME_APP_VERSION})`)
+  console.log(`  Contents/MacOS/craft-runtime: ${formatMB(statSync(join(assembled.appPath, 'Contents/MacOS/craft-runtime')).size)} (Craft AppKit + zig-js)`)
+  console.log(`  Contents/Resources/launcher.bundle.js.zst: ${formatKB(statSync(bundleOut).size)}`)
+  console.log(`  Contents/Resources/native-screen.js: ${formatMB(statSync(join(assembled.appPath, 'Contents/Resources/native-screen.js')).size)}`)
+  if (existsSync(join(assembled.appPath, 'Contents/Resources/AppIcon.icns')))
+    console.log(`  Contents/Resources/AppIcon.icns: ${formatKB(statSync(join(assembled.appPath, 'Contents/Resources/AppIcon.icns')).size)}`)
+
+  rmSync(work, { recursive: true, force: true })
+
+  if (launching) {
+    console.log(`[home-desktop] Opening ${assembled.appPath}...`)
+    Bun.spawn(['open', '-n', assembled.appPath], { stdout: 'inherit', stderr: 'inherit' })
+  }
+}
+
+await main()

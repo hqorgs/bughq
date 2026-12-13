@@ -30,6 +30,8 @@
     "development": "bun scripts/dev.ts",
     "dev:api": "./buddy dev:api",
     "dev:full": "STACKS_FULL_DEV=1 ./buddy dev",
+    "desktop:build": "bun scripts/build-desktop-home.ts",
+    "desktop:dev": "bun scripts/build-desktop-home.ts --distribution development --launch",
     "build": "./buddy build",
     "docs:validate": "bun scripts/validate-docs.ts",
     "ui:validate": "bun scripts/validate-ui.ts",
