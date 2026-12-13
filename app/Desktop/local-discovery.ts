@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
-import { openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
+import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
 import type { PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
@@ -499,10 +499,60 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
   const stacksRegistryPath = options?.stacksRegistryPath ?? defaultStacksRegistryPath()
   const profilesPath = (): string => join(resolveDataDir(), 'profiles.json')
   const settingsPath = (): string => join(resolveDataDir(), 'desktop-settings.json')
+  const scanCachePath = (): string => join(resolveDataDir(), 'scan-cache.json')
 
   let cachedEnvProfiles: DiscoveredProfile[] | null = null
   let cachedAt = 0
-  const CACHE_TTL_MS = 15_000
+  const CACHE_TTL_MS = 5 * 60_000
+  const DISK_CACHE_TTL_MS = 24 * 60 * 60_000
+
+  function rootsKey(scanRoots: string[]): string {
+    return [...scanRoots].sort().join('\n')
+  }
+
+  function readDiskScanCache(scanRoots: string[]): DiscoveredProfile[] | null {
+    const path = scanCachePath()
+    if (!existsSync(path))
+      return null
+    try {
+      const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
+        rootsKey?: string
+        cachedAt?: number
+        profiles?: DiscoveredProfile[]
+      }
+      if (!parsed || parsed.rootsKey !== rootsKey(scanRoots) || !Array.isArray(parsed.profiles))
+        return null
+      const age = Date.now() - (Number(parsed.cachedAt) || 0)
+      if (age < 0 || age > DISK_CACHE_TTL_MS)
+        return null
+      return parsed.profiles
+    }
+    catch {
+      return null
+    }
+  }
+
+  function writeDiskScanCache(scanRoots: string[], profiles: DiscoveredProfile[]): void {
+    try {
+      writeSecureJson(scanCachePath(), {
+        rootsKey: rootsKey(scanRoots),
+        cachedAt: Date.now(),
+        profiles,
+      })
+    }
+    catch { /* non-fatal */ }
+  }
+
+  function readAllowedRootsFast(): string[] {
+    const settings = readSettings()
+    const envCached = cachedEnvProfiles ?? readDiskScanCache(settings.scanRoots) ?? []
+    const stacks = readStacksRegistryProfiles(spec, stacksRegistryPath)
+    return [
+      ...settings.scanRoots,
+      ...envCached.map(p => p.localPath).filter((p): p is string => Boolean(p)),
+      ...stacks.map(p => p.localPath).filter((p): p is string => Boolean(p)),
+    ]
+  }
 
   function writeSecureJson(filePath: string, payload: unknown): void {
     mkdirSync(dirname(filePath), { recursive: true })
@@ -583,10 +633,25 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       if (!forceRescan && cachedEnvProfiles && now - cachedAt < CACHE_TTL_MS) {
         envProfiles = cachedEnvProfiles
       }
+      else if (!forceRescan) {
+        const diskCached = readDiskScanCache(settings.scanRoots)
+        if (diskCached) {
+          envProfiles = diskCached
+          cachedEnvProfiles = diskCached
+          cachedAt = now
+        }
+        else {
+          envProfiles = scanLocalProjectProfiles(spec, settings.scanRoots)
+          cachedEnvProfiles = envProfiles
+          cachedAt = now
+          writeDiskScanCache(settings.scanRoots, envProfiles)
+        }
+      }
       else {
         envProfiles = scanLocalProjectProfiles(spec, settings.scanRoots)
         cachedEnvProfiles = envProfiles
         cachedAt = now
+        writeDiskScanCache(settings.scanRoots, envProfiles)
       }
     }
 
@@ -760,22 +825,40 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
     }
 
+    if (request.method === 'GET' && url.pathname === '/__desktop/capabilities') {
+      return jsonResponse(detectLocalCapabilities())
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/ai/launch') {
+      const payload = await request.json().catch(() => null) as {
+        tool?: 'claude' | 'codex'
+        prompt?: string
+        localPath?: string
+      } | null
+      const tool: 'claude' | 'codex' = payload?.tool === 'codex' ? 'codex' : 'claude'
+      const prompt = String(payload?.prompt ?? '').trim()
+      if (!prompt)
+        return jsonResponse({ ok: false, error: 'prompt is required.' }, 400)
+      const result = launchAiCliInTerminal({
+        tool,
+        prompt,
+        localPath: payload?.localPath,
+        allowedRoots: readAllowedRootsFast(),
+      })
+      return jsonResponse(result, result.ok ? 200 : 400)
+    }
+
     if (request.method === 'POST' && url.pathname === '/__desktop/source/snippet') {
       const payload = await request.json().catch(() => null) as { file?: string, line?: number, localPath?: string, contextLines?: number } | null
       const file = String(payload?.file ?? '').trim()
       if (!file)
         return jsonResponse({ error: 'file is required.' }, 400)
-      const snapshot = buildSnapshot(false)
-      const allowedRoots = [
-        ...snapshot.scanRoots,
-        ...snapshot.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
-      ]
       const snippet = readLocalSourceSnippet({
         file,
         line: Number(payload?.line ?? 1) || 1,
         localPath: payload?.localPath,
         contextLines: payload?.contextLines,
-        allowedRoots,
+        allowedRoots: readAllowedRootsFast(),
       })
       if (!snippet)
         return jsonResponse({ found: false }, 404)
@@ -793,18 +876,13 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const file = String(payload?.file ?? '').trim()
       if (!file)
         return jsonResponse({ error: 'file is required.' }, 400)
-      const snapshot = buildSnapshot(false)
-      const allowedRoots = [
-        ...snapshot.scanRoots,
-        ...snapshot.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
-      ]
       const result = openLocalSourceInEditor({
         editor: payload?.editor,
         file,
         line: payload?.line,
         col: payload?.col,
         localPath: payload?.localPath,
-        allowedRoots,
+        allowedRoots: readAllowedRootsFast(),
       })
       return jsonResponse(result, result.ok ? 200 : 404)
     }

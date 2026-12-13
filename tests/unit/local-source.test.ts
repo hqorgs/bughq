@@ -2,7 +2,15 @@ import { afterEach, describe, expect, it } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildAbsoluteEditorUri, readGitBlameLine, readLocalSourceSnippet, resolveLocalSourceFile } from '../../app/Desktop/local-source'
+import {
+  buildAbsoluteEditorUri,
+  detectLocalCapabilities,
+  readGitBlameLine,
+  readGitFileContext,
+  readLocalSourceSnippet,
+  resolveLocalSourceFile,
+} from '../../app/Desktop/local-source'
+import { createNativeDesktopAgentHandler } from '../../app/Desktop/local-discovery'
 
 const tempDirs: string[] = []
 function makeTempRepo(): string {
@@ -84,6 +92,40 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     expect(snippet?.blame).toBeTruthy()
     expect(snippet?.blame?.shortHash.length).toBeGreaterThanOrEqual(5)
     expect(snippet?.blame?.author.length).toBeGreaterThan(0)
+    expect(snippet?.git?.branch.length).toBeGreaterThan(0)
+    expect(typeof snippet?.git?.dirty).toBe('boolean')
     expect(readGitBlameLine('/nonexistent/file.ts', 1)).toBeNull()
+    expect(readGitFileContext('/nonexistent/file.ts')).toBeNull()
+  })
+
+  it('detects local editors, AI CLIs, and serves capabilities & persistent scan cache from desktop agent', async () => {
+    const caps = detectLocalCapabilities()
+    expect(Array.isArray(caps.editors)).toBe(true)
+    expect(Array.isArray(caps.aiClis)).toBe(true)
+    expect(['ghostty', 'warp', 'iterm', 'terminal']).toContain(caps.terminal)
+
+    const dataDir = mkdtempSync(join(tmpdir(), 'bughq-agent-cache-'))
+    tempDirs.push(dataDir)
+    const handler = createNativeDesktopAgentHandler({
+      service: 'bughq',
+      defaultUrl: 'https://bughq.org',
+      defaultName: 'BugHQ',
+      urlKeys: ['BUGHQ_URL'],
+      readKeyKeys: ['BUGHQ_READ_KEY'],
+      projectKeys: ['BUGHQ_PROJECT_ID'],
+      requireProject: true,
+    }, { dataDir, stacksRegistryPath: join(dataDir, 'missing.json') })
+
+    const capRes = await handler(new Request('http://127.0.0.1:47901/__desktop/capabilities'))
+    expect(capRes.status).toBe(200)
+    const capBody = await capRes.json() as { terminal?: string }
+    expect(typeof capBody.terminal).toBe('string')
+
+    const badLaunch = await handler(new Request('http://127.0.0.1:47901/__desktop/ai/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tool: 'claude', prompt: '' }),
+    }))
+    expect(badLaunch.status).toBe(400)
   })
 })

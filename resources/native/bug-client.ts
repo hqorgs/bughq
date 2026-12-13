@@ -38,6 +38,11 @@ export interface LocalSourceBlame {
   relativeTime: string
 }
 
+export interface LocalSourceGitContext {
+  branch: string
+  dirty: boolean
+}
+
 export interface LocalSourceSnippetResult {
   resolvedPath: string
   displayPath: string
@@ -46,6 +51,13 @@ export interface LocalSourceSnippetResult {
   startLine: number
   lines: HighlightedCodeLine[]
   blame?: LocalSourceBlame | null
+  git?: LocalSourceGitContext | null
+}
+
+export interface LocalDesktopCapabilities {
+  editors: PreferredEditor[]
+  aiClis: Array<'claude' | 'codex'>
+  terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
 export {
@@ -188,6 +200,46 @@ export async function fetchLocalSourceSnippet(
   }
   catch {
     return null
+  }
+}
+
+export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities | null> {
+  if (!canCallLocalDesktopEndpoints())
+    return null
+  try {
+    const res = await fetch('/__desktop/capabilities', {
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok)
+      return null
+    const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
+    return body && Array.isArray(body.aiClis) ? body : null
+  }
+  catch {
+    return null
+  }
+}
+
+export async function launchLocalAiCli(input: {
+  tool: 'claude' | 'codex'
+  prompt: string
+  localPath?: string
+}): Promise<{ ok: boolean, terminal?: string, error?: string }> {
+  if (!canCallLocalDesktopEndpoints())
+    return { ok: false, error: 'Local desktop agent unavailable.' }
+  try {
+    const res = await fetch('/__desktop/ai/launch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    const body = await res.json().catch(() => null) as { ok?: boolean, terminal?: string, error?: string } | null
+    if (!res.ok || !body?.ok)
+      return { ok: false, error: body?.error || `HTTP ${res.status}` }
+    return { ok: true, terminal: body.terminal }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not launch AI CLI.' }
   }
 }
 

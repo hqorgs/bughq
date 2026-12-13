@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { detectCodeLanguage, tokenizeCodeSnippet } from '../../resources/functions/bughq-highlight'
 import type { HighlightedCodeLine, HighlightLanguage } from '../../resources/functions/bughq-highlight'
@@ -13,6 +13,11 @@ export interface LocalSourceBlame {
   relativeTime: string
 }
 
+export interface LocalSourceGitContext {
+  branch: string
+  dirty: boolean
+}
+
 export interface LocalSourceSnippet {
   resolvedPath: string
   displayPath: string
@@ -21,6 +26,13 @@ export interface LocalSourceSnippet {
   startLine: number
   lines: HighlightedCodeLine[]
   blame?: LocalSourceBlame | null
+  git?: LocalSourceGitContext | null
+}
+
+export interface LocalDesktopCapabilities {
+  editors: PreferredEditor[]
+  aiClis: Array<'claude' | 'codex'>
+  terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
 const MAX_SNIPPET_FILE_BYTES = 512 * 1024
@@ -239,6 +251,7 @@ export function readLocalSourceSnippet(input: {
     const slice = allLines.slice(startIdx, endIdx).join('\n')
     const language = detectCodeLanguage(resolvedPath)
     const blame = readGitBlameLine(resolvedPath, clampedLine)
+    const git = readGitFileContext(resolvedPath)
     return {
       resolvedPath,
       displayPath: toDisplayPath(resolvedPath),
@@ -247,10 +260,169 @@ export function readLocalSourceSnippet(input: {
       startLine: startIdx + 1,
       lines: tokenizeCodeSnippet(slice, language, startIdx + 1, clampedLine),
       ...(blame ? { blame } : {}),
+      ...(git ? { git } : {}),
     }
   }
   catch {
     return null
+  }
+}
+
+/**
+ * Read current git branch and whether the resolved source file has uncommitted
+ * local modifications (fast, read-only, bounded to 250ms).
+ */
+export function readGitFileContext(resolvedPath: string): LocalSourceGitContext | null {
+  try {
+    const dir = dirname(resolvedPath)
+    const branchRes = Bun.spawnSync(
+      ['git', '-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 250 },
+    )
+    if (branchRes.exitCode !== 0)
+      return null
+    const branch = new TextDecoder().decode(branchRes.stdout).trim()
+    if (!branch)
+      return null
+    const statusRes = Bun.spawnSync(
+      ['git', '-C', dir, 'status', '--porcelain', '--', basename(resolvedPath)],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 250 },
+    )
+    const dirty = statusRes.exitCode === 0 && new TextDecoder().decode(statusRes.stdout).trim().length > 0
+    return { branch, dirty }
+  }
+  catch {
+    return null
+  }
+}
+
+function whichBinary(name: string): string | null {
+  const found = typeof Bun !== 'undefined' && typeof Bun.which === 'function' ? Bun.which(name) : null
+  if (found)
+    return found
+  const home = homedir()
+  const candidates = [
+    join(home, '.local/bin', name),
+    join(home, '.local/share/pantry/global/bin', name),
+    join(home, '.bun/bin', name),
+    `/opt/homebrew/bin/${name}`,
+    `/usr/local/bin/${name}`,
+  ]
+  for (const candidate of candidates) {
+    if (existsSync(candidate))
+      return candidate
+  }
+  return null
+}
+
+function hasMacApp(appName: string): boolean {
+  return existsSync(`/Applications/${appName}.app`) || existsSync(join(homedir(), 'Applications', `${appName}.app`))
+}
+
+/** Detect installed editors, AI coding CLIs, and preferred macOS terminal. */
+export function detectLocalCapabilities(): LocalDesktopCapabilities {
+  const editors: PreferredEditor[] = []
+  if (hasMacApp('Cursor') || whichBinary('cursor'))
+    editors.push('cursor')
+  if (hasMacApp('Visual Studio Code') || whichBinary('code'))
+    editors.push('vscode')
+  if (hasMacApp('Zed') || whichBinary('zed'))
+    editors.push('zed')
+  if (hasMacApp('Antigravity') || whichBinary('agy'))
+    editors.push('antigravity')
+
+  const aiClis: Array<'claude' | 'codex'> = []
+  if (whichBinary('claude'))
+    aiClis.push('claude')
+  if (whichBinary('codex'))
+    aiClis.push('codex')
+
+  let terminal: LocalDesktopCapabilities['terminal'] = 'terminal'
+  if (hasMacApp('Ghostty'))
+    terminal = 'ghostty'
+  else if (hasMacApp('Warp'))
+    terminal = 'warp'
+  else if (hasMacApp('iTerm'))
+    terminal = 'iterm'
+
+  return { editors, aiClis, terminal }
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, `'\\''`)}'`
+}
+
+/**
+ * Launch Claude Code or Codex CLI directly in the user's macOS terminal inside
+ * the resolved project root with the enriched BugHQ fix prompt preloaded.
+ */
+export function launchAiCliInTerminal(input: {
+  tool: 'claude' | 'codex'
+  prompt: string
+  localPath?: string
+  allowedRoots?: string[]
+}): { ok: boolean, tool: 'claude' | 'codex', cwd: string, terminal?: string, error?: string } {
+  const tool: 'claude' | 'codex' = input.tool === 'codex' ? 'codex' : 'claude'
+  const prompt = String(input.prompt || '').trim()
+  if (!prompt)
+    return { ok: false, tool, cwd: '', error: 'Prompt text is required.' }
+
+  const cliBin = whichBinary(tool)
+  if (!cliBin)
+    return { ok: false, tool, cwd: '', error: `${tool} CLI was not found on PATH.` }
+
+  const roots = normalizeRoots([
+    ...(input.localPath ? [input.localPath] : []),
+    ...(input.allowedRoots ?? []),
+  ])
+  let cwd = homedir()
+  if (input.localPath) {
+    const expanded = expandHome(input.localPath)
+    if (expanded && existsSync(expanded)) {
+      try {
+        const real = realpathSync(expanded)
+        if (statSync(real).isDirectory() && (roots.length === 0 || isWithinAllowedRoots(real, roots)))
+          cwd = real
+      }
+      catch {}
+    }
+  }
+
+  const stamp = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const promptFile = join(tmpdir(), `bughq-prompt-${stamp}.md`)
+  const scriptFile = join(tmpdir(), `bughq-ai-${tool}-${stamp}.command`)
+  writeFileSync(promptFile, `${prompt}\n`, { mode: 0o600 })
+
+  const scriptBody = [
+    '#!/bin/zsh',
+    `cd ${shellSingleQuote(cwd)} || exit 1`,
+    `PROMPT_CONTENT=$(cat ${shellSingleQuote(promptFile)})`,
+    `rm -f ${shellSingleQuote(promptFile)} ${shellSingleQuote(scriptFile)}`,
+    `exec ${shellSingleQuote(cliBin)} "$PROMPT_CONTENT"`,
+    '',
+  ].join('\n')
+  writeFileSync(scriptFile, scriptBody, { mode: 0o700 })
+  try {
+    chmodSync(scriptFile, 0o700)
+  }
+  catch {}
+
+  const caps = detectLocalCapabilities()
+  const appMap: Record<LocalDesktopCapabilities['terminal'], string | null> = {
+    ghostty: 'Ghostty',
+    warp: 'Warp',
+    iterm: 'iTerm',
+    terminal: 'Terminal',
+  }
+  const appName = appMap[caps.terminal]
+  try {
+    const args = appName ? ['open', '-a', appName, scriptFile] : ['open', scriptFile]
+    const proc = Bun.spawn(args, { stdout: 'ignore', stderr: 'ignore' })
+    proc.unref?.()
+    return { ok: true, tool, cwd, terminal: appName || 'Terminal' }
+  }
+  catch (err) {
+    return { ok: false, tool, cwd, error: err instanceof Error ? err.message : 'Could not launch terminal.' }
   }
 }
 
