@@ -105,6 +105,7 @@ const NAV_ITEMS = [
 
 const STATUS_TABS = [
   { id: 'unresolved', label: 'Unresolved' },
+  { id: 'snoozed', label: 'Snoozed' },
   { id: 'all', label: 'All' },
   { id: 'resolved', label: 'Resolved' },
   { id: 'ignored', label: 'Ignored' },

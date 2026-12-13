@@ -541,7 +541,8 @@ const issueSummaries: Record<string, { id: string, title: string, culprit: strin
     lastSeen: i.last_seen ? String(i.last_seen) : null,
   }]),
 )
-defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusFilter })
+const activeProjectName = String(activeProject?.name || activeProject?.id || 'BugHQ')
+defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusFilter, activeProjectName })
 </script>
 
 <script client>
@@ -549,6 +550,39 @@ defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusF
 // pre-paint boot script in config/ui.ts already applied it before this ran.
 const themeStore = useStore('theme')
 const theme = themeStore.theme
+
+const digestCopied = state(false)
+const resetDigestCopied = useTimeout(() => digestCopied.set(false), 1800)
+resetDigestCopied.stop()
+
+function copyDashboardDigest(): void {
+  const entries = Object.entries(issueSummaries || {})
+  const lines = [
+    `## BugHQ Triage Digest (${activeProjectName || 'BugHQ'})`,
+    '',
+    `- **Filter:** ${statusFilter || 'unresolved'}`,
+    `- **Issues:** ${entries.length}`,
+    '',
+  ]
+  if (entries.length === 0) {
+    lines.push('_No matching issues._')
+  }
+  else {
+    lines.push('| Level | Issue | Events | Status |')
+    lines.push('| --- | --- | --- | --- |')
+    for (const [id, item] of entries.slice(0, 30)) {
+      const title = String(item.title || 'Untitled').replace(/\|/g, '\\|').slice(0, 96)
+      const url = `${location.origin}/issue/${encodeURIComponent(id)}`
+      lines.push(`| ${String(item.level || 'error').toUpperCase()} | [${title}](${url}) | ${Number(item.count || 0)} | ${item.status || 'unresolved'} |`)
+    }
+  }
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(lines.join('\n')).then(() => {
+      digestCopied.set(true)
+      resetDigestCopied.start()
+    }).catch(() => {})
+  }
+}
 
 function toggleTheme(): void {
   themeStore.toggle()
@@ -983,6 +1017,11 @@ fetch('/api/me', { credentials: 'same-origin' })
              style="{{ !isCustom && r.key === rangeFilter ? 'color: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)' }}">{{ r.label }}</StxLink>
         @endforeach
         <DateRangePicker :summary="rangeLabel" :active="isCustom" />
+        @if (issues.length > 0)
+          <button type="button" @click="copyDashboardDigest"
+             class="px-3 py-1.5 font-medium text-muted text-xs border border-line mono pill"
+             :text="digestCopied() ? 'Digest Copied' : 'Copy Digest'"></button>
+        @endif
       </nav>
     </header>
 
