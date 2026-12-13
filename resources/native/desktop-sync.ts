@@ -253,11 +253,35 @@ export async function postSelectLocalProject(id: string): Promise<void> {
   catch {}
 }
 
-export async function postSaveLocalProject(input: { url: string, readKey: string, project?: string, name?: string }): Promise<void> {
+export async function postSaveLocalProject(input: {
+  url: string
+  readKey: string
+  project?: string
+  name?: string
+  triageToken?: string
+  localPath?: string
+}): Promise<void> {
   if (!isLocalDesktopAgentAvailable())
     return
   try {
     await fetch('/__desktop/local-projects/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  }
+  catch {}
+}
+
+export async function postOverrideLocalProject(input: {
+  id: string
+  localPath?: string | null
+  triageToken?: string | null
+}): Promise<void> {
+  if (!isLocalDesktopAgentAvailable())
+    return
+  try {
+    await fetch('/__desktop/local-projects/override', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify(input),

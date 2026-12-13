@@ -7,32 +7,37 @@ import {
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  computeIssueBurnRate,
   detectIssueVelocity,
   extractEnvironmentBreakdown,
   extractEventContext,
   extractReleaseBreakdown,
+  extractTopCrashingFiles,
+  formatCodeSnippetCopyText,
   formatCount,
   formatRelativeTime,
   parseStackTrace,
   resolveLocalFramePath,
   severityTone,
+  sortIssues,
   statusTone,
   topAppFrame,
 } from '../functions/bughq-issues'
-import type { IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
+import type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
 import {
   deleteLocalProject,
   fetchLocalDiscoverySnapshot,
   isLocalDesktopAgentAvailable,
   notifyOtherWindows,
   openNativeSettingsWindow,
+  postOverrideLocalProject,
   postSaveLocalProject,
   postSelectLocalProject,
   readCraftStorage,
   saveDesktopDiscoverySettings,
   writeCraftStorage,
 } from './desktop-sync'
-import type { HighlightedCodeLine, HighlightLanguage } from '../functions/bughq-highlight'
+import type { HighlightedCodeLine, HighlightedDiffLine, HighlightLanguage } from '../functions/bughq-highlight'
 
 export interface LocalSourceBlame {
   hash: string
@@ -56,11 +61,22 @@ export interface LocalSourceSnippetResult {
   lines: HighlightedCodeLine[]
   blame?: LocalSourceBlame | null
   git?: LocalSourceGitContext | null
+  recentCommits?: LocalSourceBlame[]
+}
+
+export interface LocalCommitDiffResult {
+  hash: string
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime: string
+  displayPath: string
+  lines: HighlightedDiffLine[]
 }
 
 export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
-  aiClis: Array<'claude' | 'codex'>
+  aiClis: AiCliTool[]
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
@@ -72,19 +88,23 @@ export {
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
   computeHealthScore,
+  computeIssueBurnRate,
   detectIssueVelocity,
   extractEnvironmentBreakdown,
   extractEventContext,
   extractReleaseBreakdown,
+  extractTopCrashingFiles,
+  formatCodeSnippetCopyText,
   formatCount,
   formatRelativeTime,
   parseStackTrace,
   resolveLocalFramePath,
   severityTone,
+  sortIssues,
   statusTone,
   topAppFrame,
 }
-export type { IssueVelocityBadge, PreferredEditor }
+export type { AiCliTool, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor }
 
 export interface BugProfile {
   id: string
@@ -161,6 +181,8 @@ export const DEFAULT_BUG_URL = 'https://bughq.org'
 const STORAGE_KEY = 'bughq.native.profiles.v1'
 const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
 
+const editorListeners = new Set<(editor: PreferredEditor) => void>()
+
 export function getPreferredEditor(): PreferredEditor {
   const raw = readCraftStorage(EDITOR_KEY)
   if (raw === 'vscode' || raw === 'zed' || raw === 'antigravity' || raw === 'cursor')
@@ -170,6 +192,28 @@ export function getPreferredEditor(): PreferredEditor {
 
 export function setPreferredEditor(editor: PreferredEditor): void {
   writeCraftStorage(EDITOR_KEY, editor)
+  for (const listener of editorListeners) {
+    try {
+      listener(editor)
+    }
+    catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'editor', editor })
+}
+
+export function onPreferredEditorChange(listener: (editor: PreferredEditor) => void): () => void {
+  editorListeners.add(listener)
+  return () => editorListeners.delete(listener)
+}
+
+export function notifyPreferredEditorSync(editor?: PreferredEditor): void {
+  const current = editor ?? getPreferredEditor()
+  for (const listener of editorListeners) {
+    try {
+      listener(current)
+    }
+    catch {}
+  }
 }
 
 function canCallLocalDesktopEndpoints(): boolean {
@@ -212,6 +256,35 @@ export async function fetchLocalSourceSnippet(
   }
 }
 
+export async function fetchLocalCommitDiff(
+  filePath: string,
+  hash: string,
+  localPath?: string,
+  maxLines = 70,
+): Promise<LocalCommitDiffResult | null> {
+  if (!filePath || !hash || !canCallLocalDesktopEndpoints())
+    return null
+  try {
+    const res = await fetch('/__desktop/source/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({
+        file: filePath,
+        hash,
+        localPath: localPath || undefined,
+        maxLines,
+      }),
+    })
+    if (!res.ok)
+      return null
+    const body = await res.json().catch(() => null) as { found?: boolean, commit?: LocalCommitDiffResult } | null
+    return body?.found && body.commit ? body.commit : null
+  }
+  catch {
+    return null
+  }
+}
+
 export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities | null> {
   if (!canCallLocalDesktopEndpoints())
     return null
@@ -230,7 +303,7 @@ export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities
 }
 
 export async function launchLocalAiCli(input: {
-  tool: 'claude' | 'codex'
+  tool: AiCliTool
   prompt: string
   localPath?: string
 }): Promise<{ ok: boolean, terminal?: string, error?: string }> {
@@ -384,8 +457,52 @@ export function saveProfileTriageToken(profileId: string, triageToken: string): 
   const clean = triageToken.trim()
   target.triageToken = clean || undefined
   saveProfiles(store)
+  void postOverrideLocalProject({ id: profileId, triageToken: clean || null })
   notifyOtherWindows({ type: 'hq:sync', reason: 'token' })
   return target
+}
+
+export function saveProfileLocalPath(profileId: string, localPath: string): BugProfile | null {
+  const store = loadProfiles()
+  const target = store.profiles.find(p => p.id === profileId)
+  if (!target)
+    return null
+  const clean = localPath.trim()
+  target.localPath = clean || undefined
+  saveProfiles(store)
+  void postOverrideLocalProject({ id: profileId, localPath: clean || null })
+  notifyOtherWindows({ type: 'hq:sync', reason: 'localPath' })
+  return target
+}
+
+export async function testBugConnection(profile: BugProfile): Promise<{
+  ok: boolean
+  latencyMs: number
+  issueCount?: number
+  error?: string
+}> {
+  const started = Date.now()
+  try {
+    const res = await fetch(`${profile.url}/api/projects/${encodeURIComponent(profile.project)}/issues`, {
+      headers: {
+        Authorization: `Bearer ${profile.readKey}`,
+        Accept: 'application/json',
+      },
+    })
+    const latencyMs = Math.max(1, Date.now() - started)
+    if (!res.ok)
+      return { ok: false, latencyMs, error: `HTTP ${res.status}` }
+    const body = await res.json().catch(() => null) as { issues?: unknown[] } | null
+    const issueCount = Array.isArray(body?.issues) ? body.issues.length : 0
+    return { ok: true, latencyMs, issueCount }
+  }
+  catch (err) {
+    return {
+      ok: false,
+      latencyMs: Math.max(1, Date.now() - started),
+      error: err instanceof Error ? err.message : 'Connection failed',
+    }
+  }
 }
 
 export function selectProfile(id: string): BugProfile | null {
@@ -413,6 +530,11 @@ export function removeProfile(id?: string): void {
 
 function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfiles {
   const existing = loadProfiles()
+  const existingByKey = new Map<string, BugProfile>()
+  for (const prev of existing.profiles) {
+    existingByKey.set(prev.id, prev)
+    existingByKey.set(`${prev.url}|${prev.project}`, prev)
+  }
   const manualOnly = existing.profiles.filter(p => !p.source || p.source === 'saved')
   const merged: BugProfile[] = []
   const seen = new Set<string>()
@@ -424,15 +546,18 @@ function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfil
     if (seen.has(key))
       continue
     seen.add(key)
+    const prev = existingByKey.get(raw.id) ?? existingByKey.get(key)
+    const triageToken = raw.triageToken || prev?.triageToken
+    const localPath = raw.localPath || prev?.localPath
     merged.push({
       id: raw.id,
       name: raw.name,
       url: raw.url,
       project: raw.project,
       readKey: raw.readKey,
-      ...(raw.triageToken ? { triageToken: raw.triageToken } : {}),
+      ...(triageToken ? { triageToken } : {}),
       source: raw.source ?? 'env',
-      localPath: raw.localPath,
+      ...(localPath ? { localPath } : {}),
       envFile: raw.envFile,
       createdAt: raw.updatedAt || raw.createdAt || new Date().toISOString(),
     })
