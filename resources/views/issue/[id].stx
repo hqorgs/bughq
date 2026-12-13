@@ -15,26 +15,31 @@ const { db } = await import('@stacksjs/database')
 // order: the request URL path, the query string (`?i=<id>`, on
 // __stxServeSearch), then the route parameter.
 let issueId = ''
+let requestedEventId = ''
 try {
   const u = typeof requestContext !== 'undefined' && requestContext.url ? requestContext.url() : ''
   if (u) {
-    const seg = new URL(u).pathname.split('/').filter(Boolean)
+    const parsedUrl = new URL(u)
+    const seg = parsedUrl.pathname.split('/').filter(Boolean)
     const i = seg.indexOf('issue')
     if (i !== -1 && seg[i + 1])
       issueId = decodeURIComponent(seg[i + 1])
+    requestedEventId = (parsedUrl.searchParams.get('event') || '').trim()
   }
 }
 catch {
   issueId = ''
 }
-if (!issueId) {
+if (!issueId || !requestedEventId) {
   try {
     const search = (typeof globalThis !== 'undefined' && globalThis.__stxServeSearch) || ''
-    issueId = new URLSearchParams(search).get('i') || ''
+    const params = new URLSearchParams(search)
+    if (!issueId)
+      issueId = params.get('i') || ''
+    if (!requestedEventId)
+      requestedEventId = (params.get('event') || '').trim()
   }
-  catch {
-    issueId = ''
-  }
+  catch {}
 }
 // Last resort: the route parameter. storage/framework/stx/routes.ts declares
 // this route as `{ pattern: '/issue/:id', params: ["id"] }`, and
@@ -91,6 +96,7 @@ let live = false
 interface IssueData {
   issue: Issue | null
   events: ErrorEvent[]
+  selectedEvent: ErrorEvent | null
 }
 
 // Returns what it read instead of assigning the bindings above. A mutation made
@@ -100,7 +106,7 @@ interface IssueData {
 // was never anything else.
 async function loadData(): Promise<IssueData> {
   if (!issueId || !user)
-    return { issue: null, events: [] }
+    return { issue: null, events: [], selectedEvent: null }
   // Visible to the project owner OR an invited member (matched by email).
   const userEmail = String(user.email || '').trim().toLowerCase()
   const row: Issue | null = ((await db.unsafe(
@@ -112,18 +118,15 @@ async function loadData(): Promise<IssueData> {
     [issueId, Number(user.id), userEmail],
   )) as unknown as Issue[])?.[0] ?? null
   if (!row)
-    return { issue: null, events: [] }
+    return { issue: null, events: [], selectedEvent: null }
 
   // Count the affected users off the events, exactly as the dashboard does.
   // i.* carries issues.users_affected, which ingest writes as a literal 0 and
   // never updates, so reading the column had this page reporting "Users 0"
   // for an issue the dashboard row said had hit three people. Same expression
   // on both surfaces, so the two cannot drift apart again.
-  // Run affected-user count, latest full event, and summary history in parallel.
-  // Only the latest event renders stack/metadata/breadcrumbs; projecting light
-  // summary columns for the other 24 rows avoids pulling up to ~3 MB of JSON
-  // and stack blobs on every issue view.
-  const [usersRes, latestRows, historyRows] = await Promise.all([
+  // Run affected-user count, latest full event, optional requested event, and summary history in parallel.
+  const [usersRes, latestRows, historyRows, requestedRows] = await Promise.all([
     db.unsafe(
       `SELECT COUNT(DISTINCT CASE WHEN user_context ~ '^\\s*\\{'
          THEN COALESCE(user_context::jsonb ->> 'id', user_context::jsonb ->> 'email', user_context::jsonb ->> 'username', user_context)
@@ -138,12 +141,19 @@ async function loadData(): Promise<IssueData> {
       'SELECT id, url, environment, release, timestamp, user_context, browser, os, severity FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 24 OFFSET 1',
       [issueId],
     ),
+    requestedEventId
+      ? db.unsafe(
+          'SELECT * FROM error_events WHERE issue_id = $1 AND id = $2 LIMIT 1',
+          [issueId, requestedEventId],
+        )
+      : Promise.resolve([]),
   ])
   row.users_affected = Number(usersRes?.[0]?.n ?? 0)
   const rows: ErrorEvent[] = [
     ...((latestRows as unknown as ErrorEvent[]) ?? []),
     ...((historyRows as unknown as ErrorEvent[]) ?? []),
   ]
+  const selectedEvent = ((requestedRows as unknown as ErrorEvent[])?.[0] ?? rows[0] ?? null)
 
   // Opening the issue marks it read for THIS viewer, at the count they are
   // actually looking at. Watermarking on the count rather than a timestamp is
@@ -161,9 +171,10 @@ async function loadData(): Promise<IssueData> {
     [Number(user.id), issueId, String(row.project_id), Number(row.count ?? 0)],
   ).catch((err: unknown) => console.error('[issue] could not record read state:', err instanceof Error ? err.message : err))
 
-  return { issue: row, events: rows }
+  return { issue: row, events: rows, selectedEvent }
 }
 
+let selectedEvent: ErrorEvent | null = null
 let __issueTimer: ReturnType<typeof setTimeout> | undefined
 try {
   // `never` because the timeout only ever rejects — it has no value to race
@@ -174,6 +185,7 @@ try {
   ])
   issue = data.issue
   events = data.events
+  selectedEvent = data.selectedEvent
   live = true
 }
 catch {
@@ -185,7 +197,9 @@ finally {
 }
 
 const projectId = issue?.project_id || 'demo'
-const latest = events[0] || null
+const latest = selectedEvent || events[0] || null
+const latestEventId = events[0]?.id || ''
+const viewingHistoricalEvent = Boolean(latest && latestEventId && latest.id !== latestEventId)
 
 // Mirrors the headline the template renders, so a tab names its own issue
 // instead of reading "Issue" like every other one. Capped — messages run long.
@@ -637,6 +651,7 @@ function toggleTheme(): void {
 // no longer reads it back out of a hidden <pre>.
 const stackText = stack
 const copyLabel = state('Copy')
+const copyLinkLabel = state('Copy Link')
 const showRawStack = state(false)
 const showRepoRootInput = state(false)
 const preferredEditor = useLocalStorage('bughq:webEditor', 'cursor')
@@ -645,6 +660,22 @@ const repoRoot = useLocalStorage(`bughq:repoRoot:${projectId}`, '')
 // Restores the idle label after a flash. Debounced so a second copy restarts
 // the window rather than stacking a timer, and so it is dropped on destroy.
 const resetCopyLabel = useDebounce(() => copyLabel.set('Copy'), 1200)
+const resetCopyLinkLabel = useDebounce(() => copyLinkLabel.set('Copy Link'), 1400)
+
+function copyIssueLink(): void {
+  const url = typeof location !== 'undefined' ? location.href : ''
+  if (!url)
+    return
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      copyLinkLabel.set('Copied')
+      resetCopyLinkLabel()
+    }, () => {
+      copyLinkLabel.set('Failed')
+      resetCopyLinkLabel()
+    })
+  }
+}
 
 function setEditor(ed: string): void {
   preferredEditor.set(ed)
@@ -806,7 +837,14 @@ function copyStack() {
                 <Button type="submit" variant="ghost" className="btn-outline">Ignore</Button>
               </form>
             @endif
+            <button type="button" class="btn-outline" @click="copyIssueLink">{{ copyLinkLabel() }}</button>
           </div>
+          @if (viewingHistoricalEvent && latest)
+            <div class="flex flex-wrap gap-2 items-center justify-between mt-3 px-3 py-2 text-xs bg-amber-500/10 border border-amber-500/30 rounded-lg">
+              <span>Viewing historical event <span class="font-semibold mono">{{ shortEventId(latest.id) }}</span> ({{ fmtDate(latest.timestamp) }})</span>
+              <StxLink to="/issue/{{ issue.id }}" class="font-semibold text-amber-600 dark:text-amber-400 underline">Back to latest event</StxLink>
+            </div>
+          @endif
         </div>
       </header>
 
@@ -984,19 +1022,30 @@ function copyStack() {
             @endif
 
             <section class="overflow-hidden card">
-              <div class="card-head">Recent events <span class="text-muted">{{ events.length }}</span></div>
+              <div class="card-head justify-between">
+                <span>Recent events <span class="text-muted">{{ events.length }}</span></span>
+                <span class="font-normal text-[11px] text-subtle">Click any occurrence to inspect its stack & context</span>
+              </div>
               @forelse (events as ev)
-                <div class="flex gap-3 items-center px-4 py-2.5 border-t border-[var(--border-2)]">
+                <StxLink
+                  to="{{ ev.id === latestEventId ? ('/issue/' + issue.id) : ('/issue/' + issue.id + '?event=' + encodeURIComponent(ev.id)) }}"
+                  class="flex gap-3 items-center px-4 py-2.5 border-t border-[var(--border-2)] hover:bg-black/5 dark:hover:bg-white/5 transition-colors {{ latest && ev.id === latest.id ? 'bg-orange-500/10' : '' }}"
+                >
                   <span class="shrink-0 rounded-full" style="width:7px; height:7px; background: {{ levelColor(ev.severity) }}; box-shadow: 0 0 8px color-mix(in srgb, {{ levelColor(ev.severity) }} 60%, transparent)"></span>
                   <div class="flex-1 min-w-0">
-                    <div class="text-sm truncate {{ ev.url ? '' : 'mono' }}" title="{{ ev.url || ev.id }}">{{ ev.url || shortEventId(ev.id) }}</div>
+                    <div class="flex gap-2 items-center min-w-0">
+                      <span class="text-sm truncate {{ ev.url ? '' : 'mono' }}" title="{{ ev.url || ev.id }}">{{ ev.url || shortEventId(ev.id) }}</span>
+                      @if (latest && ev.id === latest.id)
+                        <span class="shrink-0 px-1.5 py-0.5 font-semibold text-[10px] text-orange-600 dark:text-orange-400 bg-orange-500/15 rounded">Inspecting</span>
+                      @endif
+                    </div>
                     <div class="text-subtle text-xs truncate mono">{{ [ev.browser, ev.os, ev.framework, ev.release].filter(Boolean).join(' · ') || ev.category || '-' }}</div>
                   </div>
                   <div class="shrink-0 text-right">
                     <div class="tabular-nums text-muted text-xs">{{ fromNow(ev.timestamp) }}</div>
                     <div class="text-subtle text-xs">{{ ev.environment || '-' }}</div>
                   </div>
-                </div>
+                </StxLink>
               @empty
                 <div class="px-5 py-10 text-center text-sm text-subtle">No events recorded yet.</div>
               @endforelse

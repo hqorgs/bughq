@@ -28,6 +28,7 @@ const sortBy = state<'recent' | 'count'>('recent')
 const searchQuery = state('')
 const selectedId = state('')
 const selectedEvents = state<BugIssueEvent[]>([])
+const selectedEventIndex = state(0)
 const detailLoading = state(false)
 const actionBusy = state(false)
 const actionNotice = state('')
@@ -57,11 +58,28 @@ const filteredIssues = derived(() => {
 })
 
 const selectedIssue = derived(() => issues().find(i => i.id === selectedId()) ?? null)
-const latestSelectedEvent = derived(() => selectedEvents()[0] ?? null)
+const latestSelectedEvent = derived(() => {
+  const list = selectedEvents()
+  if (list.length === 0)
+    return null
+  const idx = Math.max(0, Math.min(list.length - 1, selectedEventIndex()))
+  return list[idx] ?? list[0] ?? null
+})
 const topStackTrace = derived(() => {
+  const active = latestSelectedEvent()
+  if (active?.stackTrace)
+    return active.stackTrace
   const ev = selectedEvents().find(e => e.stackTrace)
   return ev?.stackTrace || ''
 })
+
+function stepEvent(delta: number): void {
+  const total = selectedEvents().length
+  if (total <= 1)
+    return
+  triggerHaptic('selection')
+  selectedEventIndex.set(Math.max(0, Math.min(total - 1, selectedEventIndex() + delta)))
+}
 const selectedIssueUrl = derived(() => {
   const p = profile()
   const s = selectedIssue()
@@ -105,6 +123,7 @@ async function toggleIssue(issue: BugIssue): Promise<void> {
   }
   selectedId.set(issue.id)
   selectedEvents.set([])
+  selectedEventIndex.set(0)
   actionNotice.set('')
   const current = profile()
   if (!current)
@@ -305,6 +324,18 @@ onMount(() => {
 
                   @if(actionNotice())
                     <text class="font-medium text-[#e11d48] text-xs" :text="actionNotice()"></text>
+                  @endif
+
+                  @if(selectedEvents().length > 1)
+                    <view class="flex-row gap-2 items-center justify-between px-3 py-2 bg-stone-100 dark:bg-neutral-800 rounded-xl">
+                      <a class="px-2.5 py-1 bg-white dark:bg-neutral-900 rounded-lg" @click="stepEvent(-1)">
+                        <text class="font-semibold text-neutral-800 text-xs dark:text-neutral-200">Prev</text>
+                      </a>
+                      <text class="flex-1 font-medium text-center text-neutral-700 text-xs dark:text-neutral-200" :numberOfLines="1" :text="'Event ' + (selectedEventIndex() + 1) + ' / ' + selectedEvents().length + (latestSelectedEvent()?.timestamp ? (' · ' + formatRelativeTime(latestSelectedEvent()?.timestamp)) : '')"></text>
+                      <a class="px-2.5 py-1 bg-white dark:bg-neutral-900 rounded-lg" @click="stepEvent(1)">
+                        <text class="font-semibold text-neutral-800 text-xs dark:text-neutral-200">Next</text>
+                      </a>
+                    </view>
                   @endif
 
                   <BugAiAssist
