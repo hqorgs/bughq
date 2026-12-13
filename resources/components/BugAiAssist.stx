@@ -13,8 +13,10 @@ import {
   buildAiCliCommand,
   buildAiFixPrompt,
   buildMarkdownBugReport,
+  fetchLocalCapabilities,
   fetchLocalSourceSnippet,
   getPreferredEditor,
+  launchLocalAiCli,
   openExternalUrl,
   openFileInEditor,
   parseStackTrace,
@@ -30,8 +32,23 @@ const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
 
 const copiedKind = state('')
-const resetCopied = useTimeout(() => copiedKind.set(''), 2000)
+const launchNotice = state('')
+const installedClis = state<Array<'claude' | 'codex'>>([])
+const terminalName = state('')
+const resetCopied = useTimeout(() => {
+  copiedKind.set('')
+  launchNotice.set('')
+}, 2400)
 resetCopied.stop()
+
+onMount(() => {
+  void fetchLocalCapabilities().then((caps) => {
+    if (!caps)
+      return
+    installedClis.set(caps.aiClis)
+    terminalName.set(caps.terminal)
+  }).catch(() => {})
+})
 
 const primaryFrame = derived(() => {
   const iss = propIssue()
@@ -75,23 +92,30 @@ function promptInput() {
   }
 }
 
-function flashCopied(kind: string): void {
+function flashCopied(kind: string, notice = ''): void {
   copiedKind.set(kind)
+  launchNotice.set(notice)
   resetCopied.start()
 }
 
-async function copyPrompt(): Promise<void> {
+async function buildEnrichedPrompt(contextLines = 5): Promise<string | null> {
   const input = promptInput()
   if (!input)
-    return
+    return null
   const fr = primaryFrame()
   const snippet = fr?.file
-    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 5).catch(() => null)
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, contextLines).catch(() => null)
     : null
-  const prompt = buildAiFixPrompt({
+  return buildAiFixPrompt({
     ...input,
     ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null } : {}),
   })
+}
+
+async function copyPrompt(): Promise<void> {
+  const prompt = await buildEnrichedPrompt(5)
+  if (!prompt)
+    return
   if (await copyToClipboard(prompt))
     flashCopied('prompt')
 }
@@ -112,10 +136,24 @@ async function copyReport(): Promise<void> {
     flashCopied('report')
 }
 
-async function copyCli(tool: 'claude' | 'codex'): Promise<void> {
+async function runOrCopyCli(tool: 'claude' | 'codex'): Promise<void> {
   const input = promptInput()
   if (!input)
     return
+  if (installedClis().includes(tool)) {
+    const prompt = await buildEnrichedPrompt(5)
+    if (prompt) {
+      const launched = await launchLocalAiCli({
+        tool,
+        prompt,
+        localPath: input.localPath || undefined,
+      })
+      if (launched.ok) {
+        flashCopied(`${tool}:launched`, `Opened ${tool} in ${launched.terminal || 'Terminal'}`)
+        return
+      }
+    }
+  }
   if (await copyToClipboard(buildAiCliCommand(tool, input)))
     flashCopied(tool)
 }
@@ -159,15 +197,17 @@ function openWebAutofix(): void {
       <Icon :symbol="copiedKind() === 'prompt' ? 'checkmark' : 'doc.on.clipboard'" class="h-[11px] w-[11px]" style="color: #ffffff" />
       <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="copiedKind() === 'prompt' ? 'Prompt Copied' : 'Copy AI Prompt'" />
     </Pressable>
-    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="copyCli('claude')">
-      <Icon :symbol="copiedKind() === 'claude' ? 'checkmark' : 'terminal'" class="h-[10px] w-[10px]" :style="copiedKind() === 'claude' ? 'color: #059669' : 'color: secondaryLabel'" />
-      <Text class="font-medium text-[11px] text-center" :style="copiedKind() === 'claude' ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'claude' ? 'Copied' : 'Claude CLI'" />
+    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('claude')">
+      <Icon :symbol="copiedKind().startsWith('claude') ? 'checkmark' : (installedClis().includes('claude') ? 'play.fill' : 'terminal')" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('claude') ? 'color: #059669' : (installedClis().includes('claude') ? 'color: #7c3aed' : 'color: secondaryLabel')" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'claude:launched' ? 'Launched' : (copiedKind() === 'claude' ? 'Copied' : (installedClis().includes('claude') ? 'Run Claude' : 'Claude CLI'))" />
     </Pressable>
-    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="copyCli('codex')">
-      <Icon :symbol="copiedKind() === 'codex' ? 'checkmark' : 'terminal'" class="h-[10px] w-[10px]" :style="copiedKind() === 'codex' ? 'color: #059669' : 'color: secondaryLabel'" />
-      <Text class="font-medium text-[11px] text-center" :style="copiedKind() === 'codex' ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'codex' ? 'Copied' : 'Codex CLI'" />
+    <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="runOrCopyCli('codex')">
+      <Icon :symbol="copiedKind().startsWith('codex') ? 'checkmark' : (installedClis().includes('codex') ? 'play.fill' : 'terminal')" class="h-[10px] w-[10px]" :style="copiedKind().startsWith('codex') ? 'color: #059669' : (installedClis().includes('codex') ? 'color: #7c3aed' : 'color: secondaryLabel')" />
+      <Text class="font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? 'color: #059669' : 'color: label'" :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))" />
     </Pressable>
   </View>
+
+  <Text :if="launchNotice()" class="font-medium text-[10px]" style="color: #059669" :text="launchNotice()" />
 
   <Pressable :if="hasCrashingFile()" class="flex-row items-center justify-between px-[10px] h-[28px] border rounded-[8px]" style="border-color: separator; background-color: controlBackground" @click="openCrashFrame()">
     <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
@@ -207,18 +247,18 @@ function openWebAutofix(): void {
     <button
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
-      @click="copyCli('claude')"
+      @click="runOrCopyCli('claude')"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'claude' ? 'Copied' : 'Claude CLI'"></span>
+      <span :text="copiedKind() === 'claude:launched' ? 'Launched' : (copiedKind() === 'claude' ? 'Copied' : (installedClis().includes('claude') ? 'Run Claude' : 'Claude CLI'))"></span>
     </button>
     <button
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
-      @click="copyCli('codex')"
+      @click="runOrCopyCli('codex')"
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
-      <span :text="copiedKind() === 'codex' ? 'Copied' : 'Codex CLI'"></span>
+      <span :text="copiedKind() === 'codex:launched' ? 'Launched' : (copiedKind() === 'codex' ? 'Copied' : (installedClis().includes('codex') ? 'Run Codex' : 'Codex CLI'))"></span>
     </button>
     <button
       type="button"

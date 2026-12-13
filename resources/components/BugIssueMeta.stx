@@ -5,7 +5,15 @@ export const events = Array.isArray($props.events) ? $props.events : []
 </script>
 
 <script client>
-import { buildCurlReplayCommand, extractEventContext, formatCount, formatRelativeTime } from '../native/bug-client'
+import {
+  buildCurlReplayCommand,
+  detectIssueVelocity,
+  extractEnvironmentBreakdown,
+  extractEventContext,
+  extractReleaseBreakdown,
+  formatCount,
+  formatRelativeTime,
+} from '../native/bug-client'
 import { copyToClipboard } from '../native/desktop-sync'
 import { tokenCssClass, tokenizeJson } from '../functions/bughq-highlight'
 
@@ -21,6 +29,18 @@ resetCopied.stop()
 
 const context = derived(() => extractEventContext(propEvent()))
 const curlCommand = derived(() => buildCurlReplayCommand(propEvent()))
+const velocityBadge = derived(() => {
+  const iss = propIssue()
+  return iss ? detectIssueVelocity(iss) : null
+})
+const releaseBreakdown = derived(() => {
+  const list = propEvents()
+  return Array.isArray(list) ? extractReleaseBreakdown(list) : []
+})
+const envBreakdown = derived(() => {
+  const list = propEvents()
+  return Array.isArray(list) ? extractEnvironmentBreakdown(list) : []
+})
 const breadcrumbCategories = derived(() => {
   const seen = new Set<string>()
   for (const c of context().breadcrumbs) {
@@ -114,6 +134,9 @@ async function copyPayloadJson(): Promise<void> {
   </View>
 
   <View class="flex-row flex-wrap gap-[6px]">
+    <View :if="velocityBadge()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="'background-color: ' + (velocityBadge()?.softBg || '#e11d4822')">
+      <Text class="font-bold text-[10px]" :style="'color: ' + (velocityBadge()?.color || '#e11d48')" :text="velocityBadge()?.label || ''" />
+    </View>
     <Pressable :if="propIssue()?.id" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="copyValue('issueId', String(propIssue()?.id || ''))">
       <Text class="text-[10px]" style="color: secondaryLabel" :text="'ID:'" />
       <Text class="font-mono font-semibold text-[10px]" :style="copiedField() === 'issueId' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)" />
@@ -126,6 +149,20 @@ async function copyPayloadJson(): Promise<void> {
       <Icon :symbol="copiedField() === 'curl' ? 'checkmark' : 'terminal'" class="h-[9px] w-[9px]" :style="copiedField() === 'curl' ? 'color: #059669' : 'color: #38bdf8'" />
       <Text class="font-semibold text-[10px]" :style="copiedField() === 'curl' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'curl' ? 'cURL Copied' : 'Copy cURL'" />
     </Pressable>
+  </View>
+
+  <View :if="releaseBreakdown().length > 0 || envBreakdown().length > 0" class="flex-col gap-[6px]">
+    <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'RELEASES & ENVIRONMENTS'" />
+    <View class="flex-row flex-wrap gap-[6px]">
+      <View :for="env in envBreakdown()" :key="'env-' + env.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #2563eb1c">
+        <Text class="font-semibold text-[10px]" style="color: #60a5fa" :text="env.label" />
+        <Text class="font-mono text-[9px]" style="color: secondaryLabel" :text="'×' + env.count" />
+      </View>
+      <View :for="rel in releaseBreakdown()" :key="'rel-' + rel.label" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator">
+        <Text class="font-mono font-semibold text-[10px]" style="color: label" :text="rel.label" />
+        <Text class="font-mono text-[9px]" style="color: secondaryLabel" :text="'×' + rel.count" />
+      </View>
+    </View>
   </View>
 
   <View :if="context().metaRows.length > 0" class="flex-col gap-[6px]">
@@ -222,6 +259,12 @@ async function copyPayloadJson(): Promise<void> {
   </div>
 
   <div class="flex flex-wrap gap-1.5">
+    <span
+      :if="velocityBadge()"
+      class="inline-flex items-center px-2 py-0.5 font-bold text-[10px] rounded-full"
+      :style="'background: ' + (velocityBadge()?.softBg || '#e11d4822') + '; color: ' + (velocityBadge()?.color || '#e11d48')"
+      :text="velocityBadge()?.label || ''"
+    ></span>
     <button
       :if="propIssue()?.id"
       type="button"
@@ -249,6 +292,28 @@ async function copyPayloadJson(): Promise<void> {
       <span class="inline-block h-3 w-3 text-sky-500 i-hugeicons-command-line" aria-hidden="true"></span>
       <span :class="copiedField() === 'curl' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === 'curl' ? 'cURL Copied' : 'Copy cURL'"></span>
     </button>
+  </div>
+
+  <div :if="releaseBreakdown().length > 0 || envBreakdown().length > 0" class="space-y-1.5">
+    <div class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase">Releases &amp; environments</div>
+    <div class="flex flex-wrap gap-1.5">
+      <span
+        :for="env in envBreakdown()"
+        :key="'env-' + env.label"
+        class="inline-flex gap-1 items-center px-2 py-0.5 text-[11px] text-blue-600 dark:text-blue-400 bg-blue-500/10 rounded-full"
+      >
+        <span class="font-semibold" :text="env.label"></span>
+        <span class="font-mono text-[10px] opacity-75" :text="'×' + env.count"></span>
+      </span>
+      <span
+        :for="rel in releaseBreakdown()"
+        :key="'rel-' + rel.label"
+        class="inline-flex gap-1 items-center px-2 py-0.5 font-mono text-[11px] bg-zinc-50 dark:bg-zinc-900 border border-zinc-200 rounded-full dark:border-zinc-700"
+      >
+        <span class="font-semibold" :text="rel.label"></span>
+        <span class="text-[10px] text-zinc-500" :text="'×' + rel.count"></span>
+      </span>
+    </div>
   </div>
 
   <div :if="context().metaRows.length > 0" class="space-y-1.5">

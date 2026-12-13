@@ -26,12 +26,17 @@ const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const showAllFrames = state(false)
 const showRaw = state(false)
 const copied = state(false)
+const copiedBlame = state(false)
+const contextRadius = state(5)
 const selectedFrameKey = state('')
 const snippet = state<LocalSourceSnippetResult | null>(null)
 const snippetLoading = state(false)
 let snippetSeq = 0
 
-const resetCopied = useTimeout(() => copied.set(false), 1800)
+const resetCopied = useTimeout(() => {
+  copied.set(false)
+  copiedBlame.set(false)
+}, 1800)
 resetCopied.stop()
 
 function editorDisplayName(ed: PreferredEditor): string {
@@ -132,6 +137,7 @@ const highlightedRawLines = derived(() => {
 effect(() => {
   const fr = activeFrame()
   const root = String(propLocalPath() || '')
+  const radius = contextRadius()
   const seq = ++snippetSeq
   if (!fr?.file) {
     snippet.set(null)
@@ -139,7 +145,7 @@ effect(() => {
     return
   }
   snippetLoading.set(true)
-  void fetchLocalSourceSnippet(fr.file, fr.line, root, 5).then((res) => {
+  void fetchLocalSourceSnippet(fr.file, fr.line, root, radius).then((res) => {
     if (seq !== snippetSeq)
       return
     snippet.set(res)
@@ -151,6 +157,20 @@ effect(() => {
     snippetLoading.set(false)
   })
 })
+
+function toggleContextRadius(): void {
+  contextRadius.set(contextRadius() > 5 ? 5 : 12)
+}
+
+async function copySuspectCommit(): Promise<void> {
+  const hash = snippet()?.blame?.hash || snippet()?.blame?.shortHash || ''
+  if (!hash || hash === 'local')
+    return
+  if (await copyToClipboard(`git show ${hash}`)) {
+    copiedBlame.set(true)
+    resetCopied.start()
+  }
+}
 
 async function copyTrace(): Promise<void> {
   const text = String(propStack() || '')
@@ -207,16 +227,27 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           <Text class="font-bold font-mono text-[9px]" style="color: secondaryLabel" :text="String(snippet()?.language || 'code').toUpperCase()" />
         </View>
       </View>
-      <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-[6px]" style="background-color: #ea580c" @click="openFrame(activeFrame())">
-        <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" style="color: #ffffff" />
-        <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
-      </Pressable>
+      <View class="flex-row gap-[4px] items-center shrink-0">
+        <Pressable class="items-center justify-center px-[6px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="toggleContextRadius()">
+          <Text class="font-medium font-mono text-[9px]" style="color: secondaryLabel" :text="contextRadius() > 5 ? 'Less' : '±12'" />
+        </Pressable>
+        <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-[6px]" style="background-color: #ea580c" @click="openFrame(activeFrame())">
+          <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" style="color: #ffffff" />
+          <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
+        </Pressable>
+      </View>
     </View>
-    <View :if="snippet()?.blame" class="flex-row gap-[6px] items-center px-[10px] py-[5px] border-b" style="border-color: separator; background-color: #7c3aed10">
+    <View :if="snippet()?.blame || snippet()?.git" class="flex-row gap-[6px] items-center px-[10px] py-[5px] border-b" style="border-color: separator; background-color: #7c3aed10">
       <Icon symbol="arrow.triangle.branch" class="h-[10px] w-[10px]" style="color: #a78bfa" />
-      <Text class="font-bold font-mono text-[10px]" style="color: #a78bfa" :text="snippet()?.blame?.shortHash || ''" />
-      <Text class="font-medium text-[10px]" style="color: label" :text="snippet()?.blame?.author || ''" />
-      <Text class="flex-1 text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="snippet()?.blame?.summary || ''" />
+      <Pressable :if="snippet()?.blame?.shortHash" @click="copySuspectCommit()">
+        <Text class="font-bold font-mono text-[10px]" :style="copiedBlame() ? 'color: #059669' : 'color: #a78bfa'" :text="copiedBlame() ? 'Copied git show' : (snippet()?.blame?.shortHash || '')" />
+      </Pressable>
+      <Text :if="snippet()?.blame?.author" class="font-medium text-[10px]" style="color: label" :text="snippet()?.blame?.author || ''" />
+      <Text :if="snippet()?.blame?.summary" class="flex-1 text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="snippet()?.blame?.summary || ''" />
+      <View :if="snippet()?.git?.dirty" class="px-[5px] py-[1px] rounded-[4px]" style="background-color: #d9770624">
+        <Text class="font-semibold text-[9px]" style="color: #f59e0b" :text="'Modified locally'" />
+      </View>
+      <Text :if="snippet()?.git?.branch" class="font-mono text-[9px]" style="color: secondaryLabel" :text="snippet()?.git?.branch || ''" />
       <Text :if="snippet()?.blame?.relativeTime" class="text-[10px]" style="color: secondaryLabel" :text="snippet()?.blame?.relativeTime || ''" />
     </View>
     <View class="flex-col py-[4px]">
@@ -335,20 +366,36 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <span class="font-mono font-semibold text-[11px] truncate" :text="(snippet()?.displayPath || '') + ':' + (snippet()?.line || 1)"></span>
         <span class="shrink-0 px-1.5 py-0.5 font-bold font-mono text-[9px] text-zinc-500 uppercase bg-zinc-200/70 dark:bg-zinc-800 rounded" :text="snippet()?.language || 'code'"></span>
       </div>
-      <button
-        type="button"
-        class="inline-flex gap-1 items-center shrink-0 px-2 h-6 font-semibold text-[11px] text-white bg-orange-600 hover:bg-orange-500 rounded-md transition-colors"
-        @click="openFrame(activeFrame())"
-      >
-        <span class="inline-block h-3 w-3 i-hugeicons-arrow-up-right-01" aria-hidden="true"></span>
-        <span :text="'Open in ' + activeEditorLabel()"></span>
-      </button>
+      <div class="flex gap-1.5 items-center shrink-0">
+        <button
+          type="button"
+          class="px-2 h-6 font-mono text-[10px] text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+          @click="toggleContextRadius()"
+          :text="contextRadius() > 5 ? 'Less' : '±12 lines'"
+        ></button>
+        <button
+          type="button"
+          class="inline-flex gap-1 items-center shrink-0 px-2 h-6 font-semibold text-[11px] text-white bg-orange-600 hover:bg-orange-500 rounded-md transition-colors"
+          @click="openFrame(activeFrame())"
+        >
+          <span class="inline-block h-3 w-3 i-hugeicons-arrow-up-right-01" aria-hidden="true"></span>
+          <span :text="'Open in ' + activeEditorLabel()"></span>
+        </button>
+      </div>
     </div>
-    <div :if="snippet()?.blame" class="flex gap-2 items-center px-3 py-1 text-[11px] bg-violet-500/10 border-b border-zinc-200 dark:border-zinc-800">
+    <div :if="snippet()?.blame || snippet()?.git" class="flex flex-wrap gap-2 items-center px-3 py-1 text-[11px] bg-violet-500/10 border-b border-zinc-200 dark:border-zinc-800">
       <span class="inline-block shrink-0 h-3 w-3 text-violet-500 i-hugeicons-git-commit" aria-hidden="true"></span>
-      <span class="shrink-0 font-bold font-mono text-violet-600 dark:text-violet-400" :text="snippet()?.blame?.shortHash || ''"></span>
-      <span class="shrink-0 font-medium text-zinc-700 dark:text-zinc-200" :text="snippet()?.blame?.author || ''"></span>
-      <span class="flex-1 text-zinc-500 truncate dark:text-zinc-400" :text="snippet()?.blame?.summary || ''"></span>
+      <button
+        :if="snippet()?.blame?.shortHash"
+        type="button"
+        class="shrink-0 p-0 font-bold font-mono text-violet-600 dark:text-violet-400 hover:underline bg-transparent border-0 cursor-pointer"
+        @click="copySuspectCommit()"
+        :text="copiedBlame() ? 'Copied git show' : (snippet()?.blame?.shortHash || '')"
+      ></button>
+      <span :if="snippet()?.blame?.author" class="shrink-0 font-medium text-zinc-700 dark:text-zinc-200" :text="snippet()?.blame?.author || ''"></span>
+      <span :if="snippet()?.blame?.summary" class="flex-1 text-zinc-500 truncate dark:text-zinc-400" :text="snippet()?.blame?.summary || ''"></span>
+      <span :if="snippet()?.git?.dirty" class="shrink-0 px-1.5 py-0.5 font-semibold text-[10px] text-amber-600 dark:text-amber-400 bg-amber-500/15 rounded">Modified locally</span>
+      <span :if="snippet()?.git?.branch" class="shrink-0 font-mono text-[10px] text-zinc-500 dark:text-zinc-400" :text="snippet()?.git?.branch || ''"></span>
       <span :if="snippet()?.blame?.relativeTime" class="shrink-0 text-[10px] text-zinc-400" :text="snippet()?.blame?.relativeTime || ''"></span>
     </div>
     <div class="overflow-x-auto py-1.5 font-mono leading-5 text-[11.5px]">
