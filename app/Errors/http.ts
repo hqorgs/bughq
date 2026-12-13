@@ -36,6 +36,7 @@ import {
   parseStackTrace,
   topAppFrame,
 } from '../../resources/functions/bughq-issues'
+import { matchesIssueSearchQuery } from '../../resources/functions/bughq-search'
 
 // Ingest abuse bounds. The public key gate is not enough on its own - a script
 // with the key (readable from any bundle) could flood the ingest.
@@ -706,33 +707,83 @@ async function listProjectIssues(request: any): Promise<Response> {
   if (!access.ok)
     return json({ error: access.error }, access.status)
   const status = request.query?.status
-  const cols = 'id, title, culprit, error_type, level, status, count, first_seen, last_seen, snoozed_until'
+  const rawQuery = String(request.query?.q ?? request.query?.query ?? '').trim()
+  const sparkWindow = String(request.query?.sparkline ?? '24h').toLowerCase() === '14d' ? '14d' : '24h'
+  const cols = 'id, title, culprit, error_type, level, status, count, first_seen, last_seen, snoozed_until, assignee_email, priority, resolved_in_release, substatus'
   let issues: any[] | null = null
   if (status === 'snoozed') {
     issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND snoozed_until IS NOT NULL AND snoozed_until > NOW() ORDER BY last_seen DESC LIMIT 100`,
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND snoozed_until IS NOT NULL AND snoozed_until > NOW() ORDER BY last_seen DESC LIMIT 100`,
       [projectId],
     )
   }
   else if (status === 'unresolved') {
     issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND status = 'unresolved' AND (snoozed_until IS NULL OR snoozed_until <= NOW()) ORDER BY last_seen DESC LIMIT 100`,
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND status = 'unresolved' AND (snoozed_until IS NULL OR snoozed_until <= NOW()) ORDER BY last_seen DESC LIMIT 100`,
       [projectId],
     )
   }
   else if (status) {
     issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND status = $2 ORDER BY last_seen DESC LIMIT 100`,
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND status = $2 ORDER BY last_seen DESC LIMIT 100`,
       [projectId, status],
     )
   }
   else {
     issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 ORDER BY last_seen DESC LIMIT 100`,
+      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL ORDER BY last_seen DESC LIMIT 100`,
       [projectId],
     )
   }
-  return json({ issues: issues ?? [] })
+
+  let rows = issues ?? []
+  if (rawQuery) {
+    const user = await currentUser(request).catch(() => null)
+    rows = rows.filter(row => matchesIssueSearchQuery(row, rawQuery, { currentUserEmail: user?.email }))
+  }
+
+  // Attach 24h (hourly) or 14d (daily) sparkline buckets in a single aggregate query
+  if (rows.length > 0) {
+    const ids = rows.map(r => String(r.id))
+    const bucketCount = sparkWindow === '14d' ? 14 : 24
+    const bucketSec = sparkWindow === '14d' ? 86400 : 3600
+    const intervalSql = sparkWindow === '14d' ? '14 days' : '24 hours'
+    try {
+      const sparkRows = await db.unsafe(
+        `SELECT issue_id,
+                FLOOR(EXTRACT(EPOCH FROM (NOW() - timestamp)) / ${bucketSec})::int AS age_bucket,
+                COUNT(*)::int AS cnt
+           FROM error_events
+          WHERE project_id = $1
+            AND issue_id = ANY($2)
+            AND timestamp >= NOW() - INTERVAL '${intervalSql}'
+          GROUP BY issue_id, age_bucket`,
+        [projectId, ids],
+      )
+      const byIssue = new Map<string, number[]>()
+      for (const sr of sparkRows ?? []) {
+        const iid = String(sr.issue_id)
+        const age = Number(sr.age_bucket)
+        if (age < 0 || age >= bucketCount)
+          continue
+        let arr = byIssue.get(iid)
+        if (!arr) {
+          arr = Array.from({ length: bucketCount }, () => 0)
+          byIssue.set(iid, arr)
+        }
+        arr[bucketCount - 1 - age] = Number(sr.cnt) || 0
+      }
+      rows = rows.map(row => ({
+        ...row,
+        sparkline: byIssue.get(String(row.id)) ?? Array.from({ length: bucketCount }, () => 0),
+      }))
+    }
+    catch {
+      // Non-fatal if timestamp aggregation fails
+    }
+  }
+
+  return json({ issues: rows })
 }
 
 async function showIssue(request: any): Promise<Response> {
