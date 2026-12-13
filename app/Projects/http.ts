@@ -9,6 +9,7 @@
 
 import { db } from '@stacksjs/database'
 import { type ChannelType, sendTestAlert, validateWebhook } from '../Errors/channels'
+import { parseProjectIngestRules } from '../Errors/inbound-filters'
 import type { InviteDelivery } from '../Invites/invites'
 import { FREE_PROJECTS } from '../Billing/plans'
 import { isPro } from '../Billing/pro'
@@ -623,6 +624,38 @@ async function testChannel(request: any): Promise<Response> {
   return json({ ok: true })
 }
 
+async function getIngestRules(request: any): Promise<Response> {
+  const user = await currentUser(request)
+  if (!user)
+    return json({ error: 'unauthorized' }, 401)
+  const projectId = String(request.params?.projectId ?? '')
+  if (!(await ownsProject(user, projectId)))
+    return json({ error: 'not found' }, 404)
+  const row = (await db.unsafe('SELECT ingest_rules FROM projects WHERE id = $1 LIMIT 1', [projectId]))?.[0]
+  return json({ rules: parseProjectIngestRules(row?.ingest_rules) })
+}
+
+async function updateIngestRules(request: any): Promise<Response> {
+  const user = await currentUser(request)
+  if (!user)
+    return json({ error: 'unauthorized' }, 401)
+  const projectId = String(request.params?.projectId ?? '')
+  if (!(await ownsProject(user, projectId)))
+    return json({ error: 'not found' }, 404)
+  const currentRow = (await db.unsafe('SELECT ingest_rules FROM projects WHERE id = $1 LIMIT 1', [projectId]))?.[0]
+  const current = parseProjectIngestRules(currentRow?.ingest_rules)
+  const patch = request.jsonBody && typeof request.jsonBody === 'object' ? request.jsonBody : {}
+  const next = parseProjectIngestRules({
+    ...current,
+    ...patch,
+    piiRules: patch.piiRules && typeof patch.piiRules === 'object'
+      ? { ...current.piiRules, ...patch.piiRules }
+      : current.piiRules,
+  })
+  await db.unsafe('UPDATE projects SET ingest_rules = $1 WHERE id = $2', [JSON.stringify(next), projectId])
+  return json({ ok: true, rules: next })
+}
+
 const PROJECT_HANDLERS = {
   'list': listProjects,
   'create': createProject,
@@ -631,6 +664,8 @@ const PROJECT_HANDLERS = {
   'read-key.revoke': revokeReadKey,
   'delete': deleteProject,
   'archive': archiveProject,
+  'ingest-rules.get': getIngestRules,
+  'ingest-rules.update': updateIngestRules,
   'members.list': listMembers,
   'members.invite': inviteMember,
   'members.remove': removeMember,

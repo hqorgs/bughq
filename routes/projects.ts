@@ -11,6 +11,8 @@ route.post('/api/projects/{projectId}/read-key', projectAction('read-key.issue',
 route.delete('/api/projects/{projectId}/read-key', projectAction('read-key.revoke', 'DELETE')).skipCsrf()
 route.delete('/api/projects/{projectId}', projectAction('delete', 'DELETE')).skipCsrf()
 route.post('/api/projects/{projectId}/archive', projectAction('archive', 'POST')).skipCsrf()
+route.get('/api/projects/{projectId}/ingest-rules', projectAction('ingest-rules.get', 'GET'))
+route.patch('/api/projects/{projectId}/ingest-rules', projectAction('ingest-rules.update', 'PATCH')).skipCsrf()
 
 route.get('/api/projects/{projectId}/members', projectAction('members.list', 'GET')).skipCsrf()
 route.post('/api/projects/{projectId}/members', projectAction('members.invite', 'POST')).skipCsrf()

@@ -16,6 +16,7 @@ import { isPro } from '../Billing/pro'
 import { clientIp } from '../Support/client-ip'
 import { dispatchAlerts } from '../Errors/alerts'
 import { categorize, culprit, fingerprint, fingerprintFromParts, issueTitle, randomId } from '../Errors/fingerprint'
+import { applyServerPiiRules, checkSpikeProtection, evaluateFingerprintRules, evaluateInboundFilter, parseProjectIngestRules } from '../Errors/inbound-filters'
 import { authorizeIngest } from '../Errors/ingest'
 import { allowAlert, rateLimit } from '../Errors/limits'
 import { isDesktopPlatform, isNativePlatform, nativeCulprit, nativeFingerprintParts, parseNativeException, renderNativeStack } from '../Errors/native'
@@ -118,13 +119,13 @@ async function ownsProject(user: any, projectId: string): Promise<boolean> {
 async function lookupIngestProject(requestedProject: string | null, providedKey: string | null) {
   if (requestedProject) {
     return (await db.unsafe(
-      'SELECT id, ingest_key, is_active, owner_id, console_muted FROM projects WHERE id = $1 LIMIT 1',
+      'SELECT id, ingest_key, is_active, owner_id, console_muted, ingest_rules FROM projects WHERE id = $1 LIMIT 1',
       [String(requestedProject)],
     ))?.[0] ?? null
   }
   if (providedKey) {
     return (await db.unsafe(
-      'SELECT id, ingest_key, is_active, owner_id, console_muted FROM projects WHERE ingest_key = $1 LIMIT 1',
+      'SELECT id, ingest_key, is_active, owner_id, console_muted, ingest_rules FROM projects WHERE ingest_key = $1 LIMIT 1',
       [String(providedKey)],
     ))?.[0] ?? null
   }
@@ -151,6 +152,33 @@ async function storeIngestEvent(
   // Server-side off switch for console-derived issues.
   if (project.console_muted === true && parsedValue.errorType === 'ConsoleError')
     return json({ ok: true, muted: true })
+
+  // Inbound filters, dynamic sampling, and spike protection run BEFORE quota metering.
+  const ingestRules = parseProjectIngestRules(project.ingest_rules)
+  const filterDecision = evaluateInboundFilter(ingestRules, {
+    errorType: parsedValue.errorType,
+    message: parsedValue.message,
+    stack: parsedValue.stack,
+    url: body.url ?? null,
+    userAgent: request.headers?.get?.('user-agent') ?? null,
+    release: body.release ?? null,
+    environment: body.environment ?? 'production',
+    level: body.level ?? 'error',
+  })
+  if (!filterDecision.allowed) {
+    if (batchOut) {
+      batchOut.sampled = true
+      return new Response(null, { status: 200 })
+    }
+    return json({ ok: true, filtered: true, reason: filterDecision.reason }, 200)
+  }
+  if (!checkSpikeProtection(projectId, ingestRules.spikeMaxPerMinute)) {
+    if (batchOut) {
+      batchOut.sampled = true
+      return new Response(null, { status: 200 })
+    }
+    return json({ ok: true, filtered: true, reason: 'spike_protection' }, 200)
+  }
 
   // Meter this event against the owning account, and decide whether to keep it.
   const ownerId = project?.owner_id == null ? null : Number(project.owner_id)
@@ -188,6 +216,18 @@ async function storeIngestEvent(
     }
   }
 
+  // Apply project-configured server-side PII scrubbing rules across message, stack, user, and metadata
+  message = clip(applyServerPiiRules(message, ingestRules.piiRules), MAX_MESSAGE)
+  if (stack)
+    stack = clip(applyServerPiiRules(stack, ingestRules.piiRules), MAX_STACK)
+  if (stored.extra && typeof stored.extra === 'object')
+    stored = { ...stored, extra: applyServerPiiRules(stored.extra, ingestRules.piiRules) }
+  if (Array.isArray(stored.breadcrumbs))
+    stored = { ...stored, breadcrumbs: applyServerPiiRules(stored.breadcrumbs, ingestRules.piiRules) }
+  if (stored.user && typeof stored.user === 'object')
+    stored = { ...stored, user: applyServerPiiRules(stored.user, ingestRules.piiRules) }
+  const scrubbedUser = stored.user && typeof stored.user === 'object' ? stored.user : body.user
+
   if (platform && rawException) {
     const sym = await symbolicate(projectId, platform, typeof body.release === 'string' ? body.release : null, rawException, {
       appPackage: typeof body.contexts?.app?.id === 'string' ? body.contexts.app.id : undefined,
@@ -215,14 +255,26 @@ async function storeIngestEvent(
     }
   }
 
+  const where = nativeWhere ?? culprit(stack)
+  const ruleFp = evaluateFingerprintRules(ingestRules, {
+    errorType,
+    message,
+    stack,
+    url: body.url ?? null,
+    release: body.release ?? null,
+    environment: body.environment ?? 'production',
+    level: body.level ?? 'error',
+    culprit: where,
+  })
   const fp = fpOverride
     ? fingerprintFromParts(fpOverride)
-    : nativeParts
-      ? fingerprintFromParts(nativeParts)
-      : fingerprint(errorType, message, stack)
+    : ruleFp
+      ? fingerprintFromParts(ruleFp)
+      : nativeParts
+        ? fingerprintFromParts(nativeParts)
+        : fingerprint(errorType, message, stack)
 
   const title = issueTitle(errorType, message)
-  const where = nativeWhere ?? culprit(stack)
   const rolled = (await db.unsafe(
     `WITH prev AS (
        SELECT status AS prev_status FROM issues
@@ -285,7 +337,7 @@ async function storeIngestEvent(
     framework: col255(body.framework),
     release: col255(body.release),
     environment: col255(body.environment ?? 'production'),
-    user_context: body.user ? JSON.stringify(body.user) : null,
+    user_context: scrubbedUser ? JSON.stringify(scrubbedUser) : null,
     metadata: buildMetadata(stored),
     timestamp: now,
   }).execute()
