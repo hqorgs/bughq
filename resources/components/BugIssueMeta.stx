@@ -6,10 +6,17 @@ export const events = Array.isArray($props.events) ? $props.events : []
 
 <script client>
 import { extractEventContext, formatCount, formatRelativeTime } from '../native/bug-client'
+import { copyToClipboard } from '../native/desktop-sync'
+import { tokenCssClass, tokenizeJson } from '../functions/bughq-highlight'
 
 const propIssue = useReactiveProp('issue', {{ issue }})
 const propEvent = useReactiveProp('event', {{ event }})
 const propEvents = useReactiveProp('events', {{ events }})
+
+const showJson = state(false)
+const copiedField = state('')
+const resetCopied = useTimeout(() => copiedField.set(''), 1800)
+resetCopied.stop()
 
 const context = derived(() => extractEventContext(propEvent()))
 const recentEvents = derived(() => {
@@ -19,6 +26,57 @@ const recentEvents = derived(() => {
 const countLabel = derived(() => formatCount(propIssue()?.count || 0))
 const lastSeenLabel = derived(() => formatRelativeTime(propIssue()?.lastSeen))
 const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
+
+const jsonPayload = derived(() => {
+  const ev = propEvent()
+  if (!ev)
+    return null
+  const payload: Record<string, unknown> = {}
+  if (ev.userContext && typeof ev.userContext === 'object' && Object.keys(ev.userContext).length > 0)
+    payload.user = ev.userContext
+  else if (typeof ev.userContext === 'string' && ev.userContext.trim())
+    payload.user = ev.userContext
+  if (ev.metadata && typeof ev.metadata === 'object' && Object.keys(ev.metadata).length > 0)
+    payload.metadata = ev.metadata
+  else if (typeof ev.metadata === 'string' && ev.metadata.trim())
+    payload.metadata = ev.metadata
+  return Object.keys(payload).length > 0 ? payload : null
+})
+
+const highlightedJsonLines = derived(() => {
+  const data = jsonPayload()
+  if (!data || !showJson())
+    return []
+  return tokenizeJson(data, 90).map(ln => ({
+    key: `js-${ln.number}`,
+    number: String(ln.number),
+    tokens: ln.tokens.map((tk, ti) => ({
+      key: `js-${ln.number}-${ti}`,
+      text: tk.text,
+      color: tk.color,
+      cls: tokenCssClass(tk.kind),
+    })),
+  }))
+})
+
+async function copyValue(label: string, text: string): Promise<void> {
+  if (!text)
+    return
+  if (await copyToClipboard(text)) {
+    copiedField.set(label)
+    resetCopied.start()
+  }
+}
+
+async function copyPayloadJson(): Promise<void> {
+  const data = jsonPayload()
+  if (!data)
+    return
+  try {
+    await copyValue('json', JSON.stringify(data, null, 2))
+  }
+  catch {}
+}
 </script>
 
 @if($native)
@@ -36,6 +94,17 @@ const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
       <Text class="text-[10px]" style="color: secondaryLabel" :text="'FIRST SEEN'" />
       <Text class="pt-[2px] font-semibold text-[13px]" style="color: label" :text="firstSeenLabel()" />
     </View>
+  </View>
+
+  <View class="flex-row flex-wrap gap-[6px]">
+    <Pressable :if="propIssue()?.id" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="copyValue('issueId', String(propIssue()?.id || ''))">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="'ID:'" />
+      <Text class="font-mono font-semibold text-[10px]" :style="copiedField() === 'issueId' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)" />
+    </Pressable>
+    <Pressable :if="propEvent()?.id" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="copyValue('eventId', String(propEvent()?.id || ''))">
+      <Text class="text-[10px]" style="color: secondaryLabel" :text="'Event:'" />
+      <Text class="font-mono font-semibold text-[10px]" :style="copiedField() === 'eventId' ? 'color: #059669' : 'color: label'" :text="copiedField() === 'eventId' ? 'Copied' : String(propEvent()?.id || '').slice(0, 12)" />
+    </Pressable>
   </View>
 
   <View :if="context().metaRows.length > 0" class="flex-col gap-[6px]">
@@ -69,6 +138,28 @@ const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
     </View>
   </View>
 
+  <View :if="jsonPayload()" class="flex-col gap-[6px]">
+    <View class="flex-row items-center justify-between">
+      <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'EVENT PAYLOAD JSON'" />
+      <View class="flex-row gap-[4px] items-center">
+        <Pressable class="items-center justify-center px-[8px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copyPayloadJson()">
+          <Text class="font-medium text-[10px]" :style="copiedField() === 'json' ? 'color: #059669' : 'color: secondaryLabel'" :text="copiedField() === 'json' ? 'Copied' : 'Copy JSON'" />
+        </Pressable>
+        <Pressable class="items-center justify-center px-[8px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="showJson.set(!showJson())">
+          <Text class="font-medium text-[10px]" style="color: label" :text="showJson() ? 'Hide' : 'Inspect'" />
+        </Pressable>
+      </View>
+    </View>
+    <View :if="showJson()" class="overflow-hidden flex-col py-[6px] border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+      <View :for="ln in highlightedJsonLines()" :key="ln.key" class="flex-row items-start px-[8px] py-[1px]">
+        <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" style="color: secondaryLabel" :text="ln.number" />
+        <View class="flex-1 flex-row flex-wrap min-w-0">
+          <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="'color: ' + tk.color" :text="tk.text" />
+        </View>
+      </View>
+    </View>
+  </View>
+
   <View :if="recentEvents().length > 0" class="flex-col gap-[6px]">
     <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'RECENT EVENTS (' + (propEvents()?.length || 0) + ')'" />
     <View class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
@@ -96,6 +187,27 @@ const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
     </div>
   </div>
 
+  <div class="flex flex-wrap gap-1.5">
+    <button
+      :if="propIssue()?.id"
+      type="button"
+      class="inline-flex gap-1 items-center px-2 py-0.5 font-mono text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700"
+      @click="copyValue('issueId', String(propIssue()?.id || ''))"
+    >
+      <span class="text-zinc-500">ID:</span>
+      <span :class="copiedField() === 'issueId' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)"></span>
+    </button>
+    <button
+      :if="propEvent()?.id"
+      type="button"
+      class="inline-flex gap-1 items-center px-2 py-0.5 font-mono text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700"
+      @click="copyValue('eventId', String(propEvent()?.id || ''))"
+    >
+      <span class="text-zinc-500">Event:</span>
+      <span :class="copiedField() === 'eventId' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === 'eventId' ? 'Copied' : String(propEvent()?.id || '').slice(0, 12)"></span>
+    </button>
+  </div>
+
   <div :if="context().metaRows.length > 0" class="space-y-1.5">
     <div class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase">Event context</div>
     <div class="overflow-hidden text-xs border border-zinc-200 divide-y divide-zinc-200/70 rounded-xl dark:border-zinc-800 dark:divide-zinc-800/70">
@@ -120,6 +232,34 @@ const firstSeenLabel = derived(() => formatRelativeTime(propIssue()?.firstSeen))
         <span class="shrink-0 font-bold text-[10px] text-violet-500 uppercase" :text="crumb.category"></span>
         <span class="flex-1 truncate" :text="crumb.message || crumb.level"></span>
         <span :if="crumb.time" class="shrink-0 font-mono text-[10px] text-zinc-500" :text="crumb.time"></span>
+      </div>
+    </div>
+  </div>
+
+  <div :if="jsonPayload()" class="space-y-1.5">
+    <div class="flex gap-2 items-center justify-between">
+      <span class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase">Event payload JSON</span>
+      <div class="flex gap-1.5 items-center">
+        <button
+          type="button"
+          class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+          @click="copyPayloadJson()"
+          :text="copiedField() === 'json' ? 'Copied' : 'Copy JSON'"
+        ></button>
+        <button
+          type="button"
+          class="px-2 h-6 font-medium text-[11px] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
+          @click="showJson.set(!showJson())"
+          :text="showJson() ? 'Hide' : 'Inspect'"
+        ></button>
+      </div>
+    </div>
+    <div :if="showJson()" class="overflow-x-auto py-2 font-mono leading-5 text-[11px] bg-white dark:bg-zinc-950/80 border border-zinc-200 rounded-xl dark:border-zinc-800">
+      <div :for="ln in highlightedJsonLines()" :key="ln.key" class="flex items-start px-2.5">
+        <span class="shrink-0 pr-2.5 w-8 text-[10px] text-right text-zinc-400 dark:text-zinc-600 select-none" :text="ln.number"></span>
+        <span class="whitespace-pre">
+          <span :for="tk in ln.tokens" :key="tk.key" :class="tk.cls" :text="tk.text"></span>
+        </span>
       </div>
     </div>
   </div>

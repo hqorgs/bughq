@@ -7,8 +7,15 @@ export const localPath = $props.localPath ?? ''
 </script>
 
 <script client>
-import { openFileInEditor, parseStackTrace } from '../native/bug-client'
+import type { LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
+import {
+  fetchLocalSourceSnippet,
+  getPreferredEditor,
+  openFileInEditor,
+  parseStackTrace,
+} from '../native/bug-client'
 import { copyToClipboard } from '../native/desktop-sync'
+import { tokenCssClass, tokenizeStackTrace } from '../functions/bughq-highlight'
 
 const propStack = useReactiveProp('stack', {{ stack }})
 const propErrorType = useReactiveProp('errorType', {{ errorType }})
@@ -19,8 +26,25 @@ const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const showAllFrames = state(false)
 const showRaw = state(false)
 const copied = state(false)
+const selectedFrameKey = state('')
+const snippet = state<LocalSourceSnippetResult | null>(null)
+const snippetLoading = state(false)
+let snippetSeq = 0
+
 const resetCopied = useTimeout(() => copied.set(false), 1800)
 resetCopied.stop()
+
+function editorDisplayName(ed: PreferredEditor): string {
+  if (ed === 'vscode')
+    return 'VS Code'
+  if (ed === 'zed')
+    return 'Zed'
+  if (ed === 'antigravity')
+    return 'Antigravity'
+  return 'Cursor'
+}
+
+const activeEditorLabel = derived(() => editorDisplayName(getPreferredEditor()))
 
 const parsedExceptions = derived(() => parseStackTrace(
   String(propStack() || ''),
@@ -29,11 +53,23 @@ const parsedExceptions = derived(() => parseStackTrace(
 ))
 
 const allFrames = derived(() => {
-  const out: Array<{ key: string, func: string, file: string, base: string, dir: string, line: string | null, col: string | null, isApp: boolean, isCrash: boolean }> = []
+  const out: Array<{
+    key: string
+    func: string
+    file: string
+    base: string
+    dir: string
+    line: string | null
+    col: string | null
+    locSuffix: string
+    isApp: boolean
+    isCrash: boolean
+  }> = []
   let idx = 0
   for (const ex of parsedExceptions()) {
     for (const fr of ex.frames) {
-      out.push({ ...fr, key: `${idx++}-${fr.file}-${fr.line ?? ''}` })
+      const locSuffix = fr.line ? `:${fr.line}${fr.col ? `:${fr.col}` : ''}` : ''
+      out.push({ ...fr, locSuffix, key: `${idx++}-${fr.file}-${fr.line ?? ''}` })
     }
   }
   return out
@@ -49,6 +85,73 @@ const visibleFrames = derived(() => {
   return frames.filter(f => f.isApp)
 })
 
+const activeFrame = derived(() => {
+  const frames = allFrames()
+  if (frames.length === 0)
+    return null
+  const key = selectedFrameKey()
+  if (key) {
+    const found = frames.find(f => f.key === key)
+    if (found)
+      return found
+  }
+  return frames.find(f => f.isCrash) ?? frames.find(f => f.isApp) ?? frames[0] ?? null
+})
+
+const highlightedSnippetLines = derived(() => {
+  const sn = snippet()
+  if (!sn)
+    return []
+  return sn.lines.map(ln => ({
+    key: `sn-${ln.number}`,
+    number: String(ln.number),
+    isError: Boolean(ln.isError),
+    tokens: ln.tokens.map((tk, ti) => ({
+      key: `sn-${ln.number}-${ti}`,
+      text: tk.text,
+      color: tk.color,
+      cls: tokenCssClass(tk.kind),
+    })),
+  }))
+})
+
+const highlightedRawLines = derived(() => {
+  return tokenizeStackTrace(String(propStack() || '')).map(ln => ({
+    key: `raw-${ln.number}`,
+    number: String(ln.number),
+    kind: ln.kind,
+    tokens: ln.tokens.map((tk, ti) => ({
+      key: `raw-${ln.number}-${ti}`,
+      text: tk.text,
+      color: tk.color,
+      cls: tokenCssClass(tk.kind),
+    })),
+  }))
+})
+
+effect(() => {
+  const fr = activeFrame()
+  const root = String(propLocalPath() || '')
+  const seq = ++snippetSeq
+  if (!fr?.file) {
+    snippet.set(null)
+    snippetLoading.set(false)
+    return
+  }
+  snippetLoading.set(true)
+  void fetchLocalSourceSnippet(fr.file, fr.line, root, 5).then((res) => {
+    if (seq !== snippetSeq)
+      return
+    snippet.set(res)
+    snippetLoading.set(false)
+  }).catch(() => {
+    if (seq !== snippetSeq)
+      return
+    snippet.set(null)
+    snippetLoading.set(false)
+  })
+})
+
 async function copyTrace(): Promise<void> {
   const text = String(propStack() || '')
   if (!text)
@@ -59,15 +162,23 @@ async function copyTrace(): Promise<void> {
   }
 }
 
-function openFrame(fr: { file: string, line: string | null, col: string | null }): void {
-  if (!fr.file)
+function openFrame(fr: { file: string, line: string | null, col: string | null } | null | undefined): void {
+  if (!fr?.file)
     return
   openFileInEditor(fr.file, fr.line, fr.col, String(propLocalPath() || ''))
+}
+
+function selectOrOpenFrame(fr: { key: string, file: string, line: string | null, col: string | null }): void {
+  if (activeFrame()?.key === fr.key) {
+    openFrame(fr)
+    return
+  }
+  selectedFrameKey.set(fr.key)
 }
 </script>
 
 @if($native)
-<View class="flex-col gap-[6px]">
+<View class="flex-col gap-[8px]">
   <View class="flex-row gap-[6px] items-center justify-between">
     <View class="flex-row gap-[6px] items-center">
       <Text class="font-semibold text-[11px]" style="color: secondaryLabel" :text="'STACK TRACE'" />
@@ -87,6 +198,42 @@ function openFrame(fr: { file: string, line: string | null, col: string | null }
     </View>
   </View>
 
+  <View :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden flex-col border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
+    <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px] border-b" style="border-color: separator; background-color: controlBackground">
+      <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
+        <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" style="color: #ea580c" />
+        <Text class="flex-1 font-mono font-semibold text-[11px]" style="color: label" :numberOfLines="1" :text="(snippet()?.displayPath || '') + ':' + (snippet()?.line || 1)" />
+        <View class="px-[5px] py-[1px] rounded-[4px]" style="background-color: #80808020">
+          <Text class="font-bold font-mono text-[9px]" style="color: secondaryLabel" :text="String(snippet()?.language || 'code').toUpperCase()" />
+        </View>
+      </View>
+      <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-[6px]" style="background-color: #ea580c" @click="openFrame(activeFrame())">
+        <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" style="color: #ffffff" />
+        <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
+      </Pressable>
+    </View>
+    <View class="flex-col py-[4px]">
+      <View
+        :for="ln in highlightedSnippetLines()"
+        :key="ln.key"
+        class="flex-row items-center px-[8px] py-[2px]"
+        :style="ln.isError ? 'background-color: #e11d4822' : ''"
+      >
+        <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.isError ? '>' : ' '" />
+        <Text class="shrink-0 pr-[8px] w-[36px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.number" />
+        <View class="flex-1 flex-row flex-wrap min-w-0">
+          <Text
+            :for="tk in ln.tokens"
+            :key="tk.key"
+            class="font-mono text-[11px]"
+            :style="'color: ' + tk.color"
+            :text="tk.text"
+          />
+        </View>
+      </View>
+    </View>
+  </View>
+
   <View class="overflow-hidden border rounded-[10px]" style="background-color: windowBackground; border-color: separator">
     <View :if="propLoading()" class="p-[12px]">
       <Text class="text-[12px]" style="color: secondaryLabel" :text="'Loading stack trace...'" />
@@ -94,31 +241,56 @@ function openFrame(fr: { file: string, line: string | null, col: string | null }
     <View :if="!propLoading() && !propStack()" class="p-[12px]">
       <Text class="text-[12px]" style="color: secondaryLabel" :text="'No stack frames captured on the latest event.'" />
     </View>
-    <View :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="p-[12px]">
-      <Text class="font-mono text-[11px]" style="color: label" :text="String(propStack() || '')" />
+    <View :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="flex-col py-[6px]">
+      <View
+        :for="ln in highlightedRawLines()"
+        :key="ln.key"
+        class="flex-row items-start px-[10px] py-[2px]"
+        :style="ln.kind === 'header' ? 'background-color: #e11d4814' : ''"
+      >
+        <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" style="color: secondaryLabel" :text="ln.number" />
+        <View class="flex-1 flex-row flex-wrap min-w-0">
+          <Text
+            :for="tk in ln.tokens"
+            :key="tk.key"
+            class="font-mono text-[11px]"
+            :style="'color: ' + tk.color"
+            :text="tk.text"
+          />
+        </View>
+      </View>
     </View>
     <View :if="!propLoading() && propStack() && !showRaw() && visibleFrames().length > 0" class="flex-col">
-      <Pressable
+      <View
         :for="fr in visibleFrames()"
         :key="fr.key"
-        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] hover:bg-[#80808012] border-b"
-        :style="fr.isCrash ? 'border-color: separator; background-color: #ea580c14' : 'border-color: separator'"
-        @click="openFrame(fr)"
+        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] border-b"
+        :style="activeFrame()?.key === fr.key ? 'border-color: separator; background-color: #ea580c16' : (fr.isCrash ? 'border-color: separator; background-color: #e11d4810' : 'border-color: separator')"
       >
-        <View class="flex-1 flex-col gap-[2px] min-w-0">
+        <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectOrOpenFrame(fr)">
           <View class="flex-row gap-[6px] items-center">
             <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #e11d48' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
-            <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: label' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
+            <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: #60a5fa' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
           </View>
-          <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="(fr.dir || '') + (fr.base || fr.file) + (fr.line ? (':' + fr.line + (fr.col ? (':' + fr.col) : '')) : '')" />
+          <View class="flex-row items-center min-w-0">
+            <Text :if="fr.dir" class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="fr.dir" />
+            <Text class="font-medium font-mono text-[10px]" :style="fr.isApp ? 'color: #34d399' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.base || fr.file" />
+            <Text :if="fr.locSuffix" class="font-mono font-semibold text-[10px]" style="color: #fb923c" :text="fr.locSuffix" />
+          </View>
+        </Pressable>
+        <View class="flex-row gap-[5px] items-center shrink-0">
+          <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
+          <Pressable :if="fr.file" class="flex-row gap-[3px] items-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="openFrame(fr)">
+            <Icon symbol="arrow.up.forward.app" class="h-[9px] w-[9px]" style="color: #ea580c" />
+            <Text class="font-semibold text-[10px]" style="color: label" :text="'Open'" />
+          </Pressable>
         </View>
-        <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
-      </Pressable>
+      </View>
     </View>
   </View>
 </View>
 @else
-<div class="space-y-2">
+<div class="space-y-2.5">
   <div class="flex gap-2 items-center justify-between">
     <div class="flex gap-2 items-center">
       <span class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase dark:text-zinc-400">Stack trace</span>
@@ -149,28 +321,88 @@ function openFrame(fr: { file: string, line: string | null, col: string | null }
     </div>
   </div>
 
+  <div :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden bg-zinc-950/5 dark:bg-zinc-950 border border-zinc-200 rounded-xl dark:border-zinc-800">
+    <div class="flex gap-2 items-center justify-between px-3 py-1.5 bg-zinc-100/80 dark:bg-zinc-900/90 border-b border-zinc-200 dark:border-zinc-800">
+      <div class="flex flex-1 gap-2 items-center min-w-0">
+        <span class="inline-block shrink-0 h-3.5 w-3.5 text-orange-500 i-hugeicons-source-code" aria-hidden="true"></span>
+        <span class="font-mono font-semibold text-[11px] truncate" :text="(snippet()?.displayPath || '') + ':' + (snippet()?.line || 1)"></span>
+        <span class="shrink-0 px-1.5 py-0.5 font-bold font-mono text-[9px] text-zinc-500 uppercase bg-zinc-200/70 dark:bg-zinc-800 rounded" :text="snippet()?.language || 'code'"></span>
+      </div>
+      <button
+        type="button"
+        class="inline-flex gap-1 items-center shrink-0 px-2 h-6 font-semibold text-[11px] text-white bg-orange-600 hover:bg-orange-500 rounded-md transition-colors"
+        @click="openFrame(activeFrame())"
+      >
+        <span class="inline-block h-3 w-3 i-hugeicons-arrow-up-right-01" aria-hidden="true"></span>
+        <span :text="'Open in ' + activeEditorLabel()"></span>
+      </button>
+    </div>
+    <div class="overflow-x-auto py-1.5 font-mono leading-5 text-[11.5px]">
+      <div
+        :for="ln in highlightedSnippetLines()"
+        :key="ln.key"
+        class="flex items-start px-2"
+        :class="ln.isError ? 'bg-rose-500/15 border-l-2 border-rose-500' : 'border-l-2 border-transparent'"
+      >
+        <span class="shrink-0 pr-3 w-10 text-[10.5px] text-right select-none" :class="ln.isError ? 'text-rose-500 font-bold' : 'text-zinc-400 dark:text-zinc-600'" :text="ln.number"></span>
+        <span class="whitespace-pre">
+          <span :for="tk in ln.tokens" :key="tk.key" :class="tk.cls" :text="tk.text"></span>
+        </span>
+      </div>
+    </div>
+  </div>
+
   <div class="overflow-hidden bg-white dark:bg-zinc-950/60 border border-zinc-200 rounded-xl dark:border-zinc-800">
     <div :if="propLoading()" class="p-3 text-xs text-zinc-500">Loading stack trace...</div>
     <div :if="!propLoading() && !propStack()" class="p-3 text-xs text-zinc-500">No stack frames captured on the latest event.</div>
-    <pre :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="overflow-x-auto m-0 p-3 break-all font-mono leading-relaxed text-[11px] whitespace-pre-wrap" :text="String(propStack() || '')"></pre>
+    <div :if="!propLoading() && propStack() && (showRaw() || visibleFrames().length === 0)" class="overflow-x-auto py-2 font-mono leading-5 text-[11.5px]">
+      <div
+        :for="ln in highlightedRawLines()"
+        :key="ln.key"
+        class="flex items-start px-2.5"
+        :class="ln.kind === 'header' ? 'bg-rose-500/10' : (ln.kind === 'vendor-frame' ? 'opacity-65' : '')"
+      >
+        <span class="shrink-0 pr-2.5 w-8 text-[10px] text-right text-zinc-400 dark:text-zinc-600 select-none" :text="ln.number"></span>
+        <span class="break-all whitespace-pre-wrap">
+          <span :for="tk in ln.tokens" :key="tk.key" :class="tk.cls" :text="tk.text"></span>
+        </span>
+      </div>
+    </div>
     <div :if="!propLoading() && propStack() && !showRaw() && visibleFrames().length > 0" class="divide-y divide-zinc-200/70 dark:divide-zinc-800/80">
-      <button
+      <div
         :for="fr in visibleFrames()"
         :key="fr.key"
-        type="button"
-        class="flex gap-2 items-center justify-between px-3 py-2 w-full text-left hover:bg-zinc-50 dark:hover:bg-zinc-900/80 transition-colors"
-        :class="fr.isCrash ? 'bg-rose-500/10' : ''"
-        @click="openFrame(fr)"
+        class="flex gap-2 items-center justify-between px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-900/80 transition-colors"
+        :class="activeFrame()?.key === fr.key ? 'bg-orange-500/10' : (fr.isCrash ? 'bg-rose-500/10' : '')"
       >
-        <div class="flex-1 min-w-0">
+        <button
+          type="button"
+          class="flex-1 p-0 min-w-0 text-left bg-transparent border-0 cursor-pointer"
+          @click="selectOrOpenFrame(fr)"
+        >
           <div class="flex gap-1.5 items-center">
             <span class="shrink-0 h-1.5 w-1.5 rounded-full" :style="fr.isCrash ? 'background: #e11d48' : (fr.isApp ? 'background: #ea580c' : 'background: #71717a')"></span>
-            <span class="font-mono font-semibold text-xs truncate" :class="fr.isApp ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-500'" :text="fr.func"></span>
+            <span class="font-mono font-semibold text-xs truncate" :class="fr.isApp ? 'tok-function' : 'text-zinc-500'" :text="fr.func"></span>
           </div>
-          <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate" :text="(fr.dir || '') + (fr.base || fr.file) + (fr.line ? (':' + fr.line + (fr.col ? (':' + fr.col) : '')) : '')"></div>
+          <div class="mt-0.5 font-mono text-[11px] truncate">
+            <span :if="fr.dir" class="text-zinc-400 dark:text-zinc-500" :text="fr.dir"></span>
+            <span :class="fr.isApp ? 'tok-string font-medium' : 'text-zinc-500'" :text="fr.base || fr.file"></span>
+            <span :if="fr.locSuffix" class="font-semibold text-amber-500" :text="fr.locSuffix"></span>
+          </div>
+        </button>
+        <div class="flex gap-1.5 items-center shrink-0">
+          <span :if="fr.isCrash" class="font-bold text-[10px] text-rose-500">CRASH</span>
+          <button
+            :if="fr.file"
+            type="button"
+            class="inline-flex gap-1 items-center px-2 h-6 font-medium text-[11px] text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700 transition-colors"
+            @click="openFrame(fr)"
+          >
+            <span class="inline-block h-3 w-3 text-orange-500 i-hugeicons-source-code" aria-hidden="true"></span>
+            <span>Open</span>
+          </button>
         </div>
-        <span :if="fr.isCrash" class="shrink-0 font-bold text-[10px] text-rose-500">CRASH</span>
-      </button>
+      </div>
     </div>
   </div>
 </div>

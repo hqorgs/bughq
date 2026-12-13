@@ -15,6 +15,7 @@ import {
   watchSystemAppearance,
   writePref,
 } from '../functions/desktop-bridge'
+import { getPreferredEditor, setPreferredEditor } from '../native/bug-client'
 
 const CHANNEL = 'bughq-settings'
 const MOD = modifierLabel()
@@ -25,6 +26,7 @@ const autoRefresh = state(readPref('bughq:autoRefresh', true))
 const refreshInterval = state(String(readPref('bughq:refreshInterval', 45)))
 const defaultStatus = state(String(readPref('bughq:defaultStatus', 'unresolved')))
 const defaultSort = state(String(readPref('bughq:defaultSort', 'recent')))
+const preferredEditor = state(String(getPreferredEditor()))
 
 const connected = state(false)
 const hostUrl = state('https://bughq.org')
@@ -91,6 +93,13 @@ const SORT_OPTIONS = [
   { value: 'recent', label: 'Last seen' },
   { value: 'events', label: 'Most events' },
   { value: 'first_seen', label: 'First seen' },
+]
+
+const EDITOR_OPTIONS = [
+  { value: 'cursor', label: 'Cursor' },
+  { value: 'vscode', label: 'VS Code' },
+  { value: 'zed', label: 'Zed' },
+  { value: 'antigravity', label: 'Antigravity' },
 ]
 
 const SHORTCUTS = [
@@ -226,6 +235,13 @@ function setDefaultSort(value) {
   const next = String(value || 'recent')
   defaultSort.set(next)
   writePref('bughq:defaultSort', next)
+  broadcastSettingsChange(CHANNEL, { type: 'preferences' })
+}
+
+function setEditor(value) {
+  const next = (value === 'vscode' || value === 'zed' || value === 'antigravity') ? value : 'cursor'
+  preferredEditor.set(next)
+  setPreferredEditor(next)
   broadcastSettingsChange(CHANNEL, { type: 'preferences' })
 }
 
@@ -415,6 +431,9 @@ onDestroy(() => {
           </SettingsRow>
           <SettingsRow label="Default issue sort" setting="default-sort" keywords="order recent events">
             <Select variant="mac" :value="defaultSort()" :options="SORT_OPTIONS" @change="setDefaultSort($event)" />
+          </SettingsRow>
+          <SettingsRow label="Preferred code editor" description="Used when jumping directly to a crashing file and line." setting="preferred-editor" keywords="editor cursor vscode zed antigravity">
+            <Select variant="mac" :value="preferredEditor()" :options="EDITOR_OPTIONS" @change="setEditor($event)" />
           </SettingsRow>
         </SettingsGroup>
 

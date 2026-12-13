@@ -606,28 +606,35 @@ onMount(() => {
           </Pressable>
         </View>
       </SettingsRow>
-      <SettingsRow label="Preferred Code Editor" description="Used when clicking crashing stack frames or Open in Editor from AI Issue Resolution." setting="preferred-editor" keywords="editor cursor vscode zed ai">
+      <SettingsRow label="Preferred Code Editor" description="Used when clicking crashing stack frames or Open in Editor from AI Issue Resolution." setting="preferred-editor" keywords="editor cursor vscode zed antigravity ai">
         <View class="flex-row gap-[4px] items-center">
           <Pressable
-            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="preferredEditor() === 'cursor' ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="chooseEditor('cursor')"
           >
             <Text class="font-medium text-[11px]" :style="preferredEditor() === 'cursor' ? 'color: #ffffff' : 'color: label'" :text="'Cursor'" />
           </Pressable>
           <Pressable
-            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="preferredEditor() === 'vscode' ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="chooseEditor('vscode')"
           >
             <Text class="font-medium text-[11px]" :style="preferredEditor() === 'vscode' ? 'color: #ffffff' : 'color: label'" :text="'VS Code'" />
           </Pressable>
           <Pressable
-            class="items-center justify-center px-[10px] h-[26px] rounded-[6px]"
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="preferredEditor() === 'zed' ? 'background-color: #e11d48' : 'background-color: #80808020'"
             @click="chooseEditor('zed')"
           >
             <Text class="font-medium text-[11px]" :style="preferredEditor() === 'zed' ? 'color: #ffffff' : 'color: label'" :text="'Zed'" />
+          </Pressable>
+          <Pressable
+            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+            :style="preferredEditor() === 'antigravity' ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            @click="chooseEditor('antigravity')"
+          >
+            <Text class="font-medium text-[11px]" :style="preferredEditor() === 'antigravity' ? 'color: #ffffff' : 'color: label'" :text="'Antigravity'" />
           </Pressable>
         </View>
       </SettingsRow>

@@ -86,6 +86,10 @@ const TOKEN_CSS_CLASSES: Record<TokenKind, string> = {
   muted: 'opacity-60',
 }
 
+export function tokenCssClass(kind: TokenKind): string {
+  return TOKEN_CSS_CLASSES[kind] || ''
+}
+
 const KEYWORDS_COMMON = new Set([
   'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue', 'default', 'defer',
   'def', 'delete', 'do', 'elif', 'else', 'enum', 'export', 'extends', 'false', 'final', 'finally',

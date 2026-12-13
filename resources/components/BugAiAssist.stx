@@ -12,8 +12,9 @@ export const compact = Boolean($props.compact)
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
-  openFileInEditor,
+  getPreferredEditor,
   openExternalUrl,
+  openFileInEditor,
   parseStackTrace,
   topAppFrame,
 } from '../native/bug-client'
@@ -45,6 +46,17 @@ const crashingFileLabel = derived(() => {
   if (!fr?.file)
     return ''
   return `${fr.base || fr.file}${fr.line ? `:${fr.line}` : ''}`
+})
+
+const editorBadgeLabel = derived(() => {
+  const ed = getPreferredEditor()
+  if (ed === 'vscode')
+    return 'VS Code'
+  if (ed === 'zed')
+    return 'Zed'
+  if (ed === 'antigravity')
+    return 'Antigravity'
+  return 'Cursor'
 })
 
 function promptInput() {
@@ -130,7 +142,7 @@ function openWebAutofix(): void {
       <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" style="color: #ea580c" />
       <Text class="flex-1 font-mono text-[11px]" style="color: label" :numberOfLines="1" :text="'Open ' + crashingFileLabel()" />
     </View>
-    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Editor'" />
+    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="editorBadgeLabel()" />
   </Pressable>
 </View>
 @else
@@ -184,6 +196,7 @@ function openWebAutofix(): void {
     >
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-source-code" aria-hidden="true"></span>
       <span class="font-mono" :text="crashingFileLabel()"></span>
+      <span class="font-semibold text-[10px] text-orange-500" :text="'(' + editorBadgeLabel() + ')'"></span>
     </button>
   </div>
 </div>
