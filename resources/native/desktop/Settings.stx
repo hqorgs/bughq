@@ -665,6 +665,15 @@ onMount(() => {
       <SettingsRow label="Copy AI Fix Prompt" description="Copy a full AI prompt with stack trace and context for the selected issue." setting="shortcut-ai-prompt" keywords="keyboard shortcut ai prompt copy">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />
       </SettingsRow>
+      <SettingsRow label="Open crashing file in editor" description="Jump directly to the crashing file and line in your preferred code editor." setting="shortcut-open-editor" keywords="keyboard shortcut editor jump line code">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧E'" />
+      </SettingsRow>
+      <SettingsRow label="Resolve or reopen issue" description="Toggle the selected issue between resolved and unresolved." setting="shortcut-resolve" keywords="keyboard shortcut resolve reopen status">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧R'" />
+      </SettingsRow>
+      <SettingsRow label="Next or previous issue" description="Step quickly through the filtered issue stream." setting="shortcut-step-issues" keywords="keyboard shortcut next previous issue">
+        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘↑ / ⌘↓'" />
+      </SettingsRow>
       <SettingsRow label="Refresh live telemetry" description="Fetch the latest issues, hotspots, and quota metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
         <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />
       </SettingsRow>

@@ -23,6 +23,8 @@ const fetchedAt = state('')
 const issues = state<BugIssue[]>([])
 const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, events: 0 })
 const statusFilter = state<'unresolved' | 'resolved' | 'ignored' | 'all'>('unresolved')
+const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
+const sortBy = state<'recent' | 'count'>('recent')
 const searchQuery = state('')
 const selectedId = state('')
 const selectedEvents = state<BugIssueEvent[]>([])
@@ -33,18 +35,25 @@ const switcherOpen = state(false)
 
 const filteredIssues = derived(() => {
   const st = statusFilter()
+  const lvl = levelFilter()
+  const sort = sortBy()
   const q = searchQuery().trim().toLowerCase()
-  return issues().filter((item) => {
+  const list = issues().filter((item) => {
     if (st === 'unresolved' && (item.status === 'resolved' || item.status === 'ignored'))
       return false
     if (st === 'resolved' && item.status !== 'resolved')
       return false
     if (st === 'ignored' && item.status !== 'ignored')
       return false
+    if (lvl !== 'all' && item.level !== lvl)
+      return false
     if (q && !`${item.title} ${item.errorType} ${item.culprit}`.toLowerCase().includes(q))
       return false
     return true
   })
+  if (sort === 'count')
+    return [...list].sort((a, b) => (b.count || 0) - (a.count || 0))
+  return list
 })
 
 const selectedIssue = derived(() => issues().find(i => i.id === selectedId()) ?? null)
@@ -235,6 +244,21 @@ onMount(() => {
         </a>
         <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'all' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('all')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'all' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'All'"></text>
+        </a>
+      </view>
+
+      <view class="flex-row flex-wrap gap-1.5 mb-3">
+        <a class="px-3 py-1.5 rounded-lg" :class="levelFilter() === 'fatal' ? 'bg-rose-600' : 'bg-white dark:bg-neutral-900'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
+          <text class="font-medium text-[11px]" :class="levelFilter() === 'fatal' ? 'text-white' : 'text-neutral-600 dark:text-neutral-300'">Fatal</text>
+        </a>
+        <a class="px-3 py-1.5 rounded-lg" :class="levelFilter() === 'error' ? 'bg-orange-600' : 'bg-white dark:bg-neutral-900'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
+          <text class="font-medium text-[11px]" :class="levelFilter() === 'error' ? 'text-white' : 'text-neutral-600 dark:text-neutral-300'">Error</text>
+        </a>
+        <a class="px-3 py-1.5 rounded-lg" :class="levelFilter() === 'warning' ? 'bg-amber-600' : 'bg-white dark:bg-neutral-900'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
+          <text class="font-medium text-[11px]" :class="levelFilter() === 'warning' ? 'text-white' : 'text-neutral-600 dark:text-neutral-300'">Warning</text>
+        </a>
+        <a class="px-3 py-1.5 bg-white dark:bg-neutral-900 rounded-lg" @click="sortBy.set(sortBy() === 'recent' ? 'count' : 'recent')">
+          <text class="font-medium text-[11px] text-neutral-700 dark:text-neutral-200" :text="sortBy() === 'recent' ? 'Sort: Recent' : 'Sort: Events'"></text>
         </a>
       </view>
 

@@ -13,12 +13,15 @@ import {
   maskBugKey,
   openBugSettings,
   openExternalUrl,
+  openFileInEditor,
+  parseStackTrace,
   pollBrowserConnect,
   readEventText,
   removeProfile,
   selectProfile,
   startBrowserConnect,
   syncLocalBugProjects,
+  topAppFrame,
   updateIssueStatus,
   verifyAndSaveKey,
 } from '../bug-client'
@@ -487,6 +490,65 @@ async function copySelectedAiPrompt(): Promise<void> {
     actionFeedback.set('Copied AI fix prompt to clipboard.')
 }
 
+async function copySelectedIssueLink(): Promise<void> {
+  const url = selectedIssueUrl()
+  if (!url)
+    return
+  if (await copyToClipboard(url))
+    actionFeedback.set('Copied issue link to clipboard.')
+}
+
+function openSelectedCrashInEditor(): void {
+  const issue = selectedIssue()
+  if (!issue)
+    return
+  const ev = latestSelectedEvent()
+  const groups = parseStackTrace(ev?.stackTrace || '', issue.errorType, ev?.message || issue.title)
+  const fr = topAppFrame(groups)
+  if (!fr?.file) {
+    actionFeedback.set('No crashing source file found on the latest event.')
+    return
+  }
+  openFileInEditor(fr.file, fr.line, fr.col, profile()?.localPath || '')
+  actionFeedback.set(`Opening ${fr.base || fr.file}${fr.line ? `:${fr.line}` : ''} in editor.`)
+}
+
+function selectRelativeIssue(delta: number): void {
+  const list = filteredIssues()
+  if (list.length === 0)
+    return
+  const current = selectedIssue()
+  const idx = current ? list.findIndex(i => i.id === current.id) : -1
+  const nextIdx = idx === -1
+    ? (delta > 0 ? 0 : list.length - 1)
+    : Math.max(0, Math.min(list.length - 1, idx + delta))
+  const next = list[nextIdx]
+  if (next)
+    void openIssue(next)
+}
+
+function toggleSelectedStatus(): void {
+  const issue = selectedIssue()
+  if (!issue)
+    return
+  void setSelectedStatus(issue.status === 'resolved' ? 'unresolved' : 'resolved')
+}
+
+const severityBreakdown = derived(() => {
+  const list = issues().filter(i => i.status !== 'resolved' && i.status !== 'ignored')
+  const fatal = list.filter(i => i.level === 'fatal').length
+  const error = list.filter(i => i.level === 'error' || !i.level).length
+  const warning = list.filter(i => i.level === 'warning').length
+  const other = Math.max(0, list.length - fatal - error - warning)
+  return { total: list.length, fatal, error, warning, other }
+})
+
+function filterByLevelFromOverview(lvl: 'fatal' | 'error' | 'warning'): void {
+  statusFilter.set('unresolved')
+  levelFilter.set(lvl)
+  activeSection.set('issues')
+}
+
 function clearIssueFilters(): void {
   statusFilter.set('all')
   levelFilter.set('all')
@@ -527,7 +589,14 @@ onMount(() => {
         { id: 'nav-quotas', label: 'Quotas', shortcut: 'cmd+4', icon: 'gauge.with.dots.needle.67percent' },
         { separator: true },
         { id: 'switcher', label: 'Switch Project...', shortcut: 'cmd+k', icon: 'folder.fill' },
+        { id: 'prev-issue', label: 'Previous Issue', shortcut: 'cmd+up', icon: 'chevron.up' },
+        { id: 'next-issue', label: 'Next Issue', shortcut: 'cmd+down', icon: 'chevron.down' },
+        { separator: true },
+        { id: 'open-editor', label: 'Open Crashing File in Editor', shortcut: 'cmd+shift+e', icon: 'chevron.left.forwardslash.chevron.right' },
         { id: 'copy-ai-prompt', label: 'Copy AI Fix Prompt', shortcut: 'cmd+shift+c', icon: 'sparkles' },
+        { id: 'toggle-resolve', label: 'Resolve / Reopen Issue', shortcut: 'cmd+shift+r', icon: 'checkmark.circle' },
+        { id: 'copy-link', label: 'Copy Issue Link', shortcut: 'cmd+shift+l', icon: 'link' },
+        { separator: true },
         { id: 'refresh', label: 'Refresh Data', shortcut: 'cmd+r', icon: 'arrow.clockwise' },
         { id: 'open-web', label: 'Open in Web', shortcut: 'cmd+shift+o', icon: 'safari' },
       ],
@@ -548,6 +617,20 @@ onMount(() => {
       toggleSwitcher()
     else if (id === 'copy-ai-prompt')
       void copySelectedAiPrompt()
+    else if (id === 'open-editor')
+      openSelectedCrashInEditor()
+    else if (id === 'toggle-resolve')
+      toggleSelectedStatus()
+    else if (id === 'copy-link')
+      void copySelectedIssueLink()
+    else if (id === 'prev-issue') {
+      activeSection.set('issues')
+      selectRelativeIssue(-1)
+    }
+    else if (id === 'next-issue') {
+      activeSection.set('issues')
+      selectRelativeIssue(1)
+    }
     else if (id === 'open-web')
       openExternalUrl(selectedIssueUrl() || profileDashboardUrl())
     else if (id === 'nav-overview') {
@@ -1017,6 +1100,25 @@ onMount(() => {
             </View>
           </View>
 
+          <!-- Severity Breakdown Strip -->
+          <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[14px]" style="background-color: #ffffff12; border-color: #ffffff22">
+            <Text class="font-semibold text-[12px]" style="color: #ffffffcc" :text="'Open by Severity'" />
+            <View class="flex-row gap-[8px] items-center">
+              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #e11d4838" @click="filterByLevelFromOverview('fatal')">
+                <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fda4af" />
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().fatal + ' Fatal'" />
+              </Pressable>
+              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #ea580c38" @click="filterByLevelFromOverview('error')">
+                <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fdba74" />
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().error + ' Error'" />
+              </Pressable>
+              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #d9770638" @click="filterByLevelFromOverview('warning')">
+                <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fcd34d" />
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().warning + ' Warning'" />
+              </Pressable>
+            </View>
+          </View>
+
           <!-- Recent Issues Live Glass Panel -->
           <View class="flex-col gap-[8px] p-[18px] border rounded-[18px]" style="background-color: #ffffff12; border-color: #ffffff22">
             <View class="flex-row items-center justify-between pb-[4px]">
@@ -1180,6 +1282,9 @@ onMount(() => {
                   <BugStatusBadge kind="status" :value="selectedStatus()" />
                 </View>
                 <View class="flex-row gap-[4px] items-center">
+                  <Pressable :if="selectedIssueUrl()" class="items-center justify-center px-[8px] h-[24px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySelectedIssueLink()">
+                    <Text class="font-medium text-[10px]" style="color: label" :text="'Copy Link'" />
+                  </Pressable>
                   <Pressable :if="selectedIssueUrl()" class="items-center justify-center px-[8px] h-[24px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="openExternalUrl(selectedIssueUrl())">
                     <Text class="font-medium text-[10px]" style="color: label" :text="'Web'" />
                   </Pressable>
