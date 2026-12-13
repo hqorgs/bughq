@@ -1,9 +1,9 @@
 import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { detectCodeLanguage, tokenizeCodeSnippet } from '../../resources/functions/bughq-highlight'
-import type { HighlightedCodeLine, HighlightLanguage } from '../../resources/functions/bughq-highlight'
-import type { PreferredEditor } from '../../resources/functions/bughq-issues'
+import { detectCodeLanguage, tokenizeCodeSnippet, tokenizeDiffLines } from '../../resources/functions/bughq-highlight'
+import type { HighlightedCodeLine, HighlightedDiffLine, HighlightLanguage } from '../../resources/functions/bughq-highlight'
+import type { AiCliTool, PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export interface LocalSourceBlame {
   hash: string
@@ -27,11 +27,22 @@ export interface LocalSourceSnippet {
   lines: HighlightedCodeLine[]
   blame?: LocalSourceBlame | null
   git?: LocalSourceGitContext | null
+  recentCommits?: LocalSourceBlame[]
+}
+
+export interface LocalCommitDiff {
+  hash: string
+  shortHash: string
+  author: string
+  summary: string
+  relativeTime: string
+  displayPath: string
+  lines: HighlightedDiffLine[]
 }
 
 export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
-  aiClis: Array<'claude' | 'codex'>
+  aiClis: AiCliTool[]
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
 }
 
@@ -252,6 +263,7 @@ export function readLocalSourceSnippet(input: {
     const language = detectCodeLanguage(resolvedPath)
     const blame = readGitBlameLine(resolvedPath, clampedLine)
     const git = readGitFileContext(resolvedPath)
+    const recentCommits = readGitFileRecentCommits(resolvedPath, 3)
     return {
       resolvedPath,
       displayPath: toDisplayPath(resolvedPath),
@@ -261,6 +273,7 @@ export function readLocalSourceSnippet(input: {
       lines: tokenizeCodeSnippet(slice, language, startIdx + 1, clampedLine),
       ...(blame ? { blame } : {}),
       ...(git ? { git } : {}),
+      ...(recentCommits.length > 0 ? { recentCommits } : {}),
     }
   }
   catch {
@@ -290,6 +303,94 @@ export function readGitFileContext(resolvedPath: string): LocalSourceGitContext 
     )
     const dirty = statusRes.exitCode === 0 && new TextDecoder().decode(statusRes.stdout).trim().length > 0
     return { branch, dirty }
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * Read the most recent git commits touching a resolved source file (fast,
+ * read-only, bounded to 250ms) so AI prompts have immediate commit history.
+ */
+export function readGitFileRecentCommits(resolvedPath: string, limit = 3): LocalSourceBlame[] {
+  try {
+    const count = Math.max(1, Math.min(8, Math.floor(Number(limit) || 3)))
+    const res = Bun.spawnSync(
+      ['git', '-C', dirname(resolvedPath), 'log', '-n', String(count), '--format=%H%x00%an%x00%at%x00%s', '--', basename(resolvedPath)],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 250 },
+    )
+    if (res.exitCode !== 0)
+      return []
+    const text = new TextDecoder().decode(res.stdout).trim()
+    if (!text)
+      return []
+    const out: LocalSourceBlame[] = []
+    for (const line of text.split('\n')) {
+      const [hash, author, atRaw, summary] = line.split('\0')
+      if (!hash || !/^[0-9a-f]{7,40}$/i.test(hash))
+        continue
+      out.push({
+        hash,
+        shortHash: hash.slice(0, 7),
+        author: (author || 'Unknown').trim(),
+        summary: (summary || 'Commit').trim(),
+        relativeTime: formatUnixRelative(Number(atRaw) || 0),
+      })
+    }
+    return out
+  }
+  catch {
+    return []
+  }
+}
+
+/**
+ * Read a bounded unified diff for a specific suspect commit touching a local
+ * source file so BugStackTrace can preview the exact change inline.
+ */
+export function readGitCommitDiff(input: {
+  file: string
+  hash: string
+  localPath?: string
+  allowedRoots?: string[]
+  maxLines?: number
+}): LocalCommitDiff | null {
+  const hash = String(input.hash || '').trim()
+  if (!/^[0-9a-f]{7,40}$/i.test(hash))
+    return null
+  const resolvedPath = resolveLocalSourceFile(input.file, input.localPath, input.allowedRoots)
+  if (!resolvedPath)
+    return null
+  try {
+    const dir = dirname(resolvedPath)
+    const metaRes = Bun.spawnSync(
+      ['git', '-C', dir, 'show', '-s', '--format=%H%x00%an%x00%at%x00%s', hash],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 300 },
+    )
+    if (metaRes.exitCode !== 0)
+      return null
+    const [fullHash, author, atRaw, summary] = new TextDecoder().decode(metaRes.stdout).trim().split('\0')
+    if (!fullHash)
+      return null
+
+    const diffRes = Bun.spawnSync(
+      ['git', '-C', dir, 'show', '--no-color', '--format=', '--unified=2', hash, '--', basename(resolvedPath)],
+      { stdout: 'pipe', stderr: 'ignore', timeout: 350 },
+    )
+    if (diffRes.exitCode !== 0)
+      return null
+    const rawDiff = new TextDecoder().decode(diffRes.stdout).trim()
+    const lines = tokenizeDiffLines(rawDiff, Math.min(120, Math.max(20, Number(input.maxLines) || 80)))
+    return {
+      hash: fullHash,
+      shortHash: fullHash.slice(0, 7),
+      author: (author || 'Unknown').trim(),
+      summary: (summary || 'Commit').trim(),
+      relativeTime: formatUnixRelative(Number(atRaw) || 0),
+      displayPath: toDisplayPath(resolvedPath),
+      lines,
+    }
   }
   catch {
     return null
@@ -331,11 +432,13 @@ export function detectLocalCapabilities(): LocalDesktopCapabilities {
   if (hasMacApp('Antigravity') || whichBinary('agy'))
     editors.push('antigravity')
 
-  const aiClis: Array<'claude' | 'codex'> = []
+  const aiClis: AiCliTool[] = []
   if (whichBinary('claude'))
     aiClis.push('claude')
   if (whichBinary('codex'))
     aiClis.push('codex')
+  if (whichBinary('agy'))
+    aiClis.push('agy')
 
   let terminal: LocalDesktopCapabilities['terminal'] = 'terminal'
   if (hasMacApp('Ghostty'))
@@ -357,12 +460,12 @@ function shellSingleQuote(value: string): string {
  * the resolved project root with the enriched BugHQ fix prompt preloaded.
  */
 export function launchAiCliInTerminal(input: {
-  tool: 'claude' | 'codex'
+  tool: AiCliTool
   prompt: string
   localPath?: string
   allowedRoots?: string[]
-}): { ok: boolean, tool: 'claude' | 'codex', cwd: string, terminal?: string, error?: string } {
-  const tool: 'claude' | 'codex' = input.tool === 'codex' ? 'codex' : 'claude'
+}): { ok: boolean, tool: AiCliTool, cwd: string, terminal?: string, error?: string } {
+  const tool: AiCliTool = input.tool === 'codex' ? 'codex' : (input.tool === 'agy' ? 'agy' : 'claude')
   const prompt = String(input.prompt || '').trim()
   if (!prompt)
     return { ok: false, tool, cwd: '', error: 'Prompt text is required.' }

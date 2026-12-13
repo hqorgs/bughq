@@ -6,7 +6,9 @@ import {
   buildAbsoluteEditorUri,
   detectLocalCapabilities,
   readGitBlameLine,
+  readGitCommitDiff,
   readGitFileContext,
+  readGitFileRecentCommits,
   readLocalSourceSnippet,
   resolveLocalSourceFile,
 } from '../../app/Desktop/local-source'
@@ -94,8 +96,24 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     expect(snippet?.blame?.author.length).toBeGreaterThan(0)
     expect(snippet?.git?.branch.length).toBeGreaterThan(0)
     expect(typeof snippet?.git?.dirty).toBe('boolean')
+    expect((snippet?.recentCommits?.length ?? 0)).toBeGreaterThan(0)
+    expect(readGitFileRecentCommits('/nonexistent/file.ts')).toEqual([])
     expect(readGitBlameLine('/nonexistent/file.ts', 1)).toBeNull()
     expect(readGitFileContext('/nonexistent/file.ts')).toBeNull()
+
+    const hash = snippet?.recentCommits?.[0]?.hash ?? snippet?.blame?.hash ?? ''
+    if (hash && !/^0+$/.test(hash)) {
+      const diff = readGitCommitDiff({
+        file: 'app/Desktop/local-source.ts',
+        hash,
+        localPath: repoRoot,
+        allowedRoots: [repoRoot],
+      })
+      expect(diff).not.toBeNull()
+      expect(diff?.shortHash.length).toBe(7)
+      expect(diff?.lines.length).toBeGreaterThan(0)
+    }
+    expect(readGitCommitDiff({ file: 'app/Desktop/local-source.ts', hash: 'not-a-hash', localPath: repoRoot, allowedRoots: [repoRoot] })).toBeNull()
   })
 
   it('detects local editors, AI CLIs, and serves capabilities & persistent scan cache from desktop agent', async () => {
@@ -127,5 +145,33 @@ describe('local desktop source snippet reader and editor URI builder', () => {
       body: JSON.stringify({ tool: 'claude', prompt: '' }),
     }))
     expect(badLaunch.status).toBe(400)
+
+    // Save + override localPath & triageToken persistently across snapshot rebuilds
+    const saveRes = await handler(new Request('http://127.0.0.1:47901/__desktop/local-projects/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: 'https://bughq.org',
+        project: 'demo-proj',
+        readKey: 'bhq_read_demo',
+        name: 'Demo',
+      }),
+    }))
+    expect(saveRes.status).toBe(200)
+    const savedBody = await saveRes.json() as { profile: { id: string } }
+    const ovRes = await handler(new Request('http://127.0.0.1:47901/__desktop/local-projects/override', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: savedBody.profile.id,
+        localPath: process.cwd(),
+        triageToken: 'pat_override_token',
+      }),
+    }))
+    expect(ovRes.status).toBe(200)
+    const ovBody = await ovRes.json() as { snapshot: { profiles: Array<{ id: string, localPath?: string, triageToken?: string }> } }
+    const updated = ovBody.snapshot.profiles.find(p => p.id === savedBody.profile.id)
+    expect(updated?.triageToken).toBe('pat_override_token')
+    expect(updated?.localPath).toBeTruthy()
   })
 })

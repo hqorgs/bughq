@@ -4,8 +4,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
-import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
-import type { PreferredEditor } from '../../resources/functions/bughq-issues'
+import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readGitCommitDiff, readLocalSourceSnippet } from './local-source'
+import type { AiCliTool, PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
 
@@ -57,9 +57,12 @@ interface SavedProfilesFile {
     name: string
     url: string
     readKey: string
+    triageToken?: string
+    localPath?: string
     project?: string
     updatedAt: string
   }>
+  overrides?: Record<string, { localPath?: string, triageToken?: string }>
 }
 
 const SKIP_DIRS = new Set([
@@ -545,10 +548,16 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
 
   function readAllowedRootsFast(): string[] {
     const settings = readSettings()
+    const saved = readSavedStore()
     const envCached = cachedEnvProfiles ?? readDiskScanCache(settings.scanRoots) ?? []
     const stacks = readStacksRegistryProfiles(spec, stacksRegistryPath)
+    const overridePaths = Object.values(saved.overrides ?? {})
+      .map(o => o?.localPath)
+      .filter((p): p is string => Boolean(p))
     return [
       ...settings.scanRoots,
+      ...saved.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
+      ...overridePaths,
       ...envCached.map(p => p.localPath).filter((p): p is string => Boolean(p)),
       ...stacks.map(p => p.localPath).filter((p): p is string => Boolean(p)),
     ]
@@ -615,7 +624,8 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const profiles = Array.isArray(parsed.profiles)
         ? parsed.profiles.filter(p => p && p.id && p.url && p.readKey)
         : []
-      return { activeId: parsed.activeId ?? null, profiles }
+      const overrides = parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : undefined
+      return { activeId: parsed.activeId ?? null, profiles, ...(overrides ? { overrides } : {}) }
     }
     catch {
       return { activeId: null, profiles: [] }
@@ -717,6 +727,17 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       break
     }
 
+    const overrides = saved.overrides && typeof saved.overrides === 'object' ? saved.overrides : {}
+    for (const item of merged) {
+      const ov = overrides[item.id] ?? overrides[`${item.url}|${item.project || ''}`]
+      if (!ov)
+        continue
+      if (ov.localPath)
+        item.localPath = ov.localPath
+      if (ov.triageToken)
+        item.triageToken = ov.triageToken
+    }
+
     const activeProfileId = (saved.activeId && merged.some(p => p.id === saved.activeId))
       ? saved.activeId
       : (merged[0]?.id ?? '')
@@ -762,11 +783,15 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const payload = await request.json().catch(() => null) as {
         url?: string
         readKey?: string
+        triageToken?: string
+        localPath?: string
         project?: string
         name?: string
       } | null
       const readKey = String(payload?.readKey ?? '').trim()
       const project = String(payload?.project ?? '').trim() || undefined
+      const triageToken = String(payload?.triageToken ?? '').trim() || undefined
+      const localPath = String(payload?.localPath ?? '').trim() || undefined
       if (!readKey)
         return jsonResponse({ error: 'Read key is required.' }, 400)
       if (spec.requireProject && !project)
@@ -781,15 +806,18 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const name = String(payload?.name ?? '').trim() || project || spec.defaultName
       const id = makeProfileId(spec.service, host, project, name)
       const saved = readSavedStore()
+      const idx = saved.profiles.findIndex(p => p.id === id || (p.url === host && (p.project || '') === (project || '')))
+      const prev = idx >= 0 ? saved.profiles[idx] : undefined
       const entry = {
         id,
         name,
         url: host,
         readKey,
+        ...(triageToken ? { triageToken } : (prev?.triageToken ? { triageToken: prev.triageToken } : {})),
+        ...(localPath ? { localPath: toTildePath(expandTildePath(localPath)) } : (prev?.localPath ? { localPath: prev.localPath } : {})),
         ...(project ? { project } : {}),
         updatedAt: new Date().toISOString(),
       }
-      const idx = saved.profiles.findIndex(p => p.id === id || (p.url === host && (p.project || '') === (project || '')))
       if (idx >= 0)
         saved.profiles[idx] = entry
       else
@@ -797,6 +825,43 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       saved.activeId = entry.id
       writeSecureJson(profilesPath(), saved)
       return jsonResponse({ ok: true, profile: { ...entry, source: 'saved' }, snapshot: buildSnapshot(false) })
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/local-projects/override') {
+      const payload = await request.json().catch(() => null) as {
+        id?: string
+        url?: string
+        project?: string
+        localPath?: string | null
+        triageToken?: string | null
+      } | null
+      const id = String(payload?.id ?? '').trim()
+      if (!id)
+        return jsonResponse({ error: 'Profile id is required.' }, 400)
+      const saved = readSavedStore()
+      saved.overrides = saved.overrides && typeof saved.overrides === 'object' ? saved.overrides : {}
+      const key = id
+      const next = { ...(saved.overrides[key] ?? {}) }
+      if ('localPath' in (payload ?? {})) {
+        const cleanPath = String(payload?.localPath ?? '').trim()
+        if (cleanPath)
+          next.localPath = toTildePath(expandTildePath(cleanPath))
+        else
+          delete next.localPath
+      }
+      if ('triageToken' in (payload ?? {})) {
+        const cleanTok = String(payload?.triageToken ?? '').trim()
+        if (cleanTok)
+          next.triageToken = cleanTok
+        else
+          delete next.triageToken
+      }
+      if (next.localPath || next.triageToken)
+        saved.overrides[key] = next
+      else
+        delete saved.overrides[key]
+      writeSecureJson(profilesPath(), saved)
+      return jsonResponse({ ok: true, snapshot: buildSnapshot(false) })
     }
 
     if (request.method === 'DELETE' && url.pathname === '/__desktop/local-projects') {
@@ -831,11 +896,11 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
 
     if (request.method === 'POST' && url.pathname === '/__desktop/ai/launch') {
       const payload = await request.json().catch(() => null) as {
-        tool?: 'claude' | 'codex'
+        tool?: AiCliTool
         prompt?: string
         localPath?: string
       } | null
-      const tool: 'claude' | 'codex' = payload?.tool === 'codex' ? 'codex' : 'claude'
+      const tool: AiCliTool = payload?.tool === 'codex' ? 'codex' : (payload?.tool === 'agy' ? 'agy' : 'claude')
       const prompt = String(payload?.prompt ?? '').trim()
       if (!prompt)
         return jsonResponse({ ok: false, error: 'prompt is required.' }, 400)
@@ -846,6 +911,29 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         allowedRoots: readAllowedRootsFast(),
       })
       return jsonResponse(result, result.ok ? 200 : 400)
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/source/commit') {
+      const payload = await request.json().catch(() => null) as {
+        file?: string
+        hash?: string
+        localPath?: string
+        maxLines?: number
+      } | null
+      const file = String(payload?.file ?? '').trim()
+      const hash = String(payload?.hash ?? '').trim()
+      if (!file || !hash)
+        return jsonResponse({ found: false, error: 'file and hash are required.' }, 400)
+      const commit = readGitCommitDiff({
+        file,
+        hash,
+        localPath: payload?.localPath,
+        maxLines: payload?.maxLines,
+        allowedRoots: readAllowedRootsFast(),
+      })
+      if (!commit)
+        return jsonResponse({ found: false }, 404)
+      return jsonResponse({ found: true, commit })
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/source/snippet') {
