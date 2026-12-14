@@ -24,6 +24,7 @@
 // which analyticshq's tsconfig surfaces because it includes scripts/.
 export {}
 
+const guestIssue = '/issue/000000000000000000000000'
 const ROUTES = [
   '/',
   '/login',
@@ -31,6 +32,7 @@ const ROUTES = [
   '/forgot-password',
   '/pricing',
   '/docs',
+  guestIssue,
 ]
 
 const port = Number(process.env.SERVE_VALIDATE_PORT || 0) || 14000 + Math.floor(Math.random() * 900)
@@ -98,6 +100,10 @@ for (const route of ROUTES) {
   const res = await fetch(`http://127.0.0.1:${port}${route}`, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(45_000) })
   const html = await res.text()
   if (!res.ok) { unreachable.push(`${route} responded ${res.status}`); continue }
+  // A failed server script can still return 200 and a plausible error card.
+  // Without a cookie this route skips the database and renders the access message.
+  if (route === guestIssue && !html.includes('The issue may have been removed'))
+    unreachable.push(`${route} did not render the guest access message`)
   checked += 1
   for (const leftover of unresolvedAttributes(html))
     unresolved.push(`${route}  ${leftover}`)
