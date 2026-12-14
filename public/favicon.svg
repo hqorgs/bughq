@@ -1,31 +1,37 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="red-horizon-fav" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0C0B0C" />
-      <stop offset="46%" stop-color="#4A1715" />
-      <stop offset="76%" stop-color="#7A2621" />
-      <stop offset="100%" stop-color="#D7585E" />
-    </linearGradient>
-    <linearGradient id="beetle-fav" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FFFFFF" />
-      <stop offset="65%" stop-color="#EEB0BD" />
+    <linearGradient id="bhq-bg" x1="8" y1="60" x2="58" y2="6" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7A2621" />
+      <stop offset="52%" stop-color="#D7585E" />
+      <stop offset="86%" stop-color="#EEB0BD" />
       <stop offset="100%" stop-color="#C2C6CD" />
     </linearGradient>
+    <linearGradient id="bhq-shell" x1="16" y1="50" x2="48" y2="14" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EEB0BD" stop-opacity="0.92" />
+      <stop offset="55%" stop-color="#FCE4EA" stop-opacity="0.96" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.99" />
+    </linearGradient>
+    <linearGradient id="bhq-rim" x1="48" y1="14" x2="18" y2="52" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#EEB0BD" stop-opacity="0.3" />
+    </linearGradient>
+    <filter id="bhq-shadow" x="-16%" y="-16%" width="132%" height="132%">
+      <feDropShadow dx="0" dy="2.2" stdDeviation="2.2" flood-color="#7A2621" flood-opacity="0.45" />
+    </filter>
   </defs>
-  <rect width="64" height="64" rx="16" fill="url(#red-horizon-fav)" />
-  <circle cx="32" cy="33" r="23" stroke="#EEB0BD" stroke-opacity="0.2" stroke-width="1" />
-  <g stroke="url(#beetle-fav)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M27.5 18L24.5 13.5" />
-    <path d="M36.5 18L39.5 13.5" />
-    <path d="M21 26L14.5 21.5" />
-    <path d="M43 26L49.5 21.5" />
-    <path d="M19.5 34H12.5" />
-    <path d="M44.5 34H51.5" />
-    <path d="M21 42L15 47.5" />
-    <path d="M43 42L49 47.5" />
+  <rect width="64" height="64" rx="14" fill="url(#bhq-bg)" />
+  <g transform="rotate(34 32 33)" filter="url(#bhq-shadow)">
+    <!-- Unified frosted ladybug silhouette (antennae + head + split shell) -->
+    <path
+      d="M27.6 15.5 C25.6 12.2 24.4 9.6 25.4 8.7 C26.4 7.8 28.4 10.1 29.8 14.3 C31.2 14.0 32.8 14.0 34.2 14.3 C35.6 10.1 37.6 7.8 38.6 8.7 C39.6 9.6 38.4 12.2 36.4 15.5 C39.2 17.0 41.2 19.6 41.8 22.8 C46.8 25.7 50.0 31.3 50.0 37.8 C50.0 46.2 43.2 52.8 34.6 53.0 C33.9 53.0 33.4 52.4 33.4 51.7 L33.4 33.2 C33.4 32.3 32.8 31.7 32.0 31.7 C31.2 31.7 30.6 32.3 30.6 33.2 L30.6 51.7 C30.6 52.4 30.1 53.0 29.4 53.0 C20.8 52.8 14.0 46.2 14.0 37.8 C14.0 31.3 17.2 25.7 22.2 22.8 C22.8 19.6 24.8 17.0 27.6 15.5 Z"
+      fill="url(#bhq-shell)"
+      stroke="url(#bhq-rim)"
+      stroke-width="1"
+      stroke-linejoin="round"
+    />
+    <!-- Recessed obsidian cutout spots -->
+    <circle cx="24.2" cy="31.5" r="3.2" fill="#0C0B0C" />
+    <circle cx="23.2" cy="42.2" r="3.6" fill="#0C0B0C" />
+    <circle cx="40.6" cy="39.2" r="3.3" fill="#0C0B0C" />
   </g>
-  <path d="M24.5 23.5C24.5 19.6 27.9 17 32 17C36.1 17 39.5 19.6 39.5 23.5H24.5Z" fill="url(#beetle-fav)" />
-  <path d="M21.5 26.5H30.6V48C25.2 47.2 21.5 42.3 21.5 35.8V26.5Z" fill="url(#beetle-fav)" />
-  <path d="M33.4 26.5H42.5V35.8C42.5 42.3 38.8 47.2 33.4 48V26.5Z" fill="url(#beetle-fav)" />
-  <rect x="31.1" y="26.5" width="1.8" height="21" rx="0.9" fill="#D7585E" />
 </svg>
