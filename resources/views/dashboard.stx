@@ -451,8 +451,8 @@ catch {
 // Severity drives the one accent-adjacent semantic color used on the list rail.
 // These are real state colors, not decoration.
 function levelColor(level: IssueLevel | null): string {
-  if (level === 'fatal') return '#f43f5e'
-  if (level === 'error') return '#fb7185'
+  if (level === 'fatal') return '#7A2621'
+  if (level === 'error') return '#D7585E'
   if (level === 'warning') return '#f59e0b'
   return '#64748b'
 }

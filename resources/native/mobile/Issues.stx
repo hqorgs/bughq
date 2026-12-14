@@ -258,7 +258,7 @@ onMount(() => {
 </script>
 
 <scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
-  <view class="pb-5 pt-5 px-4 bg-gradient-to-br from-[#b91c48] to-[#360716] via-[#741230]">
+  <view class="pb-5 pt-5 px-4 bg-gradient-to-br from-[#0C0B0C] to-[#D7585E] via-[#7A2621]">
     <view class="flex-row items-center justify-between">
       <view class="flex-1 pr-3">
         <a class="flex-row gap-1.5 items-center" @click="profiles().length > 1 ? switcherOpen.set(!switcherOpen()) : null">
@@ -314,13 +314,13 @@ onMount(() => {
       <view class="gap-2.5 p-5 bg-white dark:bg-neutral-900 rounded-2xl">
         <text class="font-semibold text-base text-neutral-900 dark:text-white">Connect your BugHQ project</text>
         <text class="text-neutral-500 text-sm dark:text-neutral-400">Open Settings to sign in via browser or paste a project slug and read key.</text>
-        <a class="items-center mt-2 py-3 bg-[#e11d48] rounded-xl" @click="openExternalUrl(DEFAULT_BUG_URL)">
+        <a class="items-center mt-2 py-3 bg-[#D7585E] rounded-xl" @click="openExternalUrl(DEFAULT_BUG_URL)">
           <text class="font-semibold text-sm text-white">Open bughq.org</text>
         </a>
       </view>
     @else
       <view class="flex-row flex-wrap gap-2 mb-3">
-        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'unresolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('unresolved')">
+        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'unresolved' ? 'bg-[#D7585E]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('unresolved')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'unresolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Unresolved (' + formatCount(counts().unresolved) + ')'"></text>
         </a>
         @if(counts().snoozed > 0 || statusFilter() === 'snoozed')
@@ -328,13 +328,13 @@ onMount(() => {
             <text class="font-semibold text-xs" :class="statusFilter() === 'snoozed' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'"></text>
           </a>
         @endif
-        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'resolved' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('resolved')">
+        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'resolved' ? 'bg-[#D7585E]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('resolved')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'resolved' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Resolved (' + formatCount(counts().resolved) + ')'"></text>
         </a>
-        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'ignored' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('ignored')">
+        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'ignored' ? 'bg-[#D7585E]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('ignored')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'ignored' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'Ignored'"></text>
         </a>
-        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'all' ? 'bg-[#e11d48]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('all')">
+        <a class="px-3.5 py-2 rounded-full" :class="statusFilter() === 'all' ? 'bg-[#D7585E]' : 'bg-white dark:bg-neutral-900'" @click="statusFilter.set('all')">
           <text class="font-semibold text-xs" :class="statusFilter() === 'all' ? 'text-white' : 'text-neutral-700 dark:text-neutral-200'" :text="'All'"></text>
         </a>
       </view>
@@ -374,7 +374,7 @@ onMount(() => {
                   <text class="font-semibold text-neutral-900 text-sm dark:text-white" :numberOfLines="2" :text="issue.title"></text>
                   <text class="text-neutral-500 text-xs dark:text-neutral-400" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '') + ' · ' + formatRelativeTime(issue.lastSeen) + (velocityBadgeText(issue) ? (' · ' + velocityBadgeText(issue)) : '')"></text>
                 </view>
-                <text class="font-bold text-[#e11d48] text-xs" :text="formatCount(issue.count) + 'x'"></text>
+                <text class="font-bold text-[#D7585E] text-xs" :text="formatCount(issue.count) + 'x'"></text>
               </a>
 
               @if(selectedId() === issue.id)
@@ -390,7 +390,7 @@ onMount(() => {
                   </view>
 
                   <view class="flex-row gap-2">
-                    <a class="flex-1 items-center py-2 bg-[#e11d48] rounded-xl" @click="setStatus(issue, issue.status === 'resolved' ? 'unresolved' : 'resolved')">
+                    <a class="flex-1 items-center py-2 bg-[#D7585E] rounded-xl" @click="setStatus(issue, issue.status === 'resolved' ? 'unresolved' : 'resolved')">
                       <text class="font-semibold text-white text-xs" :text="actionBusy() ? 'Updating...' : (issue.status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue')"></text>
                     </a>
                     @if(issue.status !== 'ignored' && issue.status !== 'snoozed')
@@ -411,7 +411,7 @@ onMount(() => {
                   </view>
 
                   @if(actionNotice())
-                    <text class="font-medium text-[#e11d48] text-xs" :text="actionNotice()"></text>
+                    <text class="font-medium text-[#D7585E] text-xs" :text="actionNotice()"></text>
                   @endif
 
                   @if(selectedEvents().length > 1)

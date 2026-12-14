@@ -189,7 +189,7 @@ export function computeHealthScore(unresolved: number, total: number): number {
 export function severityTone(level: string | null | undefined): { label: string, color: string, softBg: string } {
   const normalized = String(level || 'error').toLowerCase()
   if (normalized === 'fatal')
-    return { label: 'FATAL', color: '#e11d48', softBg: '#e11d4820' }
+    return { label: 'FATAL', color: '#D7585E', softBg: '#D7585E24' }
   if (normalized === 'warning')
     return { label: 'WARNING', color: '#d97706', softBg: '#d9770620' }
   if (normalized === 'info' || normalized === 'debug')
@@ -784,8 +784,8 @@ export function detectIssueVelocity(
     return {
       kind: 'spike',
       label: `SPIKE · ${formatCount(Math.round(eventsPerHour))}/h`,
-      color: '#e11d48',
-      softBg: '#e11d4822',
+      color: '#D7585E',
+      softBg: '#D7585E24',
       eventsPerHour,
     }
   }

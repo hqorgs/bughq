@@ -243,7 +243,7 @@ onMount(() => () => stopPolling())
                 <text class="font-semibold text-neutral-900 text-sm dark:text-white" :text="item.name"></text>
                 @if(profile()?.id === item.id)
                   <view class="px-2 py-0.5 bg-rose-500/15 rounded-full">
-                    <text class="font-bold text-[#e11d48] text-[10px]">ACTIVE</text>
+                    <text class="font-bold text-[#D7585E] text-[10px]">ACTIVE</text>
                   </view>
                 @endif
               </view>

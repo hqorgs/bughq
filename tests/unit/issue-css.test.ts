@@ -67,8 +67,8 @@ describe('the second palette is gone', () => {
     const css = await generate()
     for (const token of ['--panel-2', '--border-2', '--code', '--code-bg', '--app-tint', '--app-bar'])
       expect({ token, declared: css.includes(`${token}:`) }).toEqual({ token, declared: true })
-    expect(has(css, '--panel-2: #fbfcfd')).toBe(true)
-    expect(has(css, '--panel-2: #0e111a')).toBe(true)
+    expect(has(css, '--panel-2: #f6f4f5')).toBe(true)
+    expect(has(css, '--panel-2: #1b1619')).toBe(true)
     expect(PREFLIGHT).toContain('var(--border-2)')
   })
 
@@ -119,7 +119,7 @@ describe('the rules that had to stay raw CSS', () => {
     const css = await generate()
     const rules = [
       // Compounds: the level and status chips.
-      '.pill.lvl-fatal { background:#dc2626;',
+      '.pill.lvl-fatal { background:#7A2621;',
       '.pill.st-unresolved { color:var(--accent);',
       // Positional.
       '.exc + .exc { margin-top: .75rem; }',

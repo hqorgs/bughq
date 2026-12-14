@@ -157,8 +157,8 @@ function selectRecentEvent(ev: { id?: string }): void {
   </View>
 
   <View class="flex-row flex-wrap gap-[6px]">
-    <View :if="velocityBadge()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="'background-color: ' + (velocityBadge()?.softBg || '#e11d4822')">
-      <Text class="font-bold text-[10px]" :style="'color: ' + (velocityBadge()?.color || '#e11d48')" :text="velocityBadge()?.label || ''" />
+    <View :if="velocityBadge()" class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="'background-color: ' + (velocityBadge()?.softBg || '#D7585E24')">
+      <Text class="font-bold text-[10px]" :style="'color: ' + (velocityBadge()?.color || '#D7585E')" :text="velocityBadge()?.label || ''" />
     </View>
     <Pressable :if="propIssue()?.id" class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-full" style="background-color: windowBackground; border-color: separator" @click="copyValue('issueId', String(propIssue()?.id || ''))">
       <Text class="text-[10px]" style="color: secondaryLabel" :text="'ID:'" />
@@ -299,7 +299,7 @@ function selectRecentEvent(ev: { id?: string }): void {
     <span
       :if="velocityBadge()"
       class="inline-flex items-center px-2 py-0.5 font-bold text-[10px] rounded-full"
-      :style="'background: ' + (velocityBadge()?.softBg || '#e11d4822') + '; color: ' + (velocityBadge()?.color || '#e11d48')"
+      :style="'background: ' + (velocityBadge()?.softBg || '#D7585E24') + '; color: ' + (velocityBadge()?.color || '#D7585E')"
       :text="velocityBadge()?.label || ''"
     ></span>
     <button :aria-label="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)"

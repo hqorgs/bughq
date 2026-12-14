@@ -430,11 +430,11 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           :for="ln in highlightedSnippetLines()"
           :key="ln.key"
           class="flex-row items-center px-[8px] py-[1px]"
-          :style="ln.isError ? 'background-color: #e11d4822' : ''"
+          :style="ln.isError ? 'background-color: #D7585E24' : ''"
           @click="openSnippetLine(ln.number)"
         >
-          <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.isError ? '>' : ' '" />
-          <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #f43f5e' : 'color: secondaryLabel'" :text="ln.number" />
+          <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? 'color: #D7585E' : 'color: secondaryLabel'" :text="ln.isError ? '>' : ' '" />
+          <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? 'color: #D7585E' : 'color: secondaryLabel'" :text="ln.number" />
           <View class="flex-row gap-[2px] items-center" :style="'padding-left: ' + ln.indentPx + 'px'">
             <Text
               :for="tk in ln.nativeRuns"
@@ -461,7 +461,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         :for="ln in highlightedRawLines()"
         :key="ln.key"
         class="flex-row items-start px-[10px] py-[2px]"
-        :style="ln.kind === 'header' ? 'background-color: #e11d4814' : ''"
+        :style="ln.kind === 'header' ? 'background-color: #D7585E18' : ''"
       >
         <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" style="color: secondaryLabel" :text="ln.number" />
         <View class="flex-1 flex-row flex-wrap min-w-0">
@@ -487,11 +487,11 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         </View>
         <View
           class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px]"
-          :style="activeFrame()?.key === fr.key ? 'background-color: #ea580c16' : (fr.isCrash ? 'background-color: #e11d4810' : '')"
+          :style="activeFrame()?.key === fr.key ? 'background-color: #ea580c16' : (fr.isCrash ? 'background-color: #D7585E14' : '')"
         >
           <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectOrOpenFrame(fr)">
             <View class="flex-row gap-[6px] items-center">
-              <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #e11d48' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
+              <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? 'background-color: #D7585E' : (fr.isApp ? 'background-color: #ea580c' : 'background-color: #71717a')" />
               <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? 'color: #60a5fa' : 'color: secondaryLabel'" :numberOfLines="1" :text="fr.func" />
             </View>
             <View class="flex-row items-center min-w-0">
@@ -501,7 +501,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
             </View>
           </Pressable>
           <View class="flex-row gap-[5px] items-center shrink-0">
-            <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #e11d48" :text="'CRASH'" />
+            <Text :if="fr.isCrash" class="font-bold text-[9px]" style="color: #D7585E" :text="'CRASH'" />
             <Pressable :if="fr.file" class="flex-row gap-[3px] items-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="openFrame(fr)">
               <Icon symbol="arrow.up.forward.app" class="h-[9px] w-[9px]" style="color: #ea580c" />
               <Text class="font-semibold text-[10px]" style="color: label" :text="'Open'" />
@@ -653,7 +653,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           @click="selectOrOpenFrame(fr)"
         >
           <div class="flex gap-1.5 items-center">
-            <span class="shrink-0 h-1.5 w-1.5 rounded-full" :style="fr.isCrash ? 'background: #e11d48' : (fr.isApp ? 'background: #ea580c' : 'background: #71717a')"></span>
+            <span class="shrink-0 h-1.5 w-1.5 rounded-full" :style="fr.isCrash ? 'background: #D7585E' : (fr.isApp ? 'background: #ea580c' : 'background: #71717a')"></span>
             <span class="font-mono font-semibold text-xs truncate" :class="fr.isApp ? 'tok-function' : 'text-zinc-500'" :text="fr.func"></span>
           </div>
           <div class="mt-0.5 font-mono text-[11px] truncate">

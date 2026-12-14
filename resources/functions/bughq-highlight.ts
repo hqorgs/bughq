@@ -81,7 +81,7 @@ const TOKEN_COLORS: Record<TokenKind, string> = {
   function: '#60a5fa',
   property: '#a78bfa',
   operator: '#94a3b8',
-  error: '#f43f5e',
+  error: '#D7585E',
   location: '#fb923c',
   muted: 'secondaryLabel',
 }
@@ -631,7 +631,7 @@ export function tokenizeDiffLines(diffText: string | null | undefined, maxLines 
     if (text.startsWith('+'))
       return { number, kind: 'add', text, color: '#34d399', bg: '#0596691e' }
     if (text.startsWith('-'))
-      return { number, kind: 'del', text, color: '#f43f5e', bg: '#e11d481e' }
+      return { number, kind: 'del', text, color: '#D7585E', bg: '#D7585E22' }
     return { number, kind: 'context', text: text || ' ', color: 'secondaryLabel', bg: '' }
   })
 }

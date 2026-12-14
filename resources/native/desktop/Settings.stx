@@ -494,7 +494,7 @@ onMount(() => {
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
             <Text class="font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
           </Pressable>
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="refreshDiscovery(true)">
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="refreshDiscovery(true)">
             <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
           </Pressable>
         </View>
@@ -573,7 +573,7 @@ onMount(() => {
         setting="empty-workspaces"
         multiline
       >
-        <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="currentPane.set('connect')">
+        <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="currentPane.set('connect')">
           <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Connect'" />
         </Pressable>
       </SettingsRow>
@@ -595,15 +595,15 @@ onMount(() => {
           >
             <Text class="font-medium text-[12px]" style="color: label" :text="'Use'" />
           </Pressable>
-          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #e11d4820">
-            <Text class="font-semibold text-[11px]" style="color: #e11d48" :text="'Active'" />
+          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #D7585E20">
+            <Text class="font-semibold text-[11px]" style="color: #D7585E" :text="'Active'" />
           </View>
           <Pressable
             :if="isManualProfile(item)"
             class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
             @click="removeWorkspace(item.id)"
           >
-            <Text class="text-[12px]" style="color: #e11d48" :text="'Remove'" />
+            <Text class="text-[12px]" style="color: #D7585E" :text="'Remove'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -620,7 +620,7 @@ onMount(() => {
         setting="browser-connect"
         keywords="oauth browser login"
       >
-        <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #e11d48" @click="beginBrowserSignIn()">
+        <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="beginBrowserSignIn()">
           <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
         </Pressable>
       </SettingsRow>
@@ -665,7 +665,7 @@ onMount(() => {
         />
       </SettingsRow>
       <SettingsRow label="Verify & Save" setting="manual-save">
-        <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #e11d48" @click="saveManualKey()">
+        <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="saveManualKey()">
           <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
         </Pressable>
       </SettingsRow>
@@ -706,7 +706,7 @@ onMount(() => {
         :setting="'root-' + root"
       >
         <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
-          <Text class="text-[12px]" style="color: #e11d48" :text="'Remove'" />
+          <Text class="text-[12px]" style="color: #D7585E" :text="'Remove'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
@@ -718,7 +718,7 @@ onMount(() => {
             :value="newRootInput()"
             @input="newRootInput.set(readEventText($event))"
           />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #e11d48" @click="addScanRoot()">
+          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="addScanRoot()">
             <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Add'" />
           </Pressable>
         </View>
@@ -796,28 +796,28 @@ onMount(() => {
         <View class="flex-row gap-[4px] items-center">
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 0 ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            :style="refreshIntervalSec() === 0 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(0)"
           >
             <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 30 ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            :style="refreshIntervalSec() === 30 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(30)"
           >
             <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 60 ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            :style="refreshIntervalSec() === 60 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(60)"
           >
             <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 300 ? 'background-color: #e11d48' : 'background-color: #80808020'"
+            :style="refreshIntervalSec() === 300 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(300)"
           >
             <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
