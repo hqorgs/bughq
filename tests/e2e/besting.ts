@@ -1,5 +1,9 @@
 /** Published E2E helpers, shared by local runs and fresh CI checkouts. */
-export { browse, browser, craft, findChrome, stacks, stx } from 'besting'
+// Import the specific drivers without initializing Besting's optional test runner.
+export { browse, browser, findChrome } from 'besting/browser'
+export { craft } from 'besting/craft'
+export { stacks } from 'besting/stacks'
+export { stx } from 'besting/stx'
 export type {
   Browser,
   BrowserOptions,
