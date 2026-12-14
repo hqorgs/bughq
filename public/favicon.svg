@@ -1,1 +1,31 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#b91c48"/><g transform="translate(8 8)" color="white"><g fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M3.012 6.597c-.12 1.06.646 3.598 2.865 3.658m12.413-.06c1.078.06 2.697-1.2 2.697-3.598m-.899 14.391c.06-1.38-.84-3.514-2.579-3.574M3.901 20.988c-.06-1.388.858-3.537 2.636-3.597m-3.525-3.598h2.206m15.782 0h-2.172m-6.835 0v-2.938M16.49 3l-1.799 1.799m-7.195-1.8l1.799 1.8M6.956 8.612c1.619 1.163 5.636 2.842 10.014.072"/><path d="M16.826 7.677c-3.574-4.977-8.13-2.579-9.75.144c-1.055 1.774-2.698 6.068.42 10.745c3.358 4.1 7.315 2.242 8.934.083c1.56-1.858 3.094-6.655.396-10.972Z"/></g></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="red-horizon-fav" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0C0B0C" />
+      <stop offset="46%" stop-color="#4A1715" />
+      <stop offset="76%" stop-color="#7A2621" />
+      <stop offset="100%" stop-color="#D7585E" />
+    </linearGradient>
+    <linearGradient id="beetle-fav" x1="20" y1="16" x2="44" y2="48" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#EEB0BD" />
+      <stop offset="100%" stop-color="#C2C6CD" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#red-horizon-fav)" />
+  <circle cx="32" cy="33" r="23" stroke="#EEB0BD" stroke-opacity="0.2" stroke-width="1" />
+  <g stroke="url(#beetle-fav)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M27.5 18L24.5 13.5" />
+    <path d="M36.5 18L39.5 13.5" />
+    <path d="M21 26L14.5 21.5" />
+    <path d="M43 26L49.5 21.5" />
+    <path d="M19.5 34H12.5" />
+    <path d="M44.5 34H51.5" />
+    <path d="M21 42L15 47.5" />
+    <path d="M43 42L49 47.5" />
+  </g>
+  <path d="M24.5 23.5C24.5 19.6 27.9 17 32 17C36.1 17 39.5 19.6 39.5 23.5H24.5Z" fill="url(#beetle-fav)" />
+  <path d="M21.5 26.5H30.6V48C25.2 47.2 21.5 42.3 21.5 35.8V26.5Z" fill="url(#beetle-fav)" />
+  <path d="M33.4 26.5H42.5V35.8C42.5 42.3 38.8 47.2 33.4 48V26.5Z" fill="url(#beetle-fav)" />
+  <rect x="31.1" y="26.5" width="1.8" height="21" rx="0.9" fill="#D7585E" />
+</svg>
