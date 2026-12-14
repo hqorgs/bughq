@@ -3,6 +3,7 @@
  * Isolates all Craft shell, native menu, secondary window, appearance,
  * clipboard, deep-link, and cross-window sync calls outside `.stx` views.
  */
+import type { MenuItem } from '@stacksjs/desktop/browser'
 import { menu, nativeWindow, standardMenus } from '@stacksjs/desktop/browser'
 
 export type AppearanceMode = 'auto' | 'light' | 'dark'
@@ -286,7 +287,7 @@ export interface DesktopMenuOptions {
  */
 export async function installDesktopMenus(options: DesktopMenuOptions): Promise<void> {
   try {
-    const viewItems: Array<{ label?: string, shortcut?: string, role?: string, separator?: boolean, onClick?: () => void }> = []
+    const viewItems: MenuItem[] = []
     if (options.sections?.length) {
       for (const section of options.sections)
         viewItems.push({ label: section.label, shortcut: section.shortcut, onClick: section.onClick })

@@ -198,6 +198,10 @@ for (const file of markupFiles) {
     if (value.includes('{{'))
       continue
     const tag = source.slice(source.lastIndexOf('<', match.index), source.indexOf('>', match.index) + 1)
+    // These are native renderer primitives, including native branches of shared components.
+    // Their style values include platform colors (label, separator), not browser CSS.
+    if (/^<(?:View|Text|Icon|Pressable|ScrollView|TextInput|SafeAreaView|Image)\b/.test(tag))
+      continue
     if (/^\s*display:\s*none;?\s*$/.test(value) && /:(?:show|hidden)=/.test(tag))
       continue
     const shown = value.length > 48 ? `${value.slice(0, 48)}...` : value

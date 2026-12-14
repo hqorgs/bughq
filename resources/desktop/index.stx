@@ -1,4 +1,8 @@
 <script client>
+import type { BugIssue } from '../native/bug-client'
+import type { DesktopConnectFlow, DesktopProfile, DesktopUsageMeter } from './types'
+import type { DesktopUpdateStatus } from '../native/desktop-sync'
+
 import {
   applyAppearance,
   broadcastSettingsChange,
@@ -30,23 +34,23 @@ const hostUrl = state('https://bughq.org')
 const projectId = state('')
 const projectName = state('')
 const keyHint = state('')
-const profiles = state([])
+const profiles = state<DesktopProfile[]>([])
 const activeProfileId = state('')
 const switcherOpen = state(false)
 const toastText = state('')
-const updateStatus = state({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
+const updateStatus = state<DesktopUpdateStatus>({ state: 'idle', currentVersion: '1.0.2', selfUpdating: true })
 const loading = state(true)
 const refreshing = state(false)
 const errorMessage = state('')
 const fetchedAt = state('')
 
 const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, last24h: 0, totalEvents: 0 })
-const byLevel = state([])
-const byErrorType = state([])
-const topCulprits = state([])
-const activityBuckets = state([])
-const issues = state([])
-const usage = state([])
+const byLevel = state<Array<{ level: string, count: number }>>([])
+const byErrorType = state<Array<{ errorType: string, count: number, events: number }>>([])
+const topCulprits = state<Array<{ culprit: string, count: number, events: number }>>([])
+const activityBuckets = state<Array<{ bucket: string, count: number }>>([])
+const issues = state<BugIssue[]>([])
+const usage = state<DesktopUsageMeter[]>([])
 
 const statusFilter = state(String(readPref('bughq:defaultStatus', 'unresolved')))
 const levelFilter = state('all')
@@ -55,8 +59,8 @@ const sortBy = state(String(readPref('bughq:defaultSort', 'recent')))
 const autoRefresh = state(Boolean(readPref('bughq:autoRefresh', true)))
 const refreshIntervalSec = state(Number(readPref('bughq:refreshInterval', 45)) || 45)
 
-const selectedIssue = state(null)
-const selectedEvents = state([])
+const selectedIssue = state<BugIssue | null>(null)
+const selectedEvents = state<Record<string, unknown>[]>([])
 const selectedEventIndex = state(0)
 const loadingDetail = state(false)
 const triageBusy = state(false)
@@ -68,7 +72,7 @@ const formProject = state('')
 const formKey = state('')
 const savingConfig = state(false)
 const configError = state('')
-const connectFlow = state(null)
+const connectFlow = state<DesktopConnectFlow | null>(null)
 
 const clearToastTimer = useTimeout(() => toastText.set(''), 2200)
 clearToastTimer.stop()
@@ -170,17 +174,17 @@ const selectedIssueUrl = derived(() => {
   return `${hostUrl()}/issue/${encodeURIComponent(sel.id)}`
 })
 
-function showToast(msg) {
+function showToast(msg: string) {
   toastText.set(msg)
   clearToastTimer.start()
 }
 
-async function copyWithToast(value, label) {
+async function copyWithToast(value: string, label: string) {
   if (await copyText(value))
     showToast(`Copied ${label}`)
 }
 
-async function switchProfile(id) {
+async function switchProfile(id: string) {
   switcherOpen.set(false)
   const res = await fetch('/__desktop/profiles/select', {
     method: 'POST',
@@ -251,7 +255,7 @@ async function relaunchApp() {
   await restartToFinishUpdate()
 }
 
-function openSettings(pane) {
+function openSettings(pane = 'general') {
   void openSettingsWindow('BugHQ', { pane, channel: SETTINGS_CHANNEL })
 }
 
@@ -262,34 +266,34 @@ function toggleTheme() {
   broadcastSettingsChange(SETTINGS_CHANNEL, { type: 'appearance', appearance: next })
 }
 
-function formatNum(n) {
+function formatNum(n: unknown) {
   return Number(n || 0).toLocaleString()
 }
 
-function barHeightPct(count) {
+function barHeightPct(count: number) {
   if (!count)
     return '4%'
   return `${Math.max(10, Math.round((count / maxBucket()) * 100))}%`
 }
 
-function typeWidthPct(events) {
+function typeWidthPct(events: number) {
   return `${Math.max(6, Math.round((events / maxTypeEvents()) * 100))}%`
 }
 
-function usagePercent(meter) {
+function usagePercent(meter: DesktopUsageMeter) {
   if (!meter || !meter.limit)
     return 0
   return Math.min(100, Math.round((meter.used / meter.limit) * 100))
 }
 
-function stepSelectedEvent(delta) {
+function stepSelectedEvent(delta: number) {
   const total = normalizedSelectedEvents().length
   if (total <= 1)
     return
   selectedEventIndex.set(Math.max(0, Math.min(total - 1, selectedEventIndex() + delta)))
 }
 
-function filterIssuesByText(term) {
+function filterIssuesByText(term: string) {
   activeTab.set('issues')
   statusFilter.set('all')
   levelFilter.set('all')
@@ -326,7 +330,7 @@ async function copySelectedAiPrompt() {
   await copyWithToast(prompt, 'AI fix prompt')
 }
 
-function stepSelectedIssue(delta) {
+function stepSelectedIssue(delta: number) {
   const list = filteredIssues()
   if (list.length === 0)
     return
@@ -364,8 +368,9 @@ async function resolveAllVisible() {
     }
     const idSet = new Set(ids)
     issues.set(issues().map(item => idSet.has(item.id) ? { ...item, status: 'resolved' } : item))
-    if (selectedIssue() && idSet.has(selectedIssue().id))
-      selectedIssue.set({ ...selectedIssue(), status: 'resolved' })
+    const selected = selectedIssue()
+    if (selected && idSet.has(selected.id))
+      selectedIssue.set({ ...selected, status: 'resolved' })
     showToast(`Resolved ${ids.length} issue${ids.length === 1 ? '' : 's'}`)
   }
   finally {
@@ -373,7 +378,7 @@ async function resolveAllVisible() {
   }
 }
 
-async function inspectIssue(issue) {
+async function inspectIssue(issue: BugIssue) {
   selectedIssue.set(issue)
   selectedEvents.set([])
   selectedEventIndex.set(0)
@@ -393,7 +398,7 @@ async function inspectIssue(issue) {
   }
 }
 
-async function snoozeSelected(duration) {
+async function snoozeSelected(duration: string) {
   const sel = selectedIssue()
   if (!sel || triageBusy())
     return
@@ -420,7 +425,7 @@ async function snoozeSelected(duration) {
   }
 }
 
-async function updateSelectedStatus(nextStatus) {
+async function updateSelectedStatus(nextStatus: string) {
   const sel = selectedIssue()
   if (!sel || triageBusy())
     return
@@ -572,7 +577,7 @@ async function startBrowserConnect() {
 }
 
 useEventListener('keydown', (event) => {
-  const tag = (event.target && event.target.tagName) ? event.target.tagName.toLowerCase() : ''
+  const tag = event.target instanceof HTMLElement ? event.target.tagName.toLowerCase() : ''
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select'
   if ((event.metaKey || event.ctrlKey) && event.key === ',') {
     event.preventDefault()
@@ -589,7 +594,7 @@ useEventListener('keydown', (event) => {
   else if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === 'r') {
     event.preventDefault()
     if (selectedIssue())
-      void updateSelectedStatus(selectedIssue().status === 'resolved' ? 'unresolved' : 'resolved')
+      void updateSelectedStatus(selectedIssue()?.status === 'resolved' ? 'unresolved' : 'resolved')
   }
   else if ((event.metaKey || event.ctrlKey) && event.key === 'ArrowDown') {
     event.preventDefault()
@@ -637,9 +642,9 @@ useInterval(() => {
   }
 }, 5000)
 
-let stopDeepLink = null
-let stopSettingsSync = null
-let stopSystemAppearance = null
+let stopDeepLink: (() => void) | null = null
+let stopSettingsSync: (() => void) | null = null
+let stopSystemAppearance: (() => void) | null = null
 onMount(() => {
   theme.set(applyAppearance(readAppearance()))
   dragWindowFrom('[data-window-drag]')
@@ -981,14 +986,14 @@ onDestroy(() => {
                     @endforeach
                   </div>
                   <div class="flex gap-2 items-center">
-                    <select :value="levelFilter()" @change="levelFilter.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                    <select aria-label="Severity level" :value="levelFilter()" @change="levelFilter.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
                       <option value="all">All levels</option>
                       <option value="fatal">Fatal</option>
                       <option value="error">Error</option>
                       <option value="warning">Warning</option>
                     </select>
-                    <input type="text" data-search-input :value="searchQuery()" @input="searchQuery.set($event.target.value)" placeholder="Search title, type, file (/)..." class="px-3 h-8 w-56 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
-                    <select :value="sortBy()" @change="sortBy.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                    <input aria-label="Search" type="text" data-search-input :value="searchQuery()" @input="searchQuery.set($event.target.value)" placeholder="Search title, type, file (/)..." class="px-3 h-8 w-56 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                    <select aria-label="Sort order" :value="sortBy()" @change="sortBy.set($event.target.value)" class="px-2.5 h-8 text-xs bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">
                       <option value="recent">Sort: Last Seen</option>
                       <option value="count">Sort: Event Count</option>
                       <option value="first">Sort: Newest</option>
@@ -1047,10 +1052,10 @@ onDestroy(() => {
                   @if(connectFlow())
                     <div class="p-4 space-y-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 rounded-xl dark:border-zinc-800">
                       <div class="font-medium text-xs">Confirm this code in your browser to link BugHQ:</div>
-                      <div class="py-2 font-bold font-mono text-2xl text-center tracking-[0.25em] bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">{{ connectFlow().confirmCode }}</div>
+                      <div class="py-2 font-bold font-mono text-2xl text-center tracking-[0.25em] bg-white dark:bg-zinc-900 border border-zinc-200 rounded-lg dark:border-zinc-800">{{ connectFlow()?.confirmCode || '' }}</div>
                       <div class="flex items-center justify-between text-[11px] text-zinc-500">
                         <span>Waiting for approval...</span>
-                        <button type="button" class="underline" @click="openExternal(connectFlow().approveUrl)">Re-open browser</button>
+                        <button type="button" class="underline" @click="openExternal(connectFlow()?.approveUrl || '')">Re-open browser</button>
                       </div>
                     </div>
                   @endif
@@ -1058,7 +1063,7 @@ onDestroy(() => {
                   <div class="space-y-3">
                     <div class="space-y-1">
                       <label class="font-medium text-xs text-zinc-600 dark:text-zinc-400">BugHQ URL</label>
-                      <input type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://bughq.org" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <input aria-label="Server URL" type="text" :value="formUrl()" @input="formUrl.set($event.target.value)" placeholder="https://bughq.org" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
                     </div>
 
                     <button type="button" class="flex gap-2 items-center justify-center h-9 w-full font-medium text-white text-xs bg-rose-600 hover:bg-rose-500 rounded-lg" @click="startBrowserConnect()">
@@ -1068,8 +1073,8 @@ onDestroy(() => {
 
                     <div class="pt-3 space-y-2.5 border-t border-zinc-200 dark:border-zinc-800">
                       <label class="font-medium text-xs text-zinc-600 dark:text-zinc-400">Or enter Project ID & Read Key</label>
-                      <input type="text" :value="formProject()" @input="formProject.set($event.target.value)" placeholder="Project ID (e.g. stacks-56d0ce)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
-                      <input type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (bhq_read_...)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <input aria-label="Project name" type="text" :value="formProject()" @input="formProject.set($event.target.value)" placeholder="Project ID (e.g. stacks-56d0ce)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
+                      <input aria-label="Read key" type="password" :value="formKey()" @input="formKey.set($event.target.value)" placeholder="Read key (bhq_read_...)" class="px-3 h-9 w-full font-mono text-xs bg-white dark:bg-zinc-950 border border-zinc-200 rounded-lg dark:border-zinc-800">
                       <div class="flex gap-2 items-center">
                         <button type="button" class="flex-1 h-9 font-medium text-xs bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800" :disabled="savingConfig()" :aria-busy="savingConfig()" @click="saveManualConfig()">
                           {{ savingConfig() ? 'Verifying...' : 'Verify & Save' }}
@@ -1138,17 +1143,17 @@ onDestroy(() => {
               <div class="flex gap-3 items-start justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-800">
                 <div class="min-w-0">
                   <div class="flex gap-2 items-center">
-                    <BugStatusBadge kind="level" :value="selectedIssue().level" />
-                    <BugStatusBadge kind="status" :value="selectedIssue().status" />
+                    <BugStatusBadge kind="level" :value="selectedIssue()?.level" />
+                    <BugStatusBadge kind="status" :value="selectedIssue()?.status" />
                   </div>
-                  <h2 class="mt-2 break-words font-semibold leading-snug text-sm">{{ selectedIssue().title }}</h2>
-                  <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate">{{ selectedIssue().culprit }}</div>
+                  <h2 class="mt-2 break-words font-semibold leading-snug text-sm">{{ selectedIssue()?.title }}</h2>
+                  <div class="mt-0.5 font-mono text-[11px] text-zinc-500 truncate">{{ selectedIssue()?.culprit }}</div>
                 </div>
                 <div class="flex gap-1.5 items-center shrink-0">
                   <button type="button" class="px-2 h-7 font-medium text-[11px] hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="copyWithToast(selectedIssueUrl(), 'issue link')">
                     Copy Link
                   </button>
-                  <button type="button" class="flex items-center justify-center shrink-0 h-7 w-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" @click="selectedIssue.set(null)">
+                  <button type="button" class="flex items-center justify-center shrink-0 h-7 w-7 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-800" aria-label="Close issue details" @click="selectedIssue.set(null)">
                     <span class="inline-block h-4 w-4 i-hugeicons-cancel-01" aria-hidden="true"></span>
                   </button>
                 </div>
@@ -1161,12 +1166,12 @@ onDestroy(() => {
                     class="flex-1 h-8 font-semibold text-white text-xs bg-rose-600 hover:bg-rose-500 rounded-lg"
                     :disabled="triageBusy()"
                     :aria-busy="triageBusy()"
-                    @click="updateSelectedStatus(selectedIssue().status === 'resolved' ? 'unresolved' : 'resolved')"
+                    @click="updateSelectedStatus(selectedIssue()?.status === 'resolved' ? 'unresolved' : 'resolved')"
                   >
-                    {{ triageBusy() ? 'Updating...' : (selectedIssue().status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue') }}
+                    {{ triageBusy() ? 'Updating...' : (selectedIssue()?.status === 'resolved' ? 'Reopen Issue' : 'Resolve Issue') }}
                   </button>
                   <button
-                    :if="selectedIssue().status !== 'ignored'"
+                    :if="selectedIssue()?.status !== 'ignored'"
                     type="button"
                     class="px-2.5 h-8 font-medium text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800"
                     :disabled="triageBusy()"
@@ -1176,7 +1181,7 @@ onDestroy(() => {
                     Snooze 1d
                   </button>
                   <button
-                    :if="selectedIssue().status !== 'ignored'"
+                    :if="selectedIssue()?.status !== 'ignored'"
                     type="button"
                     class="px-3 h-8 font-medium text-xs hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-lg dark:border-zinc-800"
                     :disabled="triageBusy()"
@@ -1208,8 +1213,8 @@ onDestroy(() => {
 
                 <BugStackTrace
                   :stack="topSelectedStack()"
-                  :errorType="selectedIssue().errorType"
-                  :message="selectedIssue().title"
+                  :errorType="selectedIssue()?.errorType"
+                  :message="selectedIssue()?.title"
                   :loading="loadingDetail()"
                   :localPath="activeLocalPath()"
                 />

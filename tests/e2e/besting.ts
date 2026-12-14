@@ -1,19 +1,9 @@
-/**
- * Shared Besting E2E test helper bridge for BugHQ.
- *
- * Resolves the local `~/Code/Tools/besting` checkout when present (for live
- * upstream development), falling back to an installed `besting` package.
- */
-import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
-
-const localBestingPath = join(homedir(), 'Code/Tools/besting/packages/besting/src/index.ts')
-const mod = existsSync(localBestingPath)
-  ? await import(localBestingPath)
-  : await import('besting')
-
-export const { browse, browser, craft, findChrome, stacks, stx } = mod
+/** Published E2E helpers, shared by local runs and fresh CI checkouts. */
+// Import the specific drivers without initializing Besting's optional test runner.
+export { browse, browser, findChrome } from 'besting/browser'
+export { craft } from 'besting/craft'
+export { stacks } from 'besting/stacks'
+export { stx } from 'besting/stx'
 export type {
   Browser,
   BrowserOptions,
@@ -24,4 +14,4 @@ export type {
   CraftNodeSnapshot,
   Page,
   StacksApp,
-} from '../../../../Tools/besting/packages/besting/src/index'
+} from 'besting'

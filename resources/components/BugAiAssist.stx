@@ -6,6 +6,7 @@ export const projectSlug = $props.projectSlug ?? ''
 export const localPath = $props.localPath ?? ''
 export const issueUrl = $props.issueUrl ?? ''
 export const compact = Boolean($props.compact)
+defineClientPayload({ event, issue, issueUrl, localPath, projectName, projectSlug })
 </script>
 
 <script client>
@@ -324,7 +325,7 @@ function markdownButtonLabel(): string {
   </div>
 
   <div class="flex flex-wrap gap-1.5 items-center">
-    <button
+    <button :aria-label="promptButtonLabel()"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-semibold text-white text-xs bg-violet-600 hover:bg-violet-500 rounded-lg transition-colors"
       @click="copyPrompt()"
@@ -332,7 +333,7 @@ function markdownButtonLabel(): string {
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-copy-01" aria-hidden="true"></span>
       <span :text="promptButtonLabel()"></span>
     </button>
-    <button
+    <button :aria-label="neonButtonLabel() + ' (' + neonShortLabel() + ')'"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-semibold text-white text-xs bg-indigo-600 hover:bg-indigo-500 rounded-lg transition-colors"
       @click="runOrCopyCli('agy')"
@@ -340,7 +341,7 @@ function markdownButtonLabel(): string {
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-flash" aria-hidden="true"></span>
       <span :text="neonButtonLabel() + ' (' + neonShortLabel() + ')'"></span>
     </button>
-    <button
+    <button :aria-label="claudeButtonLabel()"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
       @click="runOrCopyCli('claude')"
@@ -348,7 +349,7 @@ function markdownButtonLabel(): string {
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
       <span :text="claudeButtonLabel()"></span>
     </button>
-    <button
+    <button :aria-label="codexButtonLabel()"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
       @click="runOrCopyCli('codex')"
@@ -356,7 +357,7 @@ function markdownButtonLabel(): string {
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-command-line" aria-hidden="true"></span>
       <span :text="codexButtonLabel()"></span>
     </button>
-    <button
+    <button :aria-label="markdownButtonLabel()"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-violet-400 transition-colors"
       @click="copyReport()"
@@ -364,7 +365,7 @@ function markdownButtonLabel(): string {
       <span class="inline-block h-3.5 w-3.5 i-hugeicons-file-01" aria-hidden="true"></span>
       <span :text="markdownButtonLabel()"></span>
     </button>
-    <button
+    <button :aria-label="crashingFileLabel()"
       :if="hasCrashingFile()"
       type="button"
       class="inline-flex gap-1.5 items-center px-2.5 h-7 font-medium text-xs text-zinc-800 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-300 rounded-lg dark:border-zinc-700 hover:border-rose-400 transition-colors"

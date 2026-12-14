@@ -438,12 +438,12 @@ async function loadData() {
   live = true
 }
 
-let __dashboardTimer: ReturnType<typeof setTimeout> | undefined
+let __dashboardTimer: ReturnType<typeof useTimeout> | undefined
 try {
   if (projectId) {
     await Promise.race([
       loadData(),
-      new Promise<never>((_, r) => { __dashboardTimer = setTimeout(() => r(new Error('timeout')), 5000) }),
+      new Promise<never>((_, r) => { __dashboardTimer = useTimeout(() => r(new Error('timeout')), 5000) }),
     ])
   }
 }
@@ -452,7 +452,7 @@ catch {
 }
 finally {
   if (__dashboardTimer)
-    clearTimeout(__dashboardTimer)
+    __dashboardTimer.stop()
 }
 
 
@@ -546,6 +546,7 @@ defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusF
 </script>
 
 <script client>
+import { useTimeout } from '@stacksjs/stx/composables/use-timer'
 // Theme lives in the store: one implementation, shared across pages, and the
 // pre-paint boot script in config/ui.ts already applied it before this ran.
 const themeStore = useStore('theme')
@@ -898,20 +899,17 @@ fetch('/api/me', { credentials: 'same-origin' })
      spills the remainder onto the page — which is exactly what the first
      attempt at this comment did. Describe the delimiters; never type them. --}}
 
-{{-- The top padding clears the fixed chrome, it is not taste. Account and Log
-     out are position:fixed at top 16px and 31px tall, so they own the page's
-     top 47px on the right — while py-10 started the content at 40, seven pixels
-     INSIDE them. Nothing showed it until the invite banner arrived: a bordered,
-     full-width panel first in the flow, whose top-right corner the second pill
-     then painted over. The header that normally sits there overlaps the same
-     band and gets away with it only because its right-hand column wraps to a
-     second line. Below 1406px viewport the chrome reaches into this column at
-     every width, so the room has to be reserved rather than hoped for.
-
-     Still two pills wide after the Upgrade pill was retired: Account took the
-     same slot at the same offset, so the reserved band is unchanged. --}}
-<div class="pb-10 pt-16 px-5 md:px-10 min-h-[100dvh]">
+<div class="pb-10 pt-5 px-5 md:px-10 min-h-[100dvh]">
   <div class="mx-auto max-w-5xl">
+    @if (user)
+      <nav class="flex gap-2 items-center justify-end mb-6" aria-label="Account">
+        <StxLink to="/account" class="chrome-account chrome-btn" aria-label="Account settings" title="{{ user.email || 'Account settings' }}">
+          <span class="inline-flex items-center justify-center shrink-0 h-7 w-7 font-semibold text-xs text-accent bg-accent-soft rounded-full" aria-hidden="true">{{ (user.email || 'A').slice(0, 1).toUpperCase() }}</span>
+          Account
+        </StxLink>
+        <button type="button" @click="signOut" class="chrome-btn chrome-logout">Log out</button>
+      </nav>
+    @endif
 
     @if (!user)
       <div id="auth-pending" class="py-24 text-center text-sm text-subtle">Loading…</div>
@@ -948,8 +946,8 @@ fetch('/api/me', { credentials: 'same-origin' })
 
     @if (projectId)
     <header class="flex flex-wrap gap-5 items-end justify-between mb-10">
-      <div class="flex gap-3 items-center dashboard-appbar">
-        <StxLink to="/projects" class="wordmark-link"><h1 class="leading-none text-2xl md:text-[28px] wordmark">bughq</h1></StxLink>
+      <div class="gap-3 items-center dashboard-appbar md:flex">
+        <StxLink to="/projects" class="wordmark-link"><h1 class="leading-none inline-flex gap-2 items-center whitespace-nowrap text-2xl md:text-[28px] wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">BugHQ</h1></StxLink>
         <div class="dashboard-project-switcher">
           @if (projects.length > 1)
             {{-- data-target is a precomputed string, not a call. Written as an
@@ -1018,7 +1016,7 @@ fetch('/api/me', { credentials: 'same-origin' })
         @endforeach
         <DateRangePicker :summary="rangeLabel" :active="isCustom" />
         @if (issues.length > 0)
-          <button type="button" @click="copyDashboardDigest"
+          <button type="button" @click="copyDashboardDigest" aria-label="Copy issues digest"
              class="px-3 py-1.5 font-medium text-muted text-xs border border-line mono pill"
              :text="digestCopied() ? 'Digest Copied' : 'Copy Digest'"></button>
         @endif
@@ -1283,7 +1281,7 @@ fetch('/api/me', { credentials: 'same-origin' })
     @endif
     @else
       <div class="py-20 text-center">
-        <StxLink to="/projects" class="wordmark-link"><h1 class="mb-3 text-2xl wordmark">bughq</h1></StxLink>
+        <StxLink to="/projects" class="wordmark-link"><h1 class="inline-flex gap-2 items-center mb-3 text-2xl wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">BugHQ</h1></StxLink>
         {{-- Two whole sentences rather than one with a swappable clause. The
              word "above" is only true while a banner is up there, and Dismiss
              takes them down one at a time without declining anything — so the
@@ -1296,24 +1294,6 @@ fetch('/api/me', { credentials: 'same-origin' })
       </div>
     @endif
 
-    {{-- Fixed chrome. Markup rather than createElement, which means it belongs
-         to the fragment and leaves with it on a swap - no stale-node cleanup,
-         no re-appending on every visit. Both are position:fixed, so sitting
-         here in the tree does not affect where they paint.
-
-         The plan pill used to sit in the Account slot: an accent Upgrade button
-         for free users, a Pro badge for subscribers. Both are gone. A billing
-         CTA pinned to the surface you stare at all day is an ad for our own
-         product wearing the costume of a control, and the plan is not something
-         you change from a triage view. It is account state, so it lives with the
-         rest of the account.
-
-         Account is also what makes that page reachable at all — /account was
-         orphaned, linked from nowhere, and the Upgrade pill was the only route
-         into anything plan-shaped. Removing the pill without this link would
-         have made the plan unmanageable rather than relocated. --}}
-    <StxLink to="/account" class="chrome-account chrome-btn">Account</StxLink>
-    <button @click="signOut" class="chrome-btn chrome-logout">Log out</button>
     @endif
 
     <footer class="mt-12 text-center text-subtle text-xs">
