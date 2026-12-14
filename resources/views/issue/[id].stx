@@ -1,5 +1,10 @@
 <script server>
+import { platformLabel } from '../../../app/Errors/native'
+import { sessionUser } from '../../../app/Support/access'
+import { highlightCode, highlightJson } from '../../../app/Support/highlight'
 import { withQueryTimeout } from '../../../app/Support/query-timeout'
+import { buildCurlReplayCommand, parseStackTrace } from '../../functions/bughq-issues'
+
 // bughq issue detail. Reads one Issue + its recent ErrorEvents from Postgres
 // via db.unsafe (parameterized, schema-independent). Served at `/issue/{id}`.
 //
@@ -58,36 +63,20 @@ const routeParams = typeof requestContext !== 'undefined' && requestContext.para
 if (!issueId && routeParams.id)
   issueId = String(routeParams.id)
 
-// Authenticate + owner-scope: an issue is only visible to the owner of the
-// project it belongs to, so no tenant can read another's issue by id.
-const token = (typeof requestContext !== 'undefined' && requestContext.cookie && requestContext.cookie('auth-token')) || ''
-/**
- * The two fields this page reads off the signed-in user, and nothing more.
- * Annotated rather than inferred because `user` is read inside loadData(): a
- * `let user = null` assigned only from within a nested function is an implicit
- * `any` there, not a shape. The framework's own UserModel is not a name a script
- * block can reach — no value imports, and the checker sees only types/*.d.ts.
- */
+// Keep the cookie off the client bridge. Only a full session can load an issue.
+const __token = (typeof requestContext !== 'undefined' && requestContext.cookie && requestContext.cookie('auth-token')) || ''
 interface Viewer {
   id: number | string
   email: string | null
 }
-let user: Viewer | null = null
-if (token) {
-  try {
-    const { sessionUser } = await import('../../../app/Support/access')
-    // A full model instance in, the fields this file uses out.
-    user = (await sessionUser(token)) as unknown as Viewer
-  }
-  catch { user = null }
-}
+const user: Viewer | null = __token ? await sessionUser(__token) : null
 
 // A cookie that no longer authenticates is a dead session, not a missing issue.
 // Without this the page fell through to the not-found branch and told the user
 // "No issue matches <id>" — so an alert-email deep link opened weeks later read
 // as "we lost your error" rather than "sign in again". The token itself is the
 // evidence: it was sent, and it did not resolve to anyone.
-const sessionExpired = Boolean(token) && !user
+const sessionExpired = Boolean(__token) && !user
 
 let issue: Issue | null = null
 let events: ErrorEvent[] = []
@@ -282,17 +271,8 @@ const status = issue?.status || 'unresolved'
 const isResolved = status === 'resolved'
 const isIgnored = status === 'ignored'
 
-// --- stack trace parsing (the centerpiece) ---------------------------------
-// Turns the stored stack STRING into structured exceptions + frames so the UI
-// can render Sentry-style: app frames highlighted, vendor frames collapsed,
-// `Caused by:` chains as their own sections. Handles both the JS shape
-// (`at fn (url:line:col)`) and the PHP shape (`at fn (file:line)`).
-// Vendor/system = third-party code the app author can't fix. `webpack-internal`
-// / `webpack://` are the bundler's representation of the app's OWN source, so
-// they are app frames unless the path itself is under node_modules.
-function isVendor(file: string | null): boolean {
-  return /node_modules|node:internal|[\\/]vendor[\\/]|\.pantry[\\/]|[\\/]\.next[\\/]server/i.test(String(file || ''))
-}
+// Keep trace parsing in the shared TypeScript helper. Regex literals inside
+// this view confused the stx script scanner, hiding later imports and bindings.
 function shortPath(file: string | null): { base: string, dir: string } {
   if (!file) return { base: '', dir: '' }
   const clean = String(file).replace(/[?#].*$/, '')
@@ -301,26 +281,6 @@ function shortPath(file: string | null): { base: string, dir: string } {
   const dir = idx >= 0 ? clean.slice(0, idx + 1) : ''
   return { base: base || clean, dir }
 }
-function cleanFile(file: string): string {
-  return String(file).replace(/^webpack-internal:\/\/\//, '').replace(/^webpack:\/\/\/?(_N_E\/)?/, '').replace(/^\.\//, '')
-}
-function parseLocation(loc: string): { file: string, line: string | null, col: string | null } {
-  const m = String(loc).match(/^(.*?):(\d+)(?::(\d+))?$/)
-  if (m) return { file: m[1], line: m[2], col: m[3] || null }
-  return { file: String(loc), line: null, col: null }
-}
-function makeFrame(func: string, loc: string): ParsedFrame {
-  const { file, line, col } = parseLocation(loc)
-  const cleaned = cleanFile(file)
-  const { base, dir } = shortPath(cleaned)
-  const cleanFunc = String(func || '').replace(/^\{|\}$/g, '').trim() || '<anonymous>'
-  return { func: cleanFunc, file: cleaned, base, dir, line, col, isApp: !!file && !isVendor(file) }
-}
-/**
- * A frame plus the one flag this page adds after the fact. Which frame crashed
- * is only knowable once every group is parsed, so it is not something makeFrame
- * can return and not part of the ambient StackFrame.
- */
 interface ParsedFrame extends StackFrame {
   isCrash?: boolean
   file?: string
@@ -350,87 +310,21 @@ interface ParsedException {
   appCount: number
   systemCount: number
 }
-// fbType/fbMsg come off `issue`/`latest`, either of which can be absent — hence
-// undefined as well as the columns' own null.
-function parseStack(stackStr: string, fbType: string | null | undefined, fbMsg: string | null | undefined): ParsedException[] {
-  const groups: ParsedException[] = []
-  let cur: ParsedException | null = null
-  // Returns the group rather than assigning `cur` itself. An assignment made
-  // inside this closure is invisible to the checker, which then reads every
-  // later `cur.frames` as a use of the `null` cur was declared with — and the
-  // trailing-message branch below as unreachable.
-  const pushHeader = (text: string, isCause: boolean): ParsedException => {
-    const idx = text.indexOf(': ')
-    const type = idx === -1 ? text.trim() : text.slice(0, idx).trim()
-    const message = idx === -1 ? '' : text.slice(idx + 2).trim()
-    const group: ParsedException = {
-      type: type || (fbType || 'Error'),
-      message,
-      isCause,
-      frames: [],
-      // Filled in by the grouping pass below, for every group.
-      segments: [],
-      appCount: 0,
-      systemCount: 0,
+// Group adjacent vendor frames behind a single expander on the web.
+function groupFrames(frames: ParsedFrame[]): FrameSegment[] {
+  const segments: FrameSegment[] = []
+  for (const fr of frames) {
+    if (fr.isApp) segments.push({ kind: 'app', frame: fr, frames: [] })
+    else {
+      const last = segments[segments.length - 1]
+      if (last && last.kind === 'system') last.frames.push(fr)
+      else segments.push({ kind: 'system', frame: null, frames: [fr] })
     }
-    groups.push(group)
-    return group
   }
-  const ensure = (): ParsedException => cur ?? pushHeader(`${fbType || 'Error'}: ${fbMsg || ''}`, false)
-  let pendingGoFunc = ''
-  let lastWasPythonFrame = false
-  for (const raw of String(stackStr || '').split('\n')) {
-    const line = raw.replace(/\s+$/, '')
-    if (!line.trim()) {
-      pendingGoFunc = ''
-      lastWasPythonFrame = false
-      continue
-    }
-    if (/^Traceback \(most recent call last\):$/i.test(line.trim()))
-      continue
-    const cause = line.match(/^Caused by:\s*(.*)$/i)
-    if (cause) { cur = pushHeader(cause[1], true); pendingGoFunc = ''; lastWasPythonFrame = false; continue }
-    const pyFrame = line.match(/^\s*File "([^"]+)", line (\d+)(?:, in (.+))?$/)
-    if (pyFrame) { cur = ensure(); cur.frames.push(makeFrame(pyFrame[3] || '<module>', `${pyFrame[1]}:${pyFrame[2]}`)); lastWasPythonFrame = true; continue }
-    const phpFrame = line.match(/^\s*#\d+\s+([^(\s]+)\((\d+)\):\s*(.+)$/)
-    if (phpFrame) { cur = ensure(); cur.frames.push(makeFrame(phpFrame[3], `${phpFrame[1]}:${phpFrame[2]}`)); lastWasPythonFrame = false; continue }
-    const swiftFrame = line.match(/^\s*\d+\s+\S+\s+0x[0-9a-f]+\s+(.+?)(?:\s+\+\s+\d+)?\s+\(([^:()\s]+:\d+(?::\d+)?)\)\s*$/i)
-    if (swiftFrame) { cur = ensure(); cur.frames.push(makeFrame(swiftFrame[1], swiftFrame[2])); lastWasPythonFrame = false; continue }
-    const goFile = line.match(/^\s+([^\s:]+\.go):(\d+)(?:\s+\+0x[0-9a-f]+)?$/i)
-    if (goFile) { cur = ensure(); cur.frames.push(makeFrame(pendingGoFunc || '<go>', `${goFile[1]}:${goFile[2]}`)); pendingGoFunc = ''; lastWasPythonFrame = false; continue }
-    const atParen = line.match(/^\s*at\s+(.*?)\s+\((.+)\)\s*$/)
-    if (atParen) { cur = ensure(); cur.frames.push(makeFrame(atParen[1], atParen[2])); lastWasPythonFrame = false; continue }
-    const atBare = line.match(/^\s*at\s+(.+?)\s*$/)
-    if (atBare) { cur = ensure(); cur.frames.push(makeFrame('', atBare[1])); lastWasPythonFrame = false; continue }
-    const ffox = line.match(/^\s*(.+?)@(.+?)\s*$/)
-    if (ffox && cur) { cur.frames.push(makeFrame(ffox[1], ffox[2])); lastWasPythonFrame = false; continue }
-    if (/^[a-zA-Z0-9_./*-]+\([^)]*\)$/.test(line.trim())) { pendingGoFunc = line.trim(); continue }
-    if (lastWasPythonFrame && /^\s{4,}/.test(line)) { lastWasPythonFrame = false; continue }
-    lastWasPythonFrame = false
-    if (!cur) cur = pushHeader(line.trim(), false)
-    else if (cur.frames.length === 0) cur.message = (cur.message ? `${cur.message} ` : '') + line.trim()
-  }
-  // Group consecutive vendor frames so they collapse into one expander.
-  for (const g of groups) {
-    const segs: FrameSegment[] = []
-    for (const fr of g.frames) {
-      if (fr.isApp) {
-        segs.push({ kind: 'app', frame: fr, frames: [] })
-      }
-      else {
-        const last = segs[segs.length - 1]
-        if (last && last.kind === 'system') last.frames.push(fr)
-        else segs.push({ kind: 'system', frame: null, frames: [fr] })
-      }
-    }
-    g.segments = segs
-    g.appCount = g.frames.filter(f => f.isApp).length
-    g.systemCount = g.frames.length - g.appCount
-  }
-  if (groups[0] && groups[0].frames[0]) groups[0].frames[0].isCrash = true
-  return groups
+  return segments
 }
-const parsedExceptions = stack ? parseStack(stack, issue?.error_type, latest?.message || issue?.title) : []
+const parsedExceptions: ParsedException[] = parseStackTrace(stack, issue?.error_type, latest?.message || issue?.title)
+  .map(group => ({ ...group, segments: groupFrames(group.frames) }))
 
 // --- rich metadata bundle --------------------------------------------------
 const userCtx = latest ? parseJson(latest.user_context) : null
@@ -502,15 +396,7 @@ function nativeFrame(f: NativeWireFrame): ParsedFrame {
 }
 function nativeGroup(type: string, message: string, isCause: boolean, frames: NativeWireFrame[]): ParsedException {
   const parsed = frames.map(nativeFrame)
-  const segments: FrameSegment[] = []
-  for (const fr of parsed) {
-    if (fr.isApp) segments.push({ kind: 'app', frame: fr, frames: [] })
-    else {
-      const last = segments[segments.length - 1]
-      if (last && last.kind === 'system') last.frames.push(fr)
-      else segments.push({ kind: 'system', frame: null, frames: [fr] })
-    }
-  }
+  const segments = groupFrames(parsed)
   const appCount = parsed.filter(f => f.isApp).length
   return { type, message, isCause, frames: parsed, segments, appCount, systemCount: parsed.length - appCount }
 }
@@ -531,7 +417,6 @@ const exceptions = nativeExceptions ?? parsedExceptions
 // Binaries or releases whose symbols were not uploaded when this event came in.
 const missingSymbols: string[] = isBundle && Array.isArray(rawMeta.symbolication?.missing) ? rawMeta.symbolication.missing.map(String) : []
 const platform = isBundle && typeof rawMeta.platform === 'string' ? rawMeta.platform : null
-const { platformLabel } = await import('../../../app/Errors/native')
 // A JavaScript stack is missing sourcemaps; a native one, dSYM symbols or an R8
 // mapping. The two are uploaded differently, so the hint links to the right page.
 const missingSourcemaps = missingSymbols.some(m => m.startsWith('sourcemap for '))
@@ -634,8 +519,6 @@ const statRows = issue ? [
 const lastSeenAgo = issue ? fromNow(issue.last_seen) : ''
 const firstSeenAgo = issue ? fromNow(issue.first_seen) : ''
 
-const { highlightCode, highlightJson } = await import('../../../app/Support/highlight')
-const { buildCurlReplayCommand } = await import('../../../resources/functions/bughq-issues')
 const rawStackHtml = stack ? await highlightCode(stack, 'stacktrace') : ''
 const extraHtml = extra ? await highlightJson(extra) : ''
 const curlCommand = latest
@@ -882,7 +765,7 @@ function copyStack() {
       </div>
     </div>
 
-    @if (sessionExpired)
+    @if (live && sessionExpired)
       <div class="px-5 py-16 text-center card">
         <i class="inline-block mb-4 h-8 w-8 text-subtle i-hugeicons-lock-key" aria-hidden="true"></i>
         <h1 class="mb-2 font-semibold text-2xl">Your session expired</h1>
