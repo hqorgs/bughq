@@ -1,4 +1,5 @@
 <script server>
+import { withQueryTimeout } from '../../app/Support/query-timeout'
 // bughq issues dashboard. Authenticates the current user from the HttpOnly
 // `auth-token` session cookie (set server-side at login/register), loads THEIR
 // projects owner-scoped, and renders the active one (from ?project=, else the first).
@@ -438,21 +439,12 @@ async function loadData() {
   live = true
 }
 
-let __dashboardTimer: ReturnType<typeof useTimeout> | undefined
 try {
-  if (projectId) {
-    await Promise.race([
-      loadData(),
-      new Promise<never>((_, r) => { __dashboardTimer = useTimeout(() => r(new Error('timeout')), 5000) }),
-    ])
-  }
+  if (projectId)
+    await withQueryTimeout(loadData())
 }
 catch {
   live = false
-}
-finally {
-  if (__dashboardTimer)
-    __dashboardTimer.stop()
 }
 
 

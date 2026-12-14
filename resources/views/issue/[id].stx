@@ -1,4 +1,5 @@
 <script server>
+import { withQueryTimeout } from '../../../app/Support/query-timeout'
 // bughq issue detail. Reads one Issue + its recent ErrorEvents from Postgres
 // via db.unsafe (parameterized, schema-independent). Served at `/issue/{id}`.
 //
@@ -175,14 +176,8 @@ async function loadData(): Promise<IssueData> {
 }
 
 let selectedEvent: ErrorEvent | null = null
-let __issueTimer: ReturnType<typeof useTimeout> | undefined
 try {
-  // `never` because the timeout only ever rejects — it has no value to race
-  // with, and left un-annotated it widened the race's result to `unknown`.
-  const data = await Promise.race([
-    loadData(),
-    new Promise<never>((_, r) => { __issueTimer = useTimeout(() => r(new Error('timeout')), 5000) }),
-  ])
+  const data = await withQueryTimeout(loadData())
   issue = data.issue
   events = data.events
   selectedEvent = data.selectedEvent
@@ -190,10 +185,6 @@ try {
 }
 catch {
   live = false
-}
-finally {
-  if (__issueTimer)
-    __issueTimer.stop()
 }
 
 const projectId = issue?.project_id || 'demo'
@@ -675,7 +666,6 @@ defineClientPayload({ stack, projectId, issueId, crashFile, crashLine, crashCol,
 </script>
 
 <script client>
-import { useTimeout } from '@stacksjs/stx/composables/use-timer'
 // Theme lives in the store: one implementation, shared across pages, and the
 // pre-paint boot script in config/ui.ts already applied it before this ran.
 const themeStore = useStore('theme')
