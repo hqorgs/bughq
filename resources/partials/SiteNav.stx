@@ -24,9 +24,9 @@ const signedIn = (() => {
      and reuse bughq's existing design tokens so the nav matches the whole site. -->
 <nav class="nav">
   <div class="nav-inner shell">
-    <StxLink class="brand" to="/" aria-label="bughq home">
-      <span class="brand-mark" aria-hidden="true">b</span>
-      <span class="brand-name">bughq</span>
+    <StxLink class="brand" to="/" aria-label="BugHQ home">
+      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
+      <span class="brand-name">BugHQ</span>
     </StxLink>
 
     <div class="nav-links" aria-label="Primary navigation">

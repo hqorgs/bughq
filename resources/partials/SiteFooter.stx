@@ -81,9 +81,9 @@ const signedIn = (() => {
   </div>
 
   <div class="footer-bottom">
-    <StxLink class="brand" to="/" aria-label="bughq home">
-      <span class="brand-mark" aria-hidden="true">b</span>
-      <span class="brand-name">bughq</span>
+    <StxLink class="brand" to="/" aria-label="BugHQ home">
+      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
+      <span class="brand-name">BugHQ</span>
     </StxLink>
     <span>Open source error tracking, built on Stacks and Postgres.</span>
   </div>

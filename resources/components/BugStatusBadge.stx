@@ -1,6 +1,7 @@
 <script server>
 export const kind = $props.kind === 'status' ? 'status' : 'level'
 export const value = $props.value ?? (kind === 'status' ? 'unresolved' : 'error')
+defineClientPayload({ kind, value })
 </script>
 
 <script client>

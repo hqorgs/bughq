@@ -20,7 +20,6 @@ import {
   codesignArgs,
   findDevelopmentIdentity,
   loadWebviewDesktop,
-  plistValue,
   probeCraftFlags,
   renderInfoPlist,
   webviewManifest,
@@ -401,15 +400,15 @@ if (config.icon) {
 
 // 7. Write Info.plist
 const bundleId = config.macos?.bundleId ?? config.appId
-const extras: Record<string, string> = {}
+const extras: Record<string, unknown> = { LSMinimumSystemVersion: config.macos?.minimumSystemVersion ?? '15.0' }
 if (config.urlSchemes?.length) {
-  extras.CFBundleURLTypes = plistValue([{
+  extras.CFBundleURLTypes = [{
     CFBundleURLName: bundleId,
     CFBundleURLSchemes: config.urlSchemes,
-  }])
+  }]
 }
 if (config.macos?.category)
-  extras.LSApplicationCategoryType = plistValue(config.macos.category)
+  extras.LSApplicationCategoryType = config.macos.category
 
 const plist = renderInfoPlist({
   appName: config.appName,
@@ -417,10 +416,9 @@ const plist = renderInfoPlist({
   bundleId,
   version: config.version,
   buildNumber: config.buildNumber,
-  minimumSystemVersion: config.macos?.minimumSystemVersion ?? '15.0',
-  icon: iconBuilt ? 'AppIcon' : undefined,
-  localServer: true,
-  extraEntries: extras,
+  iconFile: iconBuilt ? 'AppIcon.icns' : undefined,
+  ownsLauncher: true,
+  declared: extras,
 })
 writeFileSync(join(contents, 'Info.plist'), plist.xml)
 

@@ -4,6 +4,7 @@ export const errorType = $props.errorType ?? 'Error'
 export const message = $props.message ?? ''
 export const loading = Boolean($props.loading)
 export const localPath = $props.localPath ?? ''
+defineClientPayload({ errorType, loading, localPath, message, stack })
 </script>
 
 <script client>
@@ -519,21 +520,21 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <span :if="allFrames().length > 0" class="text-[11px] text-zinc-400 dark:text-zinc-500" :text="appFrameCount() + ' app / ' + allFrames().length + ' total'"></span>
     </div>
     <div class="flex gap-1.5 items-center">
-      <button
+      <button :aria-label="showAllFrames() ? 'App only' : ('+' + systemFrameCount() + ' system')"
         :if="systemFrameCount() > 0 && !showRaw()"
         type="button"
         class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
         @click="showAllFrames.set(!showAllFrames())"
         :text="showAllFrames() ? 'App only' : ('+' + systemFrameCount() + ' system')"
       ></button>
-      <button
+      <button :aria-label="showRaw() ? 'Frames' : 'Raw'"
         :if="propStack()"
         type="button"
         class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
         @click="showRaw.set(!showRaw())"
         :text="showRaw() ? 'Frames' : 'Raw'"
       ></button>
-      <button
+      <button :aria-label="copied() ? 'Copied' : 'Copy'"
         :if="propStack()"
         type="button"
         class="px-2 h-6 font-semibold text-[11px] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
@@ -551,19 +552,19 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <span class="shrink-0 px-1.5 py-0.5 font-bold font-mono text-[9px] text-zinc-500 uppercase bg-zinc-200/70 dark:bg-zinc-800 rounded" :text="snippet()?.language || 'code'"></span>
       </div>
       <div class="flex gap-1.5 items-center shrink-0">
-        <button
+        <button :aria-label="copiedSnippet() ? 'Copied' : 'Copy'"
           type="button"
           class="px-2 h-6 font-medium text-[10px] text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
           @click="copySnippet()"
           :text="copiedSnippet() ? 'Copied' : 'Copy'"
         ></button>
-        <button
+        <button :aria-label="contextRadius() > 5 ? 'Less' : '±12 lines'"
           type="button"
           class="px-2 h-6 font-mono text-[10px] text-zinc-600 dark:text-zinc-300 bg-white dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
           @click="toggleContextRadius()"
           :text="contextRadius() > 5 ? 'Less' : '±12 lines'"
         ></button>
-        <button
+        <button :aria-label="'Open in ' + activeEditorLabel()"
           type="button"
           class="inline-flex gap-1 items-center shrink-0 px-2 h-6 font-semibold text-[11px] text-white bg-orange-600 hover:bg-orange-500 rounded-md transition-colors"
           @click="openFrame(activeFrame())"
@@ -575,7 +576,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </div>
     <div :if="snippet()?.blame || snippet()?.git" class="flex flex-wrap gap-2 items-center px-3 py-1 text-[11px] bg-violet-500/10 border-b border-zinc-200 dark:border-zinc-800">
       <span class="inline-block shrink-0 h-3 w-3 text-violet-500 i-hugeicons-git-commit" aria-hidden="true"></span>
-      <button
+      <button :aria-label="copiedBlame() ? 'Copied git show' : (snippet()?.blame?.shortHash || '')"
         :if="snippet()?.blame?.shortHash"
         type="button"
         class="shrink-0 p-0 font-bold font-mono text-violet-600 dark:text-violet-400 hover:underline bg-transparent border-0 cursor-pointer"
@@ -584,7 +585,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       ></button>
       <span :if="snippet()?.blame?.author" class="shrink-0 font-medium text-zinc-700 dark:text-zinc-200" :text="snippet()?.blame?.author || ''"></span>
       <span :if="snippet()?.blame?.summary" class="flex-1 text-zinc-500 truncate dark:text-zinc-400" :text="snippet()?.blame?.summary || ''"></span>
-      <button
+      <button :aria-label="commitDiffOpen() ? 'Hide diff' : 'Diff'"
         :if="snippet()?.blame?.hash && snippet()?.blame?.shortHash !== 'local'"
         type="button"
         class="shrink-0 px-1.5 py-0.5 font-semibold text-[10px] border rounded transition-colors"
@@ -646,7 +647,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         class="flex gap-2 items-center justify-between px-3 py-2 hover:bg-zinc-50 dark:hover:bg-zinc-900/80 transition-colors"
         :class="activeFrame()?.key === fr.key ? 'bg-orange-500/10' : (fr.isCrash ? 'bg-rose-500/10' : '')"
       >
-        <button
+        <button :aria-label="fr.func"
           type="button"
           class="flex-1 p-0 min-w-0 text-left bg-transparent border-0 cursor-pointer"
           @click="selectOrOpenFrame(fr)"

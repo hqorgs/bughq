@@ -317,7 +317,7 @@ fetch('/api/me', { credentials: 'same-origin' })
 
 <div class="min-h-[100dvh]">
   <header class="flex items-center justify-between mx-auto px-5 md:px-6 h-16 max-w-3xl">
-    <StxLink to="/" class="text-lg wordmark">bughq</StxLink>
+    <StxLink to="/" class="text-lg wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">BugHQ</StxLink>
     <div class="flex gap-2.5 items-center">
       {{-- Bound, not branched: this page has no server auth block, so the viewer
            only exists once /api/me answers. user() is null until then and a 401

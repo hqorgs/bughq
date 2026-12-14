@@ -4,6 +4,7 @@ export const event = $props.event ?? null
 export const events = Array.isArray($props.events) ? $props.events : []
 export const onSelectEvent = typeof $props.onSelectEvent === 'function' ? $props.onSelectEvent : null
 export const onFilterQuery = typeof $props.onFilterQuery === 'function' ? $props.onFilterQuery : null
+defineClientPayload({ event, events, issue, onFilterQuery, onSelectEvent })
 </script>
 
 <script client>
@@ -301,7 +302,7 @@ function selectRecentEvent(ev: { id?: string }): void {
       :style="'background: ' + (velocityBadge()?.softBg || '#e11d4822') + '; color: ' + (velocityBadge()?.color || '#e11d48')"
       :text="velocityBadge()?.label || ''"
     ></span>
-    <button
+    <button :aria-label="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)"
       :if="propIssue()?.id"
       type="button"
       class="inline-flex gap-1 items-center px-2 py-0.5 font-mono text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700"
@@ -310,7 +311,7 @@ function selectRecentEvent(ev: { id?: string }): void {
       <span class="text-zinc-500">ID:</span>
       <span :class="copiedField() === 'issueId' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === 'issueId' ? 'Copied' : String(propIssue()?.id || '').slice(0, 12)"></span>
     </button>
-    <button
+    <button :aria-label="copiedField() === 'eventId' ? 'Copied' : String(propEvent()?.id || '').slice(0, 12)"
       :if="propEvent()?.id"
       type="button"
       class="inline-flex gap-1 items-center px-2 py-0.5 font-mono text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700"
@@ -319,7 +320,7 @@ function selectRecentEvent(ev: { id?: string }): void {
       <span class="text-zinc-500">Event:</span>
       <span :class="copiedField() === 'eventId' ? 'text-emerald-600 dark:text-emerald-400 font-semibold' : ''" :text="copiedField() === 'eventId' ? 'Copied' : String(propEvent()?.id || '').slice(0, 12)"></span>
     </button>
-    <button
+    <button :aria-label="copiedField() === 'curl' ? 'cURL Copied' : 'Copy cURL'"
       :if="curlCommand()"
       type="button"
       class="inline-flex gap-1 items-center px-2 py-0.5 font-medium text-[11px] bg-zinc-50 dark:bg-zinc-900 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-full dark:border-zinc-700"
@@ -363,7 +364,7 @@ function selectRecentEvent(ev: { id?: string }): void {
   </div>
 
   <div :if="context().tags.length > 0" class="flex flex-wrap gap-1.5">
-    <button
+    <button :aria-label="tag.key + ':'"
       :for="tag in context().tags"
       :key="tag.key"
       type="button"
@@ -379,7 +380,7 @@ function selectRecentEvent(ev: { id?: string }): void {
     <div class="flex flex-wrap gap-1.5 items-center justify-between">
       <div class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase" :text="'Breadcrumbs (' + filteredBreadcrumbs().length + ')'"></div>
       <div :if="breadcrumbCategories().length > 2" class="flex flex-wrap gap-1">
-        <button
+        <button :aria-label="cat"
           :for="cat in breadcrumbCategories()"
           :key="cat"
           type="button"
@@ -403,13 +404,13 @@ function selectRecentEvent(ev: { id?: string }): void {
     <div class="flex gap-2 items-center justify-between">
       <span class="font-semibold text-[11px] text-zinc-500 tracking-wide uppercase">Event payload JSON</span>
       <div class="flex gap-1.5 items-center">
-        <button
+        <button :aria-label="copiedField() === 'json' ? 'Copied' : 'Copy JSON'"
           type="button"
           class="px-2 h-6 font-medium text-[11px] text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
           @click="copyPayloadJson()"
           :text="copiedField() === 'json' ? 'Copied' : 'Copy JSON'"
         ></button>
-        <button
+        <button :aria-label="showJson() ? 'Hide' : 'Inspect'"
           type="button"
           class="px-2 h-6 font-medium text-[11px] text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 border border-zinc-200 rounded-md dark:border-zinc-700"
           @click="showJson.set(!showJson())"

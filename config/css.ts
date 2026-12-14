@@ -865,21 +865,8 @@ function pageCss(): string {
 a.pill:hover, button.pill:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, transparent); }
 a.pill:active, button.pill:active { transform: translateY(1px); }
 select.panel { transition: border-color 0.15s ease; cursor: pointer; }
-/* Fixed chrome (Account / Log out). These used to be built with createElement
-   and positioned with an inline cssText string, which is why the position and
-   typography were split from the colors. They are ordinary markup now, so the
-   whole rule lives here. */
-.chrome-btn { position: fixed; top: 16px; z-index: 60; padding: 8px 13px; border-radius: 9px;
-  font-family: var(--sans, ui-sans-serif); font-size: 13px; line-height: 1; }
-.chrome-logout { right: 18px; font-weight: 500; cursor: pointer;
-  border: 1px solid var(--border); background: var(--panel); color: var(--text-2); transition: color 0.15s ease, border-color 0.15s ease; }
-.chrome-logout:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-/* Ghost, matching Log out rather than the accent fill the Upgrade pill used to
-   carry. It is navigation to a settings page, not a call to action, and 112px is
-   the offset that was already measured to clear Log out at this font size. */
-.chrome-account { right: 112px; font-weight: 500; text-decoration: none;
-  border: 1px solid var(--border); background: var(--panel); color: var(--text-2); transition: color 0.15s ease, border-color 0.15s ease; }
-.chrome-account:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.chrome-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 7px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); font: 500 13px/1 var(--sans, ui-sans-serif); text-decoration: none; cursor: pointer; transition: color 0.15s ease, border-color 0.15s ease; }
+.chrome-btn:hover { color: var(--text); border-color: var(--accent); }
 .reveal { opacity: 0; transform: translateY(10px); animation: reveal 0.5s cubic-bezier(0.16,1,0.3,1) forwards; }
 @keyframes reveal { to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .reveal { animation: none; opacity: 1; transform: none; } }
@@ -1238,6 +1225,40 @@ select:not([multiple]):not([size]) {
   padding-right: 2.25em !important;
   print-color-adjust: exact;
 }
+`
+
+// Shared error layout, scoped to its body class. HTTP fallback HTML is standalone.
+const ERROR_PAGE_CSS = `
+/* Standalone error shell, shared by STX pages and the HTTP error fallback. */
+.hq-error-page { box-sizing: border-box; min-height: 100dvh; margin: 0; padding: 32px 24px; background: #fafbfc; color: #17202e; font: 16px/1.6 ui-sans-serif, system-ui, sans-serif; }
+.hq-error-page * { box-sizing: border-box; }
+.hq-error-page .error-shell { max-width: 1040px; margin: 0 auto; }
+.hq-error-page .error-brand { display: inline-flex; gap: 12px; align-items: center; color: inherit; font-size: 20px; font-weight: 700; text-decoration: none; }
+.hq-error-page .error-brand img { width: 36px; height: 36px; }
+.hq-error-page main { padding: clamp(56px, 12vh, 132px) 0 64px; max-width: 650px; }
+.hq-error-page .error-code { display: inline-block; margin: 0 0 24px; padding: 4px 12px; border: 1px solid #ccd3de; border-radius: 8px; font: 600 14px/1.6 ui-monospace, monospace; }
+.hq-error-page h1 { margin: 0 0 20px; font: 650 clamp(32px, 6vw, 54px)/1.1 ui-sans-serif, system-ui, sans-serif; letter-spacing: -0.035em; text-wrap: balance; }
+.hq-error-page .error-message { max-width: 52ch; margin: 0 0 32px; color: #526074; }
+.hq-error-page .error-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.hq-error-page .error-actions a { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 1px solid #ccd3de; border-radius: 9px; color: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }
+.hq-error-page .error-actions .error-primary { border-color: #b91c48; background: #b91c48; color: #fff; }
+.hq-error-page a:hover { text-decoration: underline; text-underline-offset: 4px; }
+.hq-error-page a:focus-visible { outline: 3px solid #b91c48; outline-offset: 4px; }
+.hq-error-page footer { padding-top: 24px; border-top: 1px solid #dce1e8; color: #526074; font-size: 14px; }
+.hq-error-page footer a { color: inherit; text-underline-offset: 4px; }
+@media (prefers-color-scheme: dark) {
+  .hq-error-page { background: #10141c; color: #f1f5f9; }
+  .hq-error-page .error-message, .hq-error-page footer { color: #aebbd0; }
+  .hq-error-page .error-code, .hq-error-page .error-actions a, .hq-error-page footer { border-color: #394455; }
+  .hq-error-page a:focus-visible { outline-color: #cbd5e1; }
+}
+
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page { background: #10141c; color: #f1f5f9; }
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page :is(.error-message, footer) { color: #aebbd0; }
+:root:is([data-theme="dark"], [data-color-mode="dark"], .dark) .hq-error-page :is(.error-code, .error-actions a, footer) { border-color: #394455; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page { background: #fafbfc; color: #17202e; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page :is(.error-message, footer) { color: #526074; }
+:root:is([data-theme="light"], [data-color-mode="light"]) .hq-error-page :is(.error-code, .error-actions a, footer) { border-color: #ccd3de; }
 `
 
 export default {
@@ -2115,6 +2136,7 @@ export default {
     { getCSS: () => MARKETING },
     // Last, so it is the final word on a <select>'s arrow (see SELECT_CARET_CSS).
     { getCSS: () => SELECT_CARET_CSS },
+    { getCSS: () => ERROR_PAGE_CSS },
   ],
   preflight: true,
   minify: true,
