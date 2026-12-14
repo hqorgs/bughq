@@ -84,51 +84,51 @@ interface SectionTheme {
 const SECTION_THEMES: Record<Section, SectionTheme> = {
   overview: {
     canvasFrom: '#0C0B0C',
-    canvasVia: '#7A2621',
-    canvasTo: '#D7585E',
+    canvasVia: '#381210',
+    canvasTo: '#7A2621',
     accent: '#D7585E',
     accentSoft: '#D7585E24',
     badgeText: '#7A2621',
   },
   issues: {
-    canvasFrom: '#c2410c',
-    canvasVia: '#7c2d12',
-    canvasTo: '#381206',
-    accent: '#ea580c',
-    accentSoft: '#ea580c1e',
-    badgeText: '#7c2d12',
+    canvasFrom: '#0C0B0C',
+    canvasVia: '#5c1d1a',
+    canvasTo: '#9e3438',
+    accent: '#D7585E',
+    accentSoft: '#D7585E24',
+    badgeText: '#7A2621',
   },
   hotspots: {
-    canvasFrom: '#6d28d9',
-    canvasVia: '#4c1d95',
-    canvasTo: '#220d4a',
-    accent: '#7c3aed',
-    accentSoft: '#7c3aed1e',
-    badgeText: '#4c1d95',
+    canvasFrom: '#0C0B0C',
+    canvasVia: '#4a181c',
+    canvasTo: '#8c2d35',
+    accent: '#D7585E',
+    accentSoft: '#D7585E24',
+    badgeText: '#7A2621',
   },
   observability: {
-    canvasFrom: '#4338ca',
-    canvasVia: '#312e81',
-    canvasTo: '#1e1b4b',
-    accent: '#4f46e5',
-    accentSoft: '#4f46e51e',
-    badgeText: '#312e81',
+    canvasFrom: '#0C0B0C',
+    canvasVia: '#2b1a1c',
+    canvasTo: '#59292c',
+    accent: '#D7585E',
+    accentSoft: '#D7585E24',
+    badgeText: '#7A2621',
   },
   quotas: {
-    canvasFrom: '#0f766e',
-    canvasVia: '#115e59',
-    canvasTo: '#042f2e',
-    accent: '#0d9488',
-    accentSoft: '#0d94881e',
-    badgeText: '#115e59',
+    canvasFrom: '#0C0B0C',
+    canvasVia: '#262124',
+    canvasTo: '#4c3438',
+    accent: '#D7585E',
+    accentSoft: '#D7585E24',
+    badgeText: '#7A2621',
   },
   settings: {
-    canvasFrom: '#1d4ed8',
-    canvasVia: '#1e3a8a',
-    canvasTo: '#0f172a',
-    accent: '#2563eb',
-    accentSoft: '#2563eb1e',
-    badgeText: '#1e3a8a',
+    canvasFrom: '#0C0B0C',
+    canvasVia: '#1f1c1e',
+    canvasTo: '#3d3337',
+    accent: '#D7585E',
+    accentSoft: '#D7585E24',
+    badgeText: '#0C0B0C',
   },
 }
 
@@ -1324,8 +1324,8 @@ onMount(() => {
         :style="activeSection() === 'overview' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
         @click="switcherOpen.set(false); activeSection.set('overview')"
       >
-        <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#0C0B0C] to-[#D7585E] via-[#7A2621] rounded-[8px] shadow-sm">
-          <Icon symbol="sparkles" class="h-[14px] w-[14px]" style="color: #ffffff" />
+        <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#0C0B0C] to-[#7A2621] border rounded-[8px] shadow-sm" style="border-color: #EEB0BD33">
+          <Icon symbol="sparkles" class="h-[14px] w-[14px]" style="color: #EEB0BD" />
         </View>
         <Text class="flex-1 font-semibold text-[13px]" style="color: #ffffff" :text="'Overview'" />
         <Text class="font-medium text-[10px]" style="color: #ffffff66" :text="'⌘1'" />
@@ -1342,7 +1342,7 @@ onMount(() => {
           :style="activeSection() === 'issues' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
           @click="switcherOpen.set(false); activeSection.set('issues')"
         >
-          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#fb923c] to-[#ea580c] rounded-[8px] shadow-sm">
+          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#7A2621] to-[#D7585E] rounded-[8px] shadow-sm">
             <Icon symbol="ladybug.fill" class="h-[14px] w-[14px]" style="color: #ffffff" />
           </View>
           <Text class="flex-1 font-medium text-[13px]" style="color: #ffffff" :text="'Issues'" />
@@ -1358,7 +1358,7 @@ onMount(() => {
           :style="activeSection() === 'hotspots' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
           @click="switcherOpen.set(false); activeSection.set('hotspots')"
         >
-          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] rounded-[8px] shadow-sm">
+          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#D7585E] to-[#7A2621] rounded-[8px] shadow-sm">
             <Icon symbol="flame.fill" class="h-[14px] w-[14px]" style="color: #ffffff" />
           </View>
           <Text class="flex-1 font-medium text-[13px]" style="color: #ffffff" :text="'Hotspots'" />
@@ -1371,8 +1371,8 @@ onMount(() => {
           :style="activeSection() === 'observability' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
           @click="switcherOpen.set(false); activeSection.set('observability'); void refreshObservability()"
         >
-          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#818cf8] to-[#4f46e5] rounded-[8px] shadow-sm">
-            <Icon symbol="waveform.path.ecg" class="h-[14px] w-[14px]" style="color: #ffffff" />
+          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#EEB0BD] to-[#D7585E] rounded-[8px] shadow-sm">
+            <Icon symbol="waveform.path.ecg" class="h-[14px] w-[14px]" style="color: #0C0B0C" />
           </View>
           <Text class="flex-1 font-medium text-[13px]" style="color: #ffffff" :text="'Observability'" />
           <Text class="font-medium text-[10px]" style="color: #ffffff66" :text="'⌘4'" />
@@ -1384,8 +1384,8 @@ onMount(() => {
           :style="activeSection() === 'quotas' ? 'background-color: #ffffff2e' : 'background-color: transparent'"
           @click="switcherOpen.set(false); activeSection.set('quotas')"
         >
-          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#2dd4bf] to-[#0d9488] rounded-[8px] shadow-sm">
-            <Icon symbol="gauge.with.dots.needle.67percent" class="h-[14px] w-[14px]" style="color: #ffffff" />
+          <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#3a3539] to-[#0C0B0C] border rounded-[8px] shadow-sm" style="border-color: #C2C6CD44">
+            <Icon symbol="gauge.with.dots.needle.67percent" class="h-[14px] w-[14px]" style="color: #C2C6CD" />
           </View>
           <Text class="flex-1 font-medium text-[13px]" style="color: #ffffff" :text="'Quotas'" />
           <Text class="font-medium text-[10px]" style="color: #ffffff66" :text="'⌘5'" />
