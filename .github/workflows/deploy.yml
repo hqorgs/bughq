@@ -124,10 +124,11 @@ jobs:
           # CI-only input. config/cloud.ts maps it to MAIL_PASSWORD in the
           # production services without storing the credential in Git.
           BUGHQ_SMTP_PASSWORD: ${{ secrets.BUGHQ_SMTP_PASSWORD }}
-          # Use a repository-scoped credential only on a production main deploy.
-          BUGHQ_AUTOFIX_GITHUB_TOKEN: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && secrets.BUGHQ_AUTOFIX_GITHUB_TOKEN || '' }}
-          BUGHQ_AUTOFIX_OPENAI_API_KEY: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && secrets.BUGHQ_AUTOFIX_OPENAI_API_KEY || '' }}
-          BUGHQ_AUTOFIX_TARGET: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && secrets.BUGHQ_AUTOFIX_TARGET || '' }}
+          # The production environment must opt in. Credentials alone never enable Autofix.
+          BUGHQ_AUTOFIX_ENABLED: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && vars.BUGHQ_AUTOFIX_ENABLED == 'true' && 'true' || 'false' }}
+          BUGHQ_AUTOFIX_GITHUB_TOKEN: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && vars.BUGHQ_AUTOFIX_ENABLED == 'true' && secrets.BUGHQ_AUTOFIX_GITHUB_TOKEN || '' }}
+          BUGHQ_AUTOFIX_OPENAI_API_KEY: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && vars.BUGHQ_AUTOFIX_ENABLED == 'true' && secrets.BUGHQ_AUTOFIX_OPENAI_API_KEY || '' }}
+          BUGHQ_AUTOFIX_TARGET: ${{ github.ref == 'refs/heads/main' && needs.determine-environment.outputs.environment == 'production' && vars.BUGHQ_AUTOFIX_ENABLED == 'true' && secrets.BUGHQ_AUTOFIX_TARGET || '' }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Provision/refresh bughq's own box + reconcile Porkbun DNS
           # (apex/www A upserted to the box IP + additive config/dns.ts sync).
