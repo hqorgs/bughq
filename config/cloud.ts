@@ -783,8 +783,20 @@ export const tsCloud: TsCloudConfig = {
       memoryHigh: '384M',
       memoryMax: '768M',
       preStart: ['bun install'],
+      // Run long AI jobs separately from password resets. Only this site
+      // and its worker receive the deployment's Autofix credentials.
+      queues: [
+        { connection: 'database', queue: 'autofix', processes: 1, timeout: 600, tries: 1, memory: 512, stopWaitSecs: 630 },
+      ],
       env: {
         HOST: '127.0.0.1',
+        STACKS_QUEUE_RESERVATION_TTL_SEC: '720',
+        STACKS_QUEUE_SHUTDOWN_GRACE_MS: '610000',
+        ...(env.APP_ENV === 'production' && {
+          BUGHQ_AUTOFIX_GITHUB_TOKEN: process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN || '',
+          BUGHQ_AUTOFIX_OPENAI_API_KEY: process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY || '',
+          BUGHQ_AUTOFIX_TARGET: process.env.BUGHQ_AUTOFIX_TARGET || '',
+        }),
         ...productionSmtpEnv,
       },
     },

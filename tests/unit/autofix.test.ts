@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { parseRepository } from '../../app/Autofix/github'
+import { approvedBase, approvedTarget, githubToken } from '../../app/Autofix/policy'
 import { isAnalysis, isProposedFix, selectRequestedFiles } from '../../app/Autofix/workflow'
 
 describe('Autofix repository safety', () => {
@@ -52,5 +53,36 @@ describe('Autofix AI output guards', () => {
       risks: [],
     })).toBe(true)
     expect(isProposedFix({ summary: 'x', files: [] })).toBe(false)
+  })
+})
+
+describe('Hosted Autofix', () => {
+  test('restricts the service token to one project, repository and base branch', () => {
+    const before = { ...process.env }
+    try {
+      process.env.APP_ENV = 'production'
+      process.env.GITHUB_TOKEN = 'unrelated-ci-token'
+      delete process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN
+      delete process.env.BUGHQ_AUTOFIX_TARGET
+      expect(githubToken()).toBe('')
+      expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
+      process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN = 'scoped-test-token'
+      process.env.BUGHQ_AUTOFIX_TARGET = 'billing:org/backend:main'
+      expect(githubToken()).toBe('scoped-test-token')
+      expect(approvedBase('billing', 'Org/Backend')).toBe('main')
+      expect(approvedTarget('billing', 'Org/Backend', 'main')).toBe(true)
+      expect(approvedTarget('other', 'org/backend', 'main')).toBe(false)
+      expect(approvedTarget('billing', 'org/other', 'main')).toBe(false)
+      expect(approvedTarget('billing', 'org/backend', 'production')).toBe(false)
+      expect(approvedTarget('billing', 'org/backend', '')).toBe(false)
+      process.env.BUGHQ_AUTOFIX_TARGET = 'billing:org/backend:main:extra'
+      expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
+    }
+    finally {
+      for (const key of ['APP_ENV', 'GITHUB_TOKEN', 'BUGHQ_AUTOFIX_GITHUB_TOKEN', 'BUGHQ_AUTOFIX_TARGET']) {
+        if (before[key] === undefined) delete process.env[key]
+        else process.env[key] = before[key]
+      }
+    }
   })
 })

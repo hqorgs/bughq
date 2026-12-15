@@ -3,6 +3,7 @@ import { db } from '@stacksjs/database'
 import aiConfig from '../../config/ai'
 import { generateObject } from './ai'
 import { createPullRequest, parseRepository, repositoryFile, repositoryInfo, repositoryTree } from './github'
+import { approvedTarget, autofixUnavailable, hosted } from './policy'
 
 interface Analysis {
   rootCause: string
@@ -144,8 +145,10 @@ export async function runAutofix(runId: string): Promise<void> {
     if (!run) throw new Error('Autofix run not found')
     if (run.status === 'completed') return
     if (!run.repository) throw new Error('Connect a GitHub repository before running Autofix')
-    if (!process.env.GITHUB_TOKEN) throw new Error('GITHUB_TOKEN is not configured on the server')
-    if (!aiConfig.autofix.enabled) throw new Error('AI Autofix is disabled')
+    const unavailable = autofixUnavailable(run.project_id)
+    if (unavailable) throw new Error(unavailable)
+    if (!approvedTarget(run.project_id, run.repository, run.repository_branch))
+      throw new Error('Repository or base branch is not approved for this project.')
 
     const latest = (await db.unsafe(
       'SELECT * FROM error_events WHERE issue_id = $1 ORDER BY timestamp DESC LIMIT 1',
@@ -181,11 +184,10 @@ export async function runAutofix(runId: string): Promise<void> {
       event: latest ? {
         message: clip(latest.message, 6000),
         stack: clip(latest.stack, 32 * 1024),
-        url: latest.url,
+        // Omit the request URL and metadata. Both can include sensitive values.
         framework: latest.framework,
         release: latest.release,
         environment: latest.environment,
-        metadata: clip(latest.metadata, 12 * 1024),
       } : null,
     }
     const analysisResult = await generateObject<Analysis>(
@@ -253,7 +255,7 @@ export async function runAutofix(runId: string): Promise<void> {
       body: pullRequestBody(fixResult.data, analysis, String(run.issue_id)),
       commitMessage: title,
       files: files.map(file => ({ path: file.path, content: file.content })),
-      draft: aiConfig.autofix.draftPullRequests,
+      draft: hosted() || aiConfig.autofix.draftPullRequests,
     })
     await db.unsafe(
       'UPDATE autofix_runs SET status = $1, pr_url = $2, pr_number = $3, completed_at = NOW(), updated_at = NOW() WHERE id = $4',
