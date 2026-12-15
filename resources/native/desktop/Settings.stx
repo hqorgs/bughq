@@ -489,13 +489,13 @@ onMount(() => {
       >
         <View class="flex-row gap-[6px] items-center">
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="runConnectionTest()">
-            <Text class="font-medium text-[12px] text-center" style="color: label" :text="pingBusy() ? 'Testing...' : 'Test'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="pingBusy() ? 'Testing...' : 'Test'" />
           </Pressable>
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
-            <Text class="font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
           </Pressable>
           <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="refreshDiscovery(true)">
-            <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -516,7 +516,7 @@ onMount(() => {
             @input="localPathInput.set(readEventText($event))"
           />
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveLocalRepoPath()">
-            <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -538,7 +538,7 @@ onMount(() => {
             @input="triageTokenInput.set(readEventText($event))"
           />
           <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveTriageToken()">
-            <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -550,7 +550,7 @@ onMount(() => {
         keywords="sentry dsn envelope drop-in sdk"
       >
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('dsn', sentryDsnText())">
-          <Text class="font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow
@@ -560,7 +560,7 @@ onMount(() => {
         keywords="mcp ai claude codex cursor antigravity"
       >
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('mcp', mcpEndpointText())">
-          <Text class="font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -574,7 +574,7 @@ onMount(() => {
         multiline
       >
         <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="currentPane.set('connect')">
-          <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Connect'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Connect'" />
         </Pressable>
       </SettingsRow>
 
@@ -593,17 +593,17 @@ onMount(() => {
             style="border-color: separator"
             @click="chooseWorkspace(item.id)"
           >
-            <Text class="font-medium text-[12px]" style="color: label" :text="'Use'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Use'" />
           </Pressable>
           <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #D7585E20">
-            <Text class="font-semibold text-[11px]" style="color: #D7585E" :text="'Active'" />
+            <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #D7585E" :text="'Active'" />
           </View>
           <Pressable
             :if="isManualProfile(item)"
             class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
             @click="removeWorkspace(item.id)"
           >
-            <Text class="text-[12px]" style="color: #D7585E" :text="'Remove'" />
+            <Text class="h-[15px] text-[12px] text-center" style="color: #D7585E" :text="'Remove'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -621,7 +621,7 @@ onMount(() => {
         keywords="oauth browser login"
       >
         <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="beginBrowserSignIn()">
-          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
+          <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -666,7 +666,7 @@ onMount(() => {
       </SettingsRow>
       <SettingsRow label="Verify & Save" setting="manual-save">
         <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="saveManualKey()">
-          <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
+          <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -691,7 +691,7 @@ onMount(() => {
         keywords="hq-desktop.json registry"
       >
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="refreshDiscovery(true)">
-          <Text class="font-medium text-[12px]" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -706,7 +706,7 @@ onMount(() => {
         :setting="'root-' + root"
       >
         <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
-          <Text class="text-[12px]" style="color: #D7585E" :text="'Remove'" />
+          <Text class="h-[15px] text-[12px] text-center" style="color: #D7585E" :text="'Remove'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
@@ -719,13 +719,13 @@ onMount(() => {
             @input="newRootInput.set(readEventText($event))"
           />
           <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="addScanRoot()">
-            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Add'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Add'" />
           </Pressable>
         </View>
       </SettingsRow>
       <SettingsRow label="Reset default folders" setting="reset-roots">
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="resetScanRoots()">
-          <Text class="font-medium text-[12px]" style="color: label" :text="'Restore Defaults'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Restore Defaults'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>
@@ -750,7 +750,7 @@ onMount(() => {
             :style="preferredEditor() === ed.id ? 'background-color: #ea580c' : 'background-color: #80808020'"
             @click="chooseEditor(ed.id)"
           >
-            <Text class="font-medium text-[11px]" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
+            <Text class="h-[14px] font-medium text-[11px] text-center" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -765,7 +765,7 @@ onMount(() => {
             @input="customEditorCmd.set(readEventText($event))"
           />
           <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #ea580c" @click="saveCustomEditor()">
-            <Text class="font-medium text-[12px]" style="color: #ffffff" :text="'Save'" />
+            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Save'" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -782,7 +782,7 @@ onMount(() => {
             :style="antigravityModel() === m.id ? 'background-color: #4f46e5' : 'background-color: #80808020'"
             @click="chooseNeonModel(m.id)"
           >
-            <Text class="font-medium text-[10px]" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
+            <Text class="h-[13px] font-medium text-[10px] text-center" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
           </Pressable>
         </View>
       </SettingsRow>
@@ -799,34 +799,34 @@ onMount(() => {
             :style="refreshIntervalSec() === 0 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(0)"
           >
-            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
+            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 30 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(30)"
           >
-            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
+            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 60 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(60)"
           >
-            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
+            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
           </Pressable>
           <Pressable
             class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
             :style="refreshIntervalSec() === 300 ? 'background-color: #D7585E' : 'background-color: #80808020'"
             @click="setRefreshSec(300)"
           >
-            <Text class="font-medium text-[11px]" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
+            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
           </Pressable>
         </View>
       </SettingsRow>
       <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="currentPane.set('editor-ai')">
-          <Text class="font-medium text-[12px]" style="color: label" :text="'Configure'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Configure'" />
         </Pressable>
       </SettingsRow>
       <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
@@ -886,7 +886,7 @@ onMount(() => {
       <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
       <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
         <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
-          <Text class="font-medium text-[12px]" style="color: label" :text="'Open Web'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Open Web'" />
         </Pressable>
       </SettingsRow>
     </SettingsGroup>

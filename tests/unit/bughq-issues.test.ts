@@ -286,6 +286,45 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     expect(serialized).not.toContain('questionmark.square.dashed')
   })
 
+  it('renders Hotspots, Observability, Quotas, and Settings on the full-bleed Overview canvas while keeping Issues in its inset sheet', async () => {
+    const macMain = readFileSync(join(ROOT, 'resources/native/desktop/Main.stx'), 'utf8')
+    const settingsCompiled = await compileScreenFile(join(ROOT, 'resources/native/desktop/Settings.stx'), {
+      componentsDir: join(ROOT, 'resources/components'),
+      platform: 'macos',
+    })
+
+    // MODE B inset windowBackground sheet is scoped strictly to Issues
+    expect(macMain).toContain('<View :if="activeSection() === \'issues\'" class="flex-1 flex-col')
+    expect(macMain).not.toContain('activeSection() !== \'overview\'')
+
+    // Full-bleed atmospheric hubs for all non-Issues sections
+    expect(macMain).toContain('<View :if="activeSection() === \'hotspots\'" class="flex-1 flex-col min-w-0">')
+    expect(macMain).toContain('<View :if="activeSection() === \'observability\'" class="flex-1 flex-col min-w-0">')
+    expect(macMain).toContain('<View :if="activeSection() === \'quotas\'" class="flex-1 flex-col min-w-0">')
+    expect(macMain).toContain('<View :if="activeSection() === \'settings\'" class="flex-1 flex-col min-w-0">')
+
+    // Preserve interactive testIDs required by macOS E2E flows
+    for (const id of [
+      'topbar-editor-cycle',
+      'toggle-add-monitor',
+      'new-monitor-name',
+      'new-monitor-target',
+      'new-monitor-save',
+      'fix-nplusone-neon',
+      'rule-bots',
+      'rule-extensions',
+      'rule-localhost',
+      'rule-pii',
+      'quotas-copy-dsn',
+      'quotas-copy-mcp',
+      'quotas-copy-sdk',
+    ]) {
+      expect(macMain).toContain(`testID="${id}"`)
+    }
+
+    expect(JSON.stringify(settingsCompiled.document)).not.toContain('questionmark.square.dashed')
+  })
+
   it('builds structured AI prompt API payloads for GET /api/issues/{issueId}/prompt', () => {
     const payload = buildIssuePromptResponse(
       {

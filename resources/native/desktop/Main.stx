@@ -1439,13 +1439,13 @@ onMount(() => {
       <Text class="font-medium text-[12px]" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'BugHQ'" />
       <Text class="font-semibold text-[13px]" style="color: #ffffffe8" :text="'Overview'" />
       <View class="flex-row gap-[8px] items-center">
-        <Pressable :if="profile()" class="flex-row gap-[6px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refresh()">
+        <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: #ffffff" />
-          <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
         </Pressable>
-        <Pressable class="flex-row gap-[6px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="openExternalUrl(profileDashboardUrl())">
+        <Pressable class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="openExternalUrl(profileDashboardUrl())">
           <Icon symbol="safari" class="h-[12px] w-[12px]" style="color: #ffffff" />
-          <Text class="font-medium text-[12px] text-center" style="color: #ffffff" :text="'Web'" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Web'" />
         </Pressable>
       </View>
     </View>
@@ -1455,7 +1455,7 @@ onMount(() => {
         <View :if="errorText()" class="flex-row items-center justify-between p-[12px] border rounded-[12px]" style="background-color: #00000033; border-color: #ffffff38">
           <Text class="flex-1 text-[12px]" style="color: #ffffff" :text="errorText()" />
           <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff24" @click="openSettings('workspaces')">
-            <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Settings'" />
+            <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Settings'" />
           </Pressable>
         </View>
 
@@ -1470,13 +1470,13 @@ onMount(() => {
               <Text class="text-[14px] text-center" style="color: #ffffffcc" :text="'Track production exceptions, inspect full stack traces, and resolve issues natively.'" />
             </View>
             <View class="flex-row gap-[12px] items-center pt-[4px]">
-              <Pressable class="flex-row gap-[8px] items-center justify-center px-[20px] h-[40px] rounded-full shadow-md" style="background-color: #ffffff" @click="beginConnect()">
+              <Pressable class="flex-row gap-[6px] items-center justify-center px-[20px] h-[40px] rounded-full shadow-md" style="background-color: #ffffff" @click="beginConnect()">
                 <Icon symbol="safari.fill" class="h-[15px] w-[15px]" style="color: #7A2621" />
-                <Text class="font-bold text-[13px] text-center" style="color: #7A2621" :text="'Sign In with Browser'" />
+                <Text class="h-[16px] font-bold text-[13px] text-center" style="color: #7A2621" :text="'Sign In with Browser'" />
               </Pressable>
-              <Pressable class="flex-row gap-[8px] items-center justify-center px-[18px] h-[40px] border rounded-full" style="background-color: #ffffff14; border-color: #ffffff38" @click="showQuickKey.set(!showQuickKey())">
+              <Pressable class="flex-row gap-[6px] items-center justify-center px-[18px] h-[40px] border rounded-full" style="background-color: #ffffff14; border-color: #ffffff38" @click="showQuickKey.set(!showQuickKey())">
                 <Icon symbol="key.fill" class="h-[14px] w-[14px]" style="color: #ffffff" />
-                <Text class="font-semibold text-[13px] text-center" style="color: #ffffff" :text="'Enter Read Key'" />
+                <Text class="h-[16px] font-semibold text-[13px] text-center" style="color: #ffffff" :text="'Enter Read Key'" />
               </Pressable>
             </View>
 
@@ -1503,10 +1503,10 @@ onMount(() => {
               </View>
               <View class="flex-row gap-[8px] justify-end pt-[4px]">
                 <Pressable class="items-center justify-center px-[14px] h-[34px] rounded-full" style="background-color: #ffffff1c" @click="showQuickKey.set(false)">
-                  <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="'Cancel'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="'Cancel'" />
                 </Pressable>
                 <Pressable class="items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="saveManualKey()">
-                  <Text class="font-bold text-[12px]" style="color: #7A2621" :text="'Connect Project'" />
+                  <Text class="h-[15px] font-bold text-[12px] text-center" style="color: #7A2621" :text="'Connect Project'" />
                 </Pressable>
               </View>
             </View>
@@ -1557,31 +1557,31 @@ onMount(() => {
               <Text class="font-bold text-[28px]" style="color: #ffffff" :text="counts().unresolved === 0 ? 'All clear across your project' : (counts().unresolved === 1 ? '1 unresolved issue needs attention' : (formatCount(counts().unresolved) + ' unresolved issues need attention'))" />
               <Text class="text-[13px]" style="color: #ffffffcc" :text="'Live error telemetry, culprit hotspots, and stack traces synced from ' + profileHost() + '.'" />
               <View class="flex-row gap-[8px] items-center pt-[2px]">
-                <View class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
                   <Icon symbol="folder.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
-                  <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="profileProject()" />
+                  <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="profileProject()" />
                 </View>
-                <View class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
                   <Icon symbol="bolt.horizontal.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
-                  <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().events) + ' events'" />
+                  <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().events) + ' events'" />
                 </View>
-                <View class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
                   <Icon symbol="checkmark.circle.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
-                  <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().resolved) + ' resolved'" />
+                  <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().resolved) + ' resolved'" />
                 </View>
-                <Pressable :if="counts().snoozed > 0" class="flex-row gap-[6px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #7c3aed66" @click="statusFilter.set('snoozed'); activeSection.set('issues')">
+                <Pressable :if="counts().snoozed > 0" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #7c3aed66" @click="statusFilter.set('snoozed'); activeSection.set('issues')">
                   <Icon symbol="moon.zzz.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
-                  <Text class="font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().snoozed) + ' snoozed'" />
+                  <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().snoozed) + ' snoozed'" />
                 </Pressable>
               </View>
               <View class="flex-row gap-[10px] items-center pt-[4px]">
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('issues')">
+                <Pressable class="flex-row gap-[4px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('issues')">
                   <Icon symbol="ladybug.fill" class="h-[13px] w-[13px]" style="color: #7A2621" />
-                  <Text class="font-bold text-[12px] text-center" style="color: #7A2621" :text="'Triage Issues'" />
+                  <Text class="h-[15px] font-bold text-[12px] text-center" style="color: #7A2621" :text="'Triage Issues'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[6px] items-center justify-center px-[14px] h-[34px] border rounded-full" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(profileDashboardUrl())">
+                <Pressable class="flex-row gap-[4px] items-center justify-center px-[14px] h-[34px] border rounded-full" style="background-color: #ffffff14; border-color: #ffffff30" @click="openExternalUrl(profileDashboardUrl())">
                   <Icon symbol="safari" class="h-[13px] w-[13px]" style="color: #ffffff" />
-                  <Text class="font-semibold text-[12px] text-center" style="color: #ffffff" :text="'Open Web Dashboard'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="'Open Web Dashboard'" />
                 </Pressable>
               </View>
             </View>
@@ -1773,8 +1773,8 @@ onMount(() => {
     </ScrollView>
   </View>
 
-  <!-- MODE B: Floating Inset Rounded Sheet (SystemCleaner Tool Pages) -->
-  <View :if="activeSection() !== 'overview'" class="overflow-hidden flex-1 flex-col m-[8px] ml-0 min-w-0 rounded-[14px] shadow-lg" style="background-color: windowBackground">
+  <!-- MODE B: Floating Inset Rounded Sheet (Issues Master-Detail SplitView) -->
+  <View :if="activeSection() === 'issues'" class="overflow-hidden flex-1 flex-col m-[8px] ml-0 min-w-0 rounded-[14px] shadow-lg" style="background-color: windowBackground">
     <!-- Sheet Top Bar -->
     <View class="flex-row items-center justify-between shrink-0 px-[16px] h-[48px] border-b" style="border-color: separator">
       <View class="flex-row gap-[8px] items-center">
@@ -1835,19 +1835,19 @@ onMount(() => {
             <!-- Row 2: Horizontal Trackpad-Scrollable Status Tabs -->
             <ScrollView horizontal testID="issues-status-scroll" :showsHorizontalScrollIndicator="false" class="h-[26px]">
               <View class="flex-row gap-[5px] items-center pr-[6px]">
-                <Pressable testID="filter-unresolved" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'unresolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('unresolved')">
+                <Pressable testID="filter-unresolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'unresolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('unresolved')">
                   <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? 'color: #ffffff' : 'color: label'" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
                 </Pressable>
-                <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'snoozed' ? 'background-color: #7c3aed; border-color: #7c3aed' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('snoozed')">
+                <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'snoozed' ? 'background-color: #7c3aed; border-color: #7c3aed' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('snoozed')">
                   <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? 'color: #ffffff' : 'color: label'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
                 </Pressable>
-                <Pressable testID="filter-resolved" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'resolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('resolved')">
+                <Pressable testID="filter-resolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'resolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('resolved')">
                   <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? 'color: #ffffff' : 'color: label'" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
                 </Pressable>
-                <Pressable testID="filter-ignored" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'ignored' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('ignored')">
+                <Pressable testID="filter-ignored" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'ignored' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('ignored')">
                   <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? 'color: #ffffff' : 'color: label'" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
                 </Pressable>
-                <Pressable testID="filter-all" class="shrink-0 items-center justify-center px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'all' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('all')">
+                <Pressable testID="filter-all" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'all' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('all')">
                   <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + formatCount(counts().total) + ')'" />
                 </Pressable>
               </View>
@@ -1857,29 +1857,29 @@ onMount(() => {
             <ScrollView horizontal testID="issues-tools-scroll" :showsHorizontalScrollIndicator="false" class="h-[24px]">
               <View class="flex-row gap-[6px] items-center pr-[6px]">
                 <View class="flex-row gap-[4px] items-center shrink-0">
-                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? 'background-color: #D7585E20; border-color: #D7585E' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? 'background-color: #D7585E20; border-color: #D7585E' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
                     <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? 'color: #D7585E' : 'color: secondaryLabel'" :text="'Fatal'" />
                   </Pressable>
-                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? 'background-color: #ea580c20; border-color: #ea580c' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? 'background-color: #ea580c20; border-color: #ea580c' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
                     <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? 'color: #ea580c' : 'color: secondaryLabel'" :text="'Error'" />
                   </Pressable>
-                  <Pressable class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
                     <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warn'" />
                   </Pressable>
                 </View>
                 <View class="shrink-0 h-[14px] w-[1px]" style="background-color: separator" />
                 <View class="flex-row gap-[4px] items-center shrink-0">
-                  <Pressable testID="sort-toggle" class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
+                  <Pressable testID="sort-toggle" class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
                     <Text class="font-medium text-[10px] text-center" style="color: label" :text="sortByLabel()" />
                   </Pressable>
-                  <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="shrink-0 flex-row gap-[4px] items-center justify-center px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
+                  <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
                     <Icon :if="digestCopied()" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
                     <Icon :if="!digestCopied()" symbol="doc.on.clipboard" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
                     <Text class="font-medium text-[10px] text-center" :style="digestCopied() ? 'color: #059669' : 'color: label'" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
                   </Pressable>
                   <Pressable
                     :if="unresolvedVisibleCount() > 0"
-                    class="shrink-0 items-center justify-center px-[7px] h-[22px] border rounded-[6px]"
+                    class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]"
                     :style="bulkConfirm() ? 'background-color: #D7585E; border-color: #D7585E' : 'border-color: separator; background-color: controlBackground'"
                     @click="resolveAllVisible()"
                   >
@@ -2084,16 +2084,16 @@ onMount(() => {
                 </View>
                 <View class="flex-row gap-[5px] items-center">
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Priority:'" />
-                  <Pressable testID="priority-low" class="px-[7px] h-[20px] items-center justify-center border rounded-full" :style="selectedIssue()?.priority === 'low' ? 'background-color: #64748b24; border-color: #64748b' : 'border-color: separator'" @click="setSelectedPriority('low')">
+                  <Pressable testID="priority-low" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'low' ? 'background-color: #64748b24; border-color: #64748b' : 'border-color: separator'" @click="setSelectedPriority('low')">
                     <Text class="font-semibold text-[9px]" style="color: label" :text="'Low'" />
                   </Pressable>
-                  <Pressable testID="priority-medium" class="px-[7px] h-[20px] items-center justify-center border rounded-full" :style="selectedIssue()?.priority === 'medium' ? 'background-color: #2563eb24; border-color: #2563eb' : 'border-color: separator'" @click="setSelectedPriority('medium')">
+                  <Pressable testID="priority-medium" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'medium' ? 'background-color: #2563eb24; border-color: #2563eb' : 'border-color: separator'" @click="setSelectedPriority('medium')">
                     <Text class="font-semibold text-[9px]" style="color: label" :text="'Medium'" />
                   </Pressable>
-                  <Pressable testID="priority-high" class="px-[7px] h-[20px] items-center justify-center border rounded-full" :style="selectedIssue()?.priority === 'high' ? 'background-color: #ea580c24; border-color: #ea580c' : 'border-color: separator'" @click="setSelectedPriority('high')">
+                  <Pressable testID="priority-high" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'high' ? 'background-color: #ea580c24; border-color: #ea580c' : 'border-color: separator'" @click="setSelectedPriority('high')">
                     <Text class="font-semibold text-[9px]" style="color: label" :text="'High'" />
                   </Pressable>
-                  <Pressable testID="priority-critical" class="px-[7px] h-[20px] items-center justify-center border rounded-full" :style="selectedIssue()?.priority === 'critical' ? 'background-color: #D7585E24; border-color: #D7585E' : 'border-color: separator'" @click="setSelectedPriority('critical')">
+                  <Pressable testID="priority-critical" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'critical' ? 'background-color: #D7585E24; border-color: #D7585E' : 'border-color: separator'" @click="setSelectedPriority('critical')">
                     <Text class="font-semibold text-[9px]" style="color: label" :text="'Critical'" />
                   </Pressable>
                 </View>
@@ -2106,10 +2106,10 @@ onMount(() => {
                     :value="assigneeDraft()"
                     @input="assigneeDraft.set(readEventText($event))"
                   />
-                  <Pressable testID="assignee-submit" class="px-[9px] h-[26px] items-center justify-center border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="saveSelectedAssignee()">
+                  <Pressable testID="assignee-submit" class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="saveSelectedAssignee()">
                     <Text class="font-semibold text-[10px]" style="color: label" :text="'Assign'" />
                   </Pressable>
-                  <Pressable :if="selectedIssue()?.assigneeEmail" class="px-[7px] h-[26px] items-center justify-center border rounded-[7px]" style="border-color: separator" @click="saveSelectedAssignee(null)">
+                  <Pressable :if="selectedIssue()?.assigneeEmail" class="items-center justify-center px-[7px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="saveSelectedAssignee(null)">
                     <Text class="font-medium text-[10px]" style="color: secondaryLabel" :text="'Clear'" />
                   </Pressable>
                 </View>
@@ -2131,7 +2131,7 @@ onMount(() => {
                     :value="commentDraft()"
                     @input="commentDraft.set(readEventText($event))"
                   />
-                  <Pressable testID="comment-submit" class="px-[10px] h-[28px] items-center justify-center rounded-[7px]" style="background-color: #ea580c" @click="submitComment()">
+                  <Pressable testID="comment-submit" class="items-center justify-center px-[10px] h-[28px] rounded-[7px]" style="background-color: #ea580c" @click="submitComment()">
                     <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="commentBusy() ? '...' : 'Comment'" />
                   </Pressable>
                 </View>
@@ -2141,95 +2141,189 @@ onMount(() => {
         </View>
       </SplitView>
     </View>
+  </View>
 
-    <!-- HOTSPOTS SECTION (Violet Accent) -->
-    <ScrollView :if="activeSection() === 'hotspots'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <View class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Top Error Types'" />
-            <Text :if="topErrorTypes().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No error types recorded yet.'" />
-            <Pressable :for="row in topErrorTypes()" :key="row.name" class="flex-col gap-[5px] py-[6px]" @click="filterByQuery(row.name)">
-              <View class="flex-row items-center justify-between">
-                <Text class="flex-1 pr-[8px] font-medium text-[13px]" style="color: label" :numberOfLines="1" :text="row.name" />
-                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
-              </View>
-              <View class="overflow-hidden h-[6px] rounded-full" style="background-color: windowBackground">
-                <View class="h-[6px] rounded-full" :style="'background-color: #7c3aed; width: ' + row.pct + '%'" />
-              </View>
-            </Pressable>
+  <!-- HOTSPOTS HUB (Full-bleed Red Horizon Overview aesthetic) -->
+  <View :if="activeSection() === 'hotspots'" class="flex-1 flex-col min-w-0">
+    <!-- Top Transparent Toolbar -->
+    <View class="flex-row items-center justify-between px-[24px] h-[48px]">
+      <Text class="font-medium text-[12px]" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'BugHQ'" />
+      <Text class="font-semibold text-[13px]" style="color: #ffffffe8" :text="'Hotspots'" />
+      <View class="flex-row gap-[8px] items-center">
+        <Pressable testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="cycleHeaderEditor()">
+          <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" style="color: #EEB0BD" />
+          <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="'IDE: ' + activeEditorLabel()" />
+        </Pressable>
+        <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refresh()">
+          <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: #ffffff" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
+        </Pressable>
+        <Pressable class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="openExternalUrl(profileDashboardUrl())">
+          <Icon symbol="safari" class="h-[12px] w-[12px]" style="color: #ffffff" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Web'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[24px] pb-[32px] pt-[12px] px-[32px]">
+        <!-- Hero Stage (matches Overview stage proportions) -->
+        <View class="flex-row gap-[28px] items-center pt-[6px]">
+          <View class="gap-[2px] items-center justify-center h-[124px] w-[124px] border-[10px] rounded-full" style="background-color: #00000028; border-color: #D7585E">
+            <Text class="font-bold text-[32px] text-center" style="color: #ffffff" :text="formatCount(topErrorTypes().length)" />
+            <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="'HOTSPOTS'" />
           </View>
-
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Top Culprits'" />
-            <Text :if="topCulprits().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No culprits recorded yet.'" />
-            <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] py-[6px]" @click="filterByQuery(row.name)">
-              <View class="flex-row items-center justify-between">
-                <Text class="flex-1 pr-[8px] font-medium text-[13px]" style="color: label" :numberOfLines="1" :text="row.name" />
-                <Text class="font-semibold text-[12px]" style="color: #7c3aed" :text="row.issues + ' issues · ' + row.sharePct + '%'" />
+          <View class="flex-1 flex-col gap-[10px]">
+            <Text class="font-bold text-[28px]" style="color: #ffffff" :text="topErrorTypes()[0] ? (topErrorTypes()[0].name + ' leads error volume') : 'No active error hotspots'" />
+            <Text class="text-[13px]" style="color: #ffffffcc" :text="'Pinpoint the loudest exception types, culprit routes, crashing source files, and burn-rate spikes across ' + profileProject() + '.'" />
+            <View class="flex-row gap-[8px] items-center pt-[2px]">
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="flame.fill" class="h-[11px] w-[11px]" style="color: #EEB0BD" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().events) + ' total events'" />
               </View>
-              <View class="overflow-hidden h-[6px] rounded-full" style="background-color: windowBackground">
-                <View class="h-[6px] rounded-full" :style="'background-color: #7c3aed; width: ' + row.pct + '%'" />
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="doc.text.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="topCrashingFiles().length + ' crashing files'" />
               </View>
-            </Pressable>
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="bolt.fill" class="h-[11px] w-[11px]" style="color: #fda4af" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="velocityLeaders().length + ' burning'" />
+              </View>
+            </View>
+            <View class="flex-row gap-[10px] items-center pt-[4px]">
+              <Pressable class="flex-row gap-[5px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="activeSection.set('issues')">
+                <Icon symbol="ladybug.fill" class="h-[13px] w-[13px]" style="color: #7A2621" />
+                <Text class="h-[15px] font-bold text-[12px] text-center" style="color: #7A2621" :text="'Triage Issues'" />
+              </Pressable>
+              <Pressable :if="topErrorTypes()[0]" class="flex-row gap-[5px] items-center justify-center px-[14px] h-[34px] border rounded-full" style="background-color: #ffffff14; border-color: #ffffff30" @click="filterByQuery(topErrorTypes()[0].name)">
+                <Icon symbol="line.3.horizontal.decrease.circle" class="h-[13px] w-[13px]" style="color: #ffffff" />
+                <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="'Filter Top Type'" />
+              </Pressable>
+            </View>
           </View>
         </View>
 
-        <View class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Top Crashing Files'" />
-            <Text :if="topCrashingFiles().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No source files extracted from issue culprits yet.'" />
-            <View :for="row in topCrashingFiles()" :key="row.file" class="flex-col gap-[5px] py-[6px]">
-              <View class="flex-row gap-[8px] items-center justify-between">
-                <Pressable class="flex-1 min-w-0" @click="filterByQuery(row.base)">
-                  <Text class="font-mono font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="row.base + (row.line ? (':' + row.line) : '')" />
-                </Pressable>
-                <View class="flex-row gap-[6px] items-center shrink-0">
-                  <Text class="font-semibold text-[11px]" style="color: #7c3aed" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
-                  <Pressable class="px-[7px] h-[20px] items-center justify-center border rounded-[5px]" style="border-color: separator; background-color: windowBackground" @click="openFileInEditor(row.file, row.line, null, profile()?.localPath || '')">
-                    <Text class="font-semibold text-[10px]" style="color: #ea580c" :text="'Open in ' + activeEditorLabel()" />
-                  </Pressable>
+        <!-- 2x2 Glassmorphic Breakdown Cards -->
+        <View class="flex-col gap-[14px]">
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[8px] items-center">
+                  <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#D7585E] to-[#7A2621] rounded-[8px]">
+                    <Icon symbol="flame.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
+                  </View>
+                  <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Top Error Types'" />
                 </View>
+                <Text class="text-[11px]" style="color: #ffffff99" :text="'Click to filter'" />
               </View>
-              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: windowBackground">
-                <View class="h-[5px] rounded-full" :style="'background-color: #ea580c; width: ' + row.pct + '%'" />
+              <Text :if="topErrorTypes().length === 0" class="py-[12px] text-[12px]" style="color: #ffffffa8" :text="'No error types recorded yet.'" />
+              <Pressable :for="row in topErrorTypes()" :key="row.name" class="flex-col gap-[5px] px-[10px] py-[8px] hover:bg-[#ffffff14] rounded-[10px]" style="background-color: #00000024" @click="filterByQuery(row.name)">
+                <View class="flex-row items-center justify-between">
+                  <Text class="flex-1 pr-[8px] font-medium text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="row.name" />
+                  <Text class="font-semibold text-[11px]" style="color: #EEB0BD" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
+                </View>
+                <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
+                  <View class="h-[5px] rounded-full" :style="'background-color: #D7585E; width: ' + row.pct + '%'" />
+                </View>
+              </Pressable>
+            </View>
+
+            <View class="flex-1 flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[8px] items-center">
+                  <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#fb923c] to-[#ea580c] rounded-[8px]">
+                    <Icon symbol="scope" class="h-[13px] w-[13px]" style="color: #ffffff" />
+                  </View>
+                  <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Top Culprits'" />
+                </View>
+                <Text class="text-[11px]" style="color: #ffffff99" :text="'By issue count'" />
               </View>
+              <Text :if="topCulprits().length === 0" class="py-[12px] text-[12px]" style="color: #ffffffa8" :text="'No culprits recorded yet.'" />
+              <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] px-[10px] py-[8px] hover:bg-[#ffffff14] rounded-[10px]" style="background-color: #00000024" @click="filterByQuery(row.name)">
+                <View class="flex-row items-center justify-between">
+                  <Text class="flex-1 pr-[8px] font-medium text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="row.name" />
+                  <Text class="font-semibold text-[11px]" style="color: #fdba74" :text="row.issues + ' issues · ' + row.sharePct + '%'" />
+                </View>
+                <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
+                  <View class="h-[5px] rounded-full" :style="'background-color: #fb923c; width: ' + row.pct + '%'" />
+                </View>
+              </Pressable>
             </View>
           </View>
 
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Velocity Leaders'" />
-            <Text :if="velocityLeaders().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="'No active open issues burning right now.'" />
-            <Pressable :for="row in velocityLeaders()" :key="row.issue.id" class="flex-col gap-[5px] py-[6px]" @click="openIssue(row.issue)">
-              <View class="flex-row gap-[8px] items-center justify-between">
-                <Text class="flex-1 font-medium text-[12px]" style="color: label" :numberOfLines="1" :text="row.issue.title" />
-                <Text class="font-bold font-mono text-[11px]" :style="row.badge?.kind === 'spike' ? 'color: #D7585E' : 'color: #7c3aed'" :text="row.rateLabel" />
+          <View class="flex-row gap-[14px]">
+            <View class="flex-1 flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[8px] items-center">
+                  <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] rounded-[8px]">
+                    <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[12px] w-[12px]" style="color: #ffffff" />
+                  </View>
+                  <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Top Crashing Files'" />
+                </View>
+                <Text class="text-[11px]" style="color: #ffffff99" :text="'Jump to IDE'" />
               </View>
-              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: windowBackground">
-                <View class="h-[5px] rounded-full" :style="(row.badge?.kind === 'spike' ? 'background-color: #D7585E' : 'background-color: #7c3aed') + '; width: ' + row.pct + '%'" />
+              <Text :if="topCrashingFiles().length === 0" class="py-[12px] text-[12px]" style="color: #ffffffa8" :text="'No source files extracted from issue culprits yet.'" />
+              <View :for="row in topCrashingFiles()" :key="row.file" class="flex-col gap-[5px] px-[10px] py-[8px] rounded-[10px]" style="background-color: #00000024">
+                <View class="flex-row gap-[8px] items-center justify-between">
+                  <Pressable class="flex-1 min-w-0" @click="filterByQuery(row.base)">
+                    <Text class="font-medium font-mono text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="row.base + (row.line ? (':' + row.line) : '')" />
+                  </Pressable>
+                  <View class="flex-row gap-[6px] items-center shrink-0">
+                    <Text class="font-semibold text-[11px]" style="color: #EEB0BD" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
+                    <Pressable class="items-center justify-center px-[8px] h-[22px] rounded-full" style="background-color: #ffffff22" @click="openFileInEditor(row.file, row.line, null, profile()?.localPath || '')">
+                      <Text class="h-[13px] font-semibold text-[10px] text-center" style="color: #ffffff" :text="'Open in ' + activeEditorLabel()" />
+                    </Pressable>
+                  </View>
+                </View>
+                <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
+                  <View class="h-[5px] rounded-full" :style="'background-color: #a78bfa; width: ' + row.pct + '%'" />
+                </View>
               </View>
-            </Pressable>
+            </View>
+
+            <View class="flex-1 flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[8px] items-center">
+                  <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#EEB0BD] to-[#D7585E] rounded-[8px]">
+                    <Icon symbol="bolt.fill" class="h-[13px] w-[13px]" style="color: #0C0B0C" />
+                  </View>
+                  <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Velocity Leaders'" />
+                </View>
+                <Text class="text-[11px]" style="color: #ffffff99" :text="'Events / hour'" />
+              </View>
+              <Text :if="velocityLeaders().length === 0" class="py-[12px] text-[12px]" style="color: #ffffffa8" :text="'No active open issues burning right now.'" />
+              <Pressable :for="row in velocityLeaders()" :key="row.issue.id" class="flex-col gap-[5px] px-[10px] py-[8px] hover:bg-[#ffffff14] rounded-[10px]" style="background-color: #00000024" @click="openIssue(row.issue)">
+                <View class="flex-row gap-[8px] items-center justify-between">
+                  <Text class="flex-1 font-medium text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="row.issue.title" />
+                  <Text class="font-bold font-mono text-[11px]" :style="row.badge?.kind === 'spike' ? 'color: #fda4af' : 'color: #EEB0BD'" :text="row.rateLabel" />
+                </View>
+                <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
+                  <View class="h-[5px] rounded-full" :style="(row.badge?.kind === 'spike' ? 'background-color: #fda4af' : 'background-color: #D7585E') + '; width: ' + row.pct + '%'" />
+                </View>
+              </Pressable>
+            </View>
           </View>
         </View>
 
-        <View class="flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
+        <!-- Open Priority Breakdown Glass Strip -->
+        <View class="flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
           <View class="flex-row items-center justify-between">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Open Priority Breakdown'" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Click any tier to filter Issues'" />
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Open Priority Breakdown'" />
+            <Text class="text-[11px]" style="color: #ffffffa0" :text="'Click any tier to filter Issues'" />
           </View>
           <View class="flex-row gap-[12px]">
             <Pressable
               :for="tier in priorityDistribution()"
               :key="tier.id"
-              class="flex-1 flex-col gap-[6px] p-[12px] border rounded-[10px]"
-              style="background-color: windowBackground; border-color: separator"
+              class="flex-1 flex-col gap-[6px] p-[14px] hover:bg-[#ffffff1c] border rounded-[14px]"
+              style="background-color: #ffffff10; border-color: #ffffff20"
               @click="filterByQuery('priority:' + tier.id)"
             >
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[12px]" style="color: label" :text="tier.label" />
-                <Text class="font-bold font-mono text-[13px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
+                <Text class="font-semibold text-[12px]" style="color: #ffffff" :text="tier.label" />
+                <Text class="font-bold font-mono text-[14px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
               </View>
-              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: controlBackground">
+              <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
                 <View class="h-[5px] rounded-full" :style="'background-color: ' + tier.color + '; width: ' + tier.pct + '%'" />
               </View>
             </Pressable>
@@ -2237,314 +2331,422 @@ onMount(() => {
         </View>
       </View>
     </ScrollView>
+  </View>
 
-    <!-- OBSERVABILITY SECTION (Indigo Accent: APM, Web Vitals, N+1, Cron/Uptime Monitors, Replays, Feedback) -->
-    <ScrollView :if="activeSection() === 'observability'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <View class="flex-row gap-[12px]">
-          <View class="flex-1 flex-col gap-[3px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px]" style="color: secondaryLabel" :text="'P95 LATENCY'" />
-            <Text class="font-bold text-[20px]" style="color: #4f46e5" :text="obsP95Text()" />
-            <Text class="text-[10px]" style="color: secondaryLabel" :text="obsP50ApdexText()" />
-          </View>
-          <View class="flex-1 flex-col gap-[3px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px]" style="color: secondaryLabel" :text="'WEB VITALS (P75)'" />
-            <Text class="font-bold text-[20px]" style="color: label" :text="obsLcpText()" />
-            <Text class="text-[10px]" style="color: secondaryLabel" :text="obsInpText()" />
-          </View>
-          <View class="flex-1 flex-col gap-[3px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px]" style="color: secondaryLabel" :text="'CRON & UPTIME'" />
-            <Text class="font-bold text-[20px]" style="color: #059669" :text="(observability().cronMonitors.length + observability().uptimeMonitors.length) + ' active'" />
-            <Text class="text-[10px]" style="color: secondaryLabel" :text="observability().cronMonitors.length + ' cron · ' + observability().uptimeMonitors.length + ' uptime'" />
-          </View>
-          <View class="flex-1 flex-col gap-[3px] p-[14px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px]" style="color: secondaryLabel" :text="'REPLAYS & FEEDBACK'" />
-            <Text class="font-bold text-[20px]" style="color: label" :text="observability().replays.length + ' / ' + observability().feedback.length" />
-            <Text class="text-[10px]" style="color: secondaryLabel" :text="'recorded sessions / user reports'" />
-          </View>
-        </View>
-
-        <View class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Performance Transactions & N+1 SQL'" />
-            <Text :if="observability().transactions.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No transactions captured yet. Instrument with window.bughq.startTransaction() or Sentry SDK tracing.'" />
-            <View :for="tx in observability().transactions" :key="tx.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0 pr-[8px]">
-                <Text class="font-mono font-semibold text-[12px]" style="color: label" :numberOfLines="1" :text="tx.name" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="tx.op + ' · ' + tx.status" />
-              </View>
-              <Text class="font-bold font-mono text-[12px]" style="color: #4f46e5" :text="Math.round(tx.duration_ms) + 'ms'" />
-            </View>
-            <View :if="observability().nPlusOne.length > 0" class="flex-col gap-[6px] mt-[6px] p-[10px] rounded-[8px]" style="background-color: #D7585E16">
-              <View class="flex-row items-center justify-between">
-                <Text class="font-bold text-[10px]" style="color: #D7585E" :text="'N+1 SQL QUERIES DETECTED'" />
-                <Text class="text-[9px]" style="color: secondaryLabel" :text="'Optimize with Antigravity Neon'" />
-              </View>
-              <View :for="q in observability().nPlusOne" :key="q.query" class="flex-row items-center justify-between gap-[8px]">
-                <Text class="flex-1 font-mono text-[10px]" style="color: label" :numberOfLines="1" :text="q.query" />
-                <Text class="font-bold font-mono text-[10px]" style="color: #D7585E" :text="q.count + 'x · ' + Math.round(q.totalDurationMs) + 'ms'" />
-                <Pressable testID="fix-nplusone-neon" class="flex-row gap-[3px] items-center px-[7px] h-[20px] rounded-[5px]" style="background-color: #4f46e5" @click="fixNPlusOneWithNeon(q)">
-                  <Icon symbol="bolt.fill" class="h-[8px] w-[8px]" style="color: #ffffff" />
-                  <Text class="font-semibold text-[9px]" style="color: #ffffff" :text="'Fix'" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-
-          <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[14px]" style="color: label" :text="'Cron Monitors & Uptime Checks'" />
-              <Pressable testID="toggle-add-monitor" class="px-[8px] h-[22px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="addMonitorOpen.set(!addMonitorOpen())">
-                <Text class="font-semibold text-[10px]" style="color: #4f46e5" :text="addMonitorOpen() ? 'Cancel' : '+ Add Monitor'" />
-              </Pressable>
-            </View>
-            <Text :if="obsNotice()" class="font-medium text-[11px]" style="color: #059669" :text="obsNotice()" />
-            <View :if="addMonitorOpen()" class="flex-col gap-[6px] p-[10px] border rounded-[8px]" style="background-color: windowBackground; border-color: separator">
-              <View class="flex-row gap-[4px] items-center">
-                <Pressable class="px-[8px] h-[22px] items-center justify-center rounded-[5px]" :style="newMonitorKind() === 'uptime' ? 'background-color: #4f46e5' : 'background-color: #80808020'" @click="newMonitorKind.set('uptime')">
-                  <Text class="font-semibold text-[10px]" :style="newMonitorKind() === 'uptime' ? 'color: #ffffff' : 'color: label'" :text="'Uptime URL'" />
-                </Pressable>
-                <Pressable class="px-[8px] h-[22px] items-center justify-center rounded-[5px]" :style="newMonitorKind() === 'cron' ? 'background-color: #4f46e5' : 'background-color: #80808020'" @click="newMonitorKind.set('cron')">
-                  <Text class="font-semibold text-[10px]" :style="newMonitorKind() === 'cron' ? 'color: #ffffff' : 'color: label'" :text="'Cron Job'" />
-                </Pressable>
-              </View>
-              <TextInput
-                testID="new-monitor-name"
-                class="px-[8px] h-[26px] text-[11px] border rounded-[6px]"
-                style="border-color: separator; background-color: controlBackground"
-                placeholder="Monitor name (e.g. API Health or Nightly Sync)"
-                :value="newMonitorName()"
-                @input="newMonitorName.set(readEventText($event))"
-              />
-              <View class="flex-row gap-[6px] items-center">
-                <TextInput
-                  testID="new-monitor-target"
-                  class="flex-1 px-[8px] h-[26px] font-mono text-[11px] border rounded-[6px]"
-                  style="border-color: separator; background-color: controlBackground"
-                  :placeholder="newMonitorKind() === 'uptime' ? 'https://api.example.com/health' : '0 * * * *'"
-                  :value="newMonitorTarget()"
-                  @input="newMonitorTarget.set(readEventText($event))"
-                />
-                <Pressable testID="new-monitor-save" class="px-[10px] h-[26px] items-center justify-center rounded-[6px]" style="background-color: #4f46e5" @click="submitNewMonitor()">
-                  <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="monitorBusy() ? '...' : 'Create'" />
-                </Pressable>
-              </View>
-            </View>
-            <Text :if="observability().cronMonitors.length === 0 && observability().uptimeMonitors.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No Cron or Uptime monitors configured yet.'" />
-            <View :for="cm in observability().cronMonitors" :key="cm.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0 pr-[8px]">
-                <Text class="font-semibold text-[12px]" style="color: label" :numberOfLines="1" :text="cm.name" />
-                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :text="cm.schedule" />
-              </View>
-              <Text class="font-bold text-[10px]" :style="(cm.computed_status || cm.status) === 'ok' ? 'color: #059669' : 'color: #D7585E'" :text="String(cm.computed_status || cm.status).toUpperCase()" />
-            </View>
-            <View :for="um in observability().uptimeMonitors" :key="um.id" class="flex-row items-center justify-between gap-[8px] py-[6px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0">
-                <Text class="font-semibold text-[12px]" style="color: label" :numberOfLines="1" :text="um.name" />
-                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="um.url" />
-              </View>
-              <View class="flex-row gap-[6px] items-center shrink-0">
-                <Text class="font-bold text-[10px]" :style="um.status === 'up' ? 'color: #059669' : 'color: #D7585E'" :text="um.status.toUpperCase() + (um.last_latency_ms ? (' · ' + Math.round(um.last_latency_ms) + 'ms') : '')" />
-                <Pressable :testID="'ping-uptime-' + um.id" class="px-[7px] h-[20px] items-center justify-center border rounded-[5px]" style="border-color: separator; background-color: windowBackground" @click="pingUptimeMonitor(um.id)">
-                  <Text class="font-medium text-[9px]" style="color: label" :text="checkingMonitorId() === um.id ? '...' : 'Ping'" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-        </View>
-
-        <View class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Session Replays'" />
-            <Text :if="observability().replays.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No session replays recorded yet.'" />
-            <View :for="rp in observability().replays" :key="rp.id" class="flex-row items-center justify-between py-[6px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0 pr-[8px]">
-                <Text class="font-mono font-medium text-[11px]" style="color: label" :numberOfLines="1" :text="rp.url || rp.session_id" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="Math.round(rp.duration_ms / 1000) + 's · ' + rp.error_count + ' errors · ' + rp.rage_clicks + ' rage clicks'" />
-              </View>
-            </View>
-          </View>
-
-          <View class="flex-1 flex-col gap-[8px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'User Feedback'" />
-            <Text :if="observability().feedback.length === 0" class="text-[12px]" style="color: secondaryLabel" :text="'No user bug reports submitted yet.'" />
-            <View :for="fb in observability().feedback" :key="fb.id" class="flex-col gap-[2px] py-[6px] border-t" style="border-color: separator">
-              <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[11px]" style="color: label" :text="fb.name || fb.email || 'Anonymous user'" />
-                <Text class="text-[10px]" style="color: secondaryLabel" :text="formatRelativeTime(fb.created_at)" />
-              </View>
-              <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="2" :text="fb.message" />
-            </View>
-          </View>
-        </View>
+  <!-- OBSERVABILITY HUB (Full-bleed Overview aesthetic: APM, Web Vitals, N+1, Monitors, Replays, Feedback) -->
+  <View :if="activeSection() === 'observability'" class="flex-1 flex-col min-w-0">
+    <!-- Top Transparent Toolbar -->
+    <View class="flex-row items-center justify-between px-[24px] h-[48px]">
+      <Text class="font-medium text-[12px]" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'BugHQ'" />
+      <Text class="font-semibold text-[13px]" style="color: #ffffffe8" :text="'Observability'" />
+      <View class="flex-row gap-[8px] items-center">
+        <Pressable testID="toggle-add-monitor" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] rounded-full" style="background-color: #ffffff" @click="addMonitorOpen.set(!addMonitorOpen())">
+          <Icon :if="addMonitorOpen()" symbol="xmark" class="h-[11px] w-[11px]" style="color: #59292c" />
+          <Icon :if="!addMonitorOpen()" symbol="plus" class="h-[11px] w-[11px]" style="color: #59292c" />
+          <Text class="h-[14px] font-bold text-[11px] text-center" style="color: #59292c" :text="addMonitorOpen() ? 'Cancel' : '+ Add Monitor'" />
+        </Pressable>
+        <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refreshObservability()">
+          <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: #ffffff" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
+        </Pressable>
       </View>
-    </ScrollView>
+    </View>
 
-    <!-- QUOTAS SECTION (Teal Accent) -->
-    <ScrollView :if="activeSection() === 'quotas'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px]">
-        <!-- Workspace Telemetry Summary Strip -->
-        <View :if="profile()" class="flex-row gap-[12px]">
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px] tracking-wider" style="color: secondaryLabel" :text="'ACTIVE PROJECT'" />
-            <Text class="font-bold text-[16px]" style="color: label" :numberOfLines="1" :text="profileName()" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :numberOfLines="1" :text="profileHost()" />
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[24px] pb-[32px] pt-[12px] px-[32px]">
+        <!-- Hero Stage -->
+        <View class="flex-row gap-[28px] items-center pt-[6px]">
+          <View class="gap-[2px] items-center justify-center h-[124px] w-[124px] border-[10px] rounded-full" style="background-color: #00000028; border-color: #EEB0BD">
+            <Text class="font-bold text-[22px] text-center" style="color: #ffffff" :text="obsP95Text()" />
+            <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="'P95 LATENCY'" />
           </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-bold text-[10px] tracking-wider" style="color: secondaryLabel" :text="'CAPTURED VOLUME'" />
-            <Text class="font-bold text-[16px]" style="color: #0d9488" :text="formatCount(counts().events) + (counts().events === 1 ? ' event' : ' events')" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="formatCount(counts().total) + (counts().total === 1 ? ' total issue' : ' total issues') + ' · ' + healthScore() + '% health'" />
-          </View>
-          <View class="flex-1 flex-col gap-[4px] p-[16px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="font-bold text-[10px] tracking-wider" style="color: secondaryLabel" :text="'SYNC SCHEDULE'" />
-              <Pressable @click="openSettings('general')">
-                <Text class="font-semibold text-[11px]" style="color: #0d9488" :text="'Configure'" />
-              </Pressable>
+          <View class="flex-1 flex-col gap-[10px]">
+            <Text class="font-bold text-[28px]" style="color: #ffffff" :text="'Performance & Live Monitors'" />
+            <Text class="text-[13px]" style="color: #ffffffcc" :text="'Track APM latency, Core Web Vitals, N+1 SQL bottlenecks, uptime checks, replays, and user reports.'" />
+            <View class="flex-row gap-[8px] items-center pt-[2px]">
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="waveform.path.ecg" class="h-[11px] w-[11px]" style="color: #EEB0BD" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="obsLcpText()" />
+              </View>
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="checkmark.shield.fill" class="h-[11px] w-[11px]" style="color: #34d399" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="(observability().cronMonitors.length + observability().uptimeMonitors.length) + ' monitors active'" />
+              </View>
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="video.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="observability().replays.length + ' replays · ' + observability().feedback.length + ' feedback'" />
+              </View>
             </View>
-            <Text class="font-bold text-[16px]" style="color: label" :text="refreshIntervalLabel()" />
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="fetchedAt() ? ('Last synced ' + fetchedAt()) : 'Ready to sync'" />
+            <Text :if="obsNotice()" class="font-semibold text-[12px]" style="color: #6ee7b7" :text="obsNotice()" />
           </View>
         </View>
 
-        <View class="flex-col gap-[12px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-          <Text class="font-semibold text-[15px]" style="color: label" :text="'Project Quotas & Ingestion'" />
-          <Text :if="usage().length === 0" class="text-[13px]" style="color: secondaryLabel" :text="profile() ? 'No plan quota limits reported for this workspace yet. All ' + formatCount(counts().events) + ' captured events are within allowance.' : 'Connect a BugHQ project to view plan usage meters.'" />
-          <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] py-[8px] border-t" style="border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[13px]" style="color: label" :text="m.label" />
-              <Text class="font-semibold text-[12px]" style="color: #0d9488" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
-            </View>
-            <View class="overflow-hidden h-[7px] rounded-full" style="background-color: windowBackground">
-              <View class="h-[7px] rounded-full" :style="'background-color: #0d9488; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
-            </View>
-          </View>
-        </View>
-
-        <!-- Ingest Protection & Drop-In SDK Setup (2-Column Grid) -->
-        <View :if="profile()" class="flex-row gap-[16px]">
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[14px]" style="color: label" :text="'Inbound Filters & PII Scrubbing'" />
-              <Text class="font-mono text-[10px]" style="color: #0d9488" :text="ingestRules() ? ('Sample ' + Math.round((ingestRules()?.sample_rate ?? 1) * 100) + '%') : 'Default'" />
-            </View>
-            <Text class="text-[11px]" style="color: secondaryLabel" :text="'Drop noisy events before quota metering and scrub credit cards, emails, and SSNs server-side.'" />
-            <View class="flex-col gap-[6px]">
-              <View class="flex-row gap-[6px]">
-                <Pressable testID="rule-bots" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_bots ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_bots')">
-                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_bots ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_bots ?? true) ? 'Bots: Filtered' : 'Bots: Allowed'" />
-                </Pressable>
-                <Pressable testID="rule-extensions" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_extensions ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_extensions')">
-                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_extensions ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_extensions ?? true) ? 'Extensions: Filtered' : 'Extensions: Allowed'" />
-                </Pressable>
-              </View>
-              <View class="flex-row gap-[6px]">
-                <Pressable testID="rule-localhost" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.filter_localhost ?? false) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('filter_localhost')">
-                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.filter_localhost ?? false) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.filter_localhost ?? false) ? 'Localhost: Filtered' : 'Localhost: Allowed'" />
-                </Pressable>
-                <Pressable testID="rule-pii" class="flex-1 px-[8px] h-[28px] items-center justify-center border rounded-[7px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'background-color: #0d948820; border-color: #0d9488' : 'border-color: separator; background-color: windowBackground'" @click="toggleIngestRule('pii_scrubbing')">
-                  <Text class="font-semibold text-[11px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'color: #0d9488' : 'color: secondaryLabel'" :text="(ingestRules()?.pii_scrubbing ?? true) ? 'PII Scrub: On' : 'PII Scrub: Off'" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-
-          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Drop-In SDK, Sentry DSN & MCP'" />
-            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0">
-                <Text class="font-semibold text-[11px]" style="color: label" :text="'Sentry Drop-In DSN'" />
-                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="sentryDsnText()" />
-              </View>
-              <Pressable testID="quotas-copy-dsn" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('dsn', sentryDsnText())">
-                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'dsn' ? 'Copied' : 'Copy DSN'" />
+        <!-- Inline Glass Add-Monitor Drawer -->
+        <View :if="addMonitorOpen()" class="flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #ffffff16; border-color: #ffffff30">
+          <View class="flex-row items-center justify-between">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Create Uptime or Cron Monitor'" />
+            <View class="flex-row gap-[6px] items-center">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="newMonitorKind() === 'uptime' ? 'background-color: #ffffff' : 'background-color: #ffffff20'" @click="newMonitorKind.set('uptime')">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="newMonitorKind() === 'uptime' ? 'color: #59292c' : 'color: #ffffff'" :text="'Uptime URL'" />
               </Pressable>
-            </View>
-            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0">
-                <Text class="font-semibold text-[11px]" style="color: label" :text="'BugHQ MCP Server (AI Agents)'" />
-                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="mcpEndpointText()" />
-              </View>
-              <Pressable testID="quotas-copy-mcp" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('mcp', mcpEndpointText())">
-                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'mcp' ? 'Copied' : 'Copy MCP'" />
-              </Pressable>
-            </View>
-            <View class="flex-row gap-[8px] items-center justify-between py-[4px] border-t" style="border-color: separator">
-              <View class="flex-1 min-w-0">
-                <Text class="font-semibold text-[11px]" style="color: label" :text="'Browser SDK (<script>)'" />
-                <Text class="font-mono text-[10px]" style="color: secondaryLabel" :numberOfLines="1" :text="browserSdkSnippet()" />
-              </View>
-              <Pressable testID="quotas-copy-sdk" class="px-[9px] h-[24px] items-center justify-center border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySetupValue('sdk', browserSdkSnippet())">
-                <Text class="font-semibold text-[10px]" :style="copiedSetup() === 'sdk' ? 'color: #059669' : 'color: label'" :text="copiedSetup() === 'sdk' ? 'Copied' : 'Copy SDK'" />
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="newMonitorKind() === 'cron' ? 'background-color: #ffffff' : 'background-color: #ffffff20'" @click="newMonitorKind.set('cron')">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="newMonitorKind() === 'cron' ? 'color: #59292c' : 'color: #ffffff'" :text="'Cron Job'" />
               </Pressable>
             </View>
           </View>
-        </View>
-      </View>
-    </ScrollView>
-
-    <!-- SETTINGS / CONNECTION SECTION (Cobalt Blue Accent) -->
-    <ScrollView :if="activeSection() === 'settings'" class="flex-1">
-      <View class="flex-col gap-[16px] p-[24px] max-w-[740px]">
-        <View class="flex-row items-center justify-between p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-          <View class="flex-1 flex-col gap-[3px] pr-[16px]">
-            <Text class="font-semibold text-[14px]" style="color: label" :text="'Browser Sign-In'" />
-            <Text class="text-[12px]" style="color: secondaryLabel" :text="'Approve BugHQ Desktop in your browser with one click, no keys to copy.'" />
-          </View>
-          <Pressable class="flex-row gap-[6px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #2563eb" @click="beginConnect()">
-            <Icon symbol="safari.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
-            <Text class="font-semibold text-[12px] text-center" style="color: #ffffff" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
-          </Pressable>
-        </View>
-
-        <View class="flex-col gap-[10px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-          <Text class="font-semibold text-[14px]" style="color: label" :text="'Manual Read Key Connection'" />
-          <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Host URL'" />
-              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" placeholder="https://bughq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
-            </View>
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Project Slug'" />
-              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" placeholder="my-app" :value="formProject()" @input="formProject.set(readEventText($event))" />
-            </View>
-          </View>
-          <View class="flex-row gap-[12px]">
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Read Key'" />
-              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" placeholder="bhq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
-            </View>
-            <View class="flex-1 flex-col gap-[4px]">
-              <Text class="font-medium text-[11px]" style="color: secondaryLabel" :text="'Display Label (optional)'" />
-              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" placeholder="Production API" :value="formName()" @input="formName.set(readEventText($event))" />
-            </View>
-          </View>
-          <View class="flex-row items-center justify-between pt-[6px]">
-            <Text class="text-[12px]" style="color: #2563eb" :text="formNotice()" />
-            <Pressable class="items-center justify-center px-[18px] h-[34px] rounded-full" style="background-color: #2563eb" @click="saveManualKey()">
-              <Text class="font-semibold text-[12px] text-center" style="color: #ffffff" :text="'Save & Connect'" />
+          <View class="flex-row gap-[10px] items-center">
+            <TextInput
+              testID="new-monitor-name"
+              class="flex-1 px-[10px] h-[34px] text-[12px] rounded-[8px]"
+              style="background-color: windowBackground"
+              placeholder="Monitor name (e.g. API Health or Nightly Sync)"
+              :value="newMonitorName()"
+              @input="newMonitorName.set(readEventText($event))"
+            />
+            <TextInput
+              testID="new-monitor-target"
+              class="flex-1 px-[10px] h-[34px] font-mono text-[12px] rounded-[8px]"
+              style="background-color: windowBackground"
+              :placeholder="newMonitorKind() === 'uptime' ? 'https://api.example.com/health' : '0 * * * *'"
+              :value="newMonitorTarget()"
+              @input="newMonitorTarget.set(readEventText($event))"
+            />
+            <Pressable testID="new-monitor-save" class="items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="submitNewMonitor()">
+              <Text class="h-[14px] font-bold text-[11px] text-center" style="color: #59292c" :text="monitorBusy() ? '...' : 'Create'" />
             </Pressable>
           </View>
         </View>
 
-        <View :if="profiles().length > 0" class="flex-col gap-[8px] p-[18px] border rounded-[12px]" style="background-color: controlBackground; border-color: separator">
-          <Text class="font-semibold text-[14px]" style="color: label" :text="'Saved Projects'" />
-          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between py-[10px] border-t" style="border-color: separator">
+        <!-- 2x2 Glassmorphic Metric Cards (Overview card pattern) -->
+        <View class="flex-row gap-[14px]">
+          <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-bold text-[10px]" style="color: #ffffffb0" :text="'P95 LATENCY'" />
+              <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#EEB0BD] to-[#D7585E] rounded-full">
+                <Icon symbol="speedometer" class="h-[13px] w-[13px]" style="color: #0C0B0C" />
+              </View>
+            </View>
+            <Text class="font-bold text-[22px]" style="color: #ffffff" :text="obsP95Text()" />
+            <Text class="text-[11px]" style="color: #ffffffa8" :text="obsP50ApdexText()" />
+          </View>
+          <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-bold text-[10px]" style="color: #ffffffb0" :text="'WEB VITALS (P75)'" />
+              <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#a78bfa] to-[#7c3aed] rounded-full">
+                <Icon symbol="waveform.path.ecg" class="h-[13px] w-[13px]" style="color: #ffffff" />
+              </View>
+            </View>
+            <Text class="font-bold text-[22px]" style="color: #ffffff" :text="obsLcpText()" />
+            <Text class="text-[11px]" style="color: #ffffffa8" :text="obsInpText()" />
+          </View>
+          <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-bold text-[10px]" style="color: #ffffffb0" :text="'CRON & UPTIME'" />
+              <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#34d399] to-[#059669] rounded-full">
+                <Icon symbol="checkmark.shield.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
+              </View>
+            </View>
+            <Text class="font-bold text-[22px]" style="color: #6ee7b7" :text="(observability().cronMonitors.length + observability().uptimeMonitors.length) + ' active'" />
+            <Text class="text-[11px]" style="color: #ffffffa8" :text="observability().cronMonitors.length + ' cron · ' + observability().uptimeMonitors.length + ' uptime'" />
+          </View>
+          <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-bold text-[10px]" style="color: #ffffffb0" :text="'REPLAYS & FEEDBACK'" />
+              <View class="items-center justify-center h-[28px] w-[28px] bg-gradient-to-br from-[#fb923c] to-[#ea580c] rounded-full">
+                <Icon symbol="bubble.left.and.bubble.right.fill" class="h-[13px] w-[13px]" style="color: #ffffff" />
+              </View>
+            </View>
+            <Text class="font-bold text-[22px]" style="color: #ffffff" :text="observability().replays.length + ' / ' + observability().feedback.length" />
+            <Text class="text-[11px]" style="color: #ffffffa8" :text="'recorded sessions / user reports'" />
+          </View>
+        </View>
+
+        <!-- Transactions + Monitors Glass Grid -->
+        <View class="flex-row gap-[14px]">
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Performance Transactions & N+1 SQL'" />
+            <Text :if="observability().transactions.length === 0" class="py-[10px] text-[12px]" style="color: #ffffffa8" :text="'No transactions captured yet. Instrument with window.bughq.startTransaction() or Sentry SDK tracing.'" />
+            <View :for="tx in observability().transactions" :key="tx.id" class="flex-row items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 pr-[8px] min-w-0">
+                <Text class="font-mono font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="tx.name" />
+                <Text class="text-[10px]" style="color: #ffffffa0" :text="tx.op + ' · ' + tx.status" />
+              </View>
+              <Text class="font-bold font-mono text-[12px]" style="color: #EEB0BD" :text="Math.round(tx.duration_ms) + 'ms'" />
+            </View>
+            <View :if="observability().nPlusOne.length > 0" class="flex-col gap-[8px] mt-[4px] p-[12px] border rounded-[12px]" style="background-color: #D7585E24; border-color: #fda4af50">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-bold text-[10px]" style="color: #fda4af" :text="'N+1 SQL QUERIES DETECTED'" />
+                <Text class="text-[10px]" style="color: #ffffffb0" :text="'Optimize with Antigravity Neon'" />
+              </View>
+              <View :for="q in observability().nPlusOne" :key="q.query" class="flex-row gap-[8px] items-center justify-between">
+                <Text class="flex-1 font-mono text-[11px]" style="color: #ffffff" :numberOfLines="1" :text="q.query" />
+                <Text class="font-bold font-mono text-[10px]" style="color: #fda4af" :text="q.count + 'x · ' + Math.round(q.totalDurationMs) + 'ms'" />
+                <Pressable testID="fix-nplusone-neon" class="flex-row gap-[3px] items-center justify-center px-[9px] h-[22px] rounded-full" style="background-color: #ffffff" @click="fixNPlusOneWithNeon(q)">
+                  <Icon symbol="bolt.fill" class="h-[9px] w-[9px]" style="color: #7A2621" />
+                  <Text class="h-[13px] font-bold text-[10px] text-center" style="color: #7A2621" :text="'Fix'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Cron Monitors & Uptime Checks'" />
+            <Text :if="observability().cronMonitors.length === 0 && observability().uptimeMonitors.length === 0" class="py-[10px] text-[12px]" style="color: #ffffffa8" :text="'No Cron or Uptime monitors configured yet.'" />
+            <View :for="cm in observability().cronMonitors" :key="cm.id" class="flex-row items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 pr-[8px] min-w-0">
+                <Text class="font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="cm.name" />
+                <Text class="font-mono text-[10px]" style="color: #ffffffa0" :text="cm.schedule" />
+              </View>
+              <Text class="font-bold text-[10px]" :style="(cm.computed_status || cm.status) === 'ok' ? 'color: #6ee7b7' : 'color: #fda4af'" :text="String(cm.computed_status || cm.status).toUpperCase()" />
+            </View>
+            <View :for="um in observability().uptimeMonitors" :key="um.id" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="um.name" />
+                <Text class="font-mono text-[10px]" style="color: #ffffffa0" :numberOfLines="1" :text="um.url" />
+              </View>
+              <View class="flex-row gap-[6px] items-center shrink-0">
+                <Text class="font-bold text-[10px]" :style="um.status === 'up' ? 'color: #6ee7b7' : 'color: #fda4af'" :text="um.status.toUpperCase() + (um.last_latency_ms ? (' · ' + Math.round(um.last_latency_ms) + 'ms') : '')" />
+                <Pressable :testID="'ping-uptime-' + um.id" class="items-center justify-center px-[9px] h-[22px] rounded-full" style="background-color: #ffffff22" @click="pingUptimeMonitor(um.id)">
+                  <Text class="h-[13px] font-semibold text-[10px] text-center" style="color: #ffffff" :text="checkingMonitorId() === um.id ? '...' : 'Ping'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </View>
+
+        <!-- Replays + Feedback Glass Grid -->
+        <View class="flex-row gap-[14px]">
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #ffffff12; border-color: #ffffff22">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Session Replays'" />
+            <Text :if="observability().replays.length === 0" class="py-[8px] text-[12px]" style="color: #ffffffa8" :text="'No session replays recorded yet.'" />
+            <View :for="rp in observability().replays" :key="rp.id" class="flex-row items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #00000024">
+              <View class="flex-1 pr-[8px] min-w-0">
+                <Text class="font-medium font-mono text-[11px]" style="color: #ffffff" :numberOfLines="1" :text="rp.url || rp.session_id" />
+                <Text class="text-[10px]" style="color: #ffffffa0" :text="Math.round(rp.duration_ms / 1000) + 's · ' + rp.error_count + ' errors · ' + rp.rage_clicks + ' rage clicks'" />
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #ffffff12; border-color: #ffffff22">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'User Feedback'" />
+            <Text :if="observability().feedback.length === 0" class="py-[8px] text-[12px]" style="color: #ffffffa8" :text="'No user bug reports submitted yet.'" />
+            <View :for="fb in observability().feedback" :key="fb.id" class="flex-col gap-[3px] px-[10px] py-[8px] rounded-[10px]" style="background-color: #00000024">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="fb.name || fb.email || 'Anonymous user'" />
+                <Text class="text-[10px]" style="color: #ffffffa0" :text="formatRelativeTime(fb.created_at)" />
+              </View>
+              <Text class="text-[11px]" style="color: #ffffffcc" :numberOfLines="2" :text="fb.message" />
+            </View>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  </View>
+
+  <!-- QUOTAS HUB (Full-bleed Overview aesthetic: Usage, Filters & SDK Setup) -->
+  <View :if="activeSection() === 'quotas'" class="flex-1 flex-col min-w-0">
+    <!-- Top Transparent Toolbar -->
+    <View class="flex-row items-center justify-between px-[24px] h-[48px]">
+      <Text class="font-medium text-[12px]" style="color: #ffffffb0" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'BugHQ'" />
+      <Text class="font-semibold text-[13px]" style="color: #ffffffe8" :text="'Quotas'" />
+      <View class="flex-row gap-[8px] items-center">
+        <Pressable class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="openSettings('general')">
+          <Icon symbol="clock.fill" class="h-[11px] w-[11px]" style="color: #ffffff" />
+          <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="'Configure Sync'" />
+        </Pressable>
+        <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refresh()">
+          <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: #ffffff" />
+          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="loading() ? 'Syncing' : 'Refresh'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[24px] pb-[32px] pt-[12px] px-[32px]">
+        <!-- Hero Stage -->
+        <View class="flex-row gap-[28px] items-center pt-[6px]">
+          <View class="gap-[2px] items-center justify-center h-[124px] w-[124px] border-[10px] rounded-full" style="background-color: #00000028; border-color: #2dd4bf">
+            <Text class="font-bold text-[24px] text-center" style="color: #ffffff" :text="primaryQuota().value" />
+            <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="'USAGE METER'" />
+          </View>
+          <View class="flex-1 flex-col gap-[10px]">
+            <Text class="font-bold text-[28px]" style="color: #ffffff" :text="profile() ? (profileName() + ' Quotas & Ingest') : 'Usage & Quotas'" />
+            <Text class="text-[13px]" style="color: #ffffffcc" :text="'Monitor monthly event ingestion, tune inbound bot & PII filters, and copy drop-in SDK or MCP credentials.'" />
+            <View :if="profile()" class="flex-row gap-[8px] items-center pt-[2px]">
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="bolt.horizontal.fill" class="h-[11px] w-[11px]" style="color: #2dd4bf" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().events) + (counts().events === 1 ? ' event' : ' events')" />
+              </View>
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="heart.fill" class="h-[11px] w-[11px]" style="color: #EEB0BD" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="healthScore() + '% health'" />
+              </View>
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="arrow.triangle.2.circlepath" class="h-[11px] w-[11px]" style="color: #ffffff" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="refreshIntervalLabel()" />
+              </View>
+            </View>
+          </View>
+        </View>
+
+        <!-- Project Quotas & Ingestion Glass Card -->
+        <View class="flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+          <View class="flex-row items-center justify-between">
+            <View class="flex-row gap-[8px] items-center">
+              <View class="items-center justify-center h-[26px] w-[26px] bg-gradient-to-br from-[#2dd4bf] to-[#0d9488] rounded-[8px]">
+                <Icon symbol="gauge.with.dots.needle.67percent" class="h-[13px] w-[13px]" style="color: #ffffff" />
+              </View>
+              <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Project Quotas & Ingestion'" />
+            </View>
+            <Text class="text-[11px]" style="color: #ffffff99" :text="profileHost()" />
+          </View>
+          <Text :if="usage().length === 0" class="py-[6px] text-[12px]" style="color: #ffffffb8" :text="profile() ? 'No plan quota limits reported for this workspace yet. All ' + formatCount(counts().events) + ' captured events are within allowance.' : 'Connect a BugHQ project to view plan usage meters.'" />
+          <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] px-[12px] py-[10px] rounded-[12px]" style="background-color: #00000028">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="m.label" />
+              <Text class="font-semibold text-[12px]" style="color: #5eead4" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+            </View>
+            <View class="overflow-hidden h-[7px] rounded-full" style="background-color: #ffffff22">
+              <View class="h-[7px] rounded-full" :style="'background-color: #2dd4bf; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+            </View>
+          </View>
+        </View>
+
+        <!-- Ingest Protection & Drop-In SDK Setup (2-Column Glass Grid) -->
+        <View :if="profile()" class="flex-row gap-[14px]">
+          <View class="flex-1 flex-col gap-[12px] p-[18px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
+            <View class="flex-row items-center justify-between">
+              <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Inbound Filters & PII Scrubbing'" />
+              <Text class="font-mono text-[10px]" style="color: #5eead4" :text="ingestRules() ? ('Sample ' + Math.round((ingestRules()?.sample_rate ?? 1) * 100) + '%') : 'Default'" />
+            </View>
+            <Text class="text-[12px]" style="color: #ffffffb0" :text="'Drop noisy events before quota metering and scrub credit cards, emails, and SSNs server-side.'" />
+            <View class="flex-col gap-[8px]">
+              <View class="flex-row gap-[8px]">
+                <Pressable testID="rule-bots" class="flex-1 items-center justify-center px-[10px] h-[32px] border rounded-[10px]" :style="(ingestRules()?.filter_bots ?? true) ? 'background-color: #2dd4bf28; border-color: #2dd4bf' : 'border-color: #ffffff28; background-color: #ffffff10'" @click="toggleIngestRule('filter_bots')">
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="(ingestRules()?.filter_bots ?? true) ? 'color: #5eead4' : 'color: #ffffffb8'" :text="(ingestRules()?.filter_bots ?? true) ? 'Bots: Filtered' : 'Bots: Allowed'" />
+                </Pressable>
+                <Pressable testID="rule-extensions" class="flex-1 items-center justify-center px-[10px] h-[32px] border rounded-[10px]" :style="(ingestRules()?.filter_extensions ?? true) ? 'background-color: #2dd4bf28; border-color: #2dd4bf' : 'border-color: #ffffff28; background-color: #ffffff10'" @click="toggleIngestRule('filter_extensions')">
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="(ingestRules()?.filter_extensions ?? true) ? 'color: #5eead4' : 'color: #ffffffb8'" :text="(ingestRules()?.filter_extensions ?? true) ? 'Extensions: Filtered' : 'Extensions: Allowed'" />
+                </Pressable>
+              </View>
+              <View class="flex-row gap-[8px]">
+                <Pressable testID="rule-localhost" class="flex-1 items-center justify-center px-[10px] h-[32px] border rounded-[10px]" :style="(ingestRules()?.filter_localhost ?? false) ? 'background-color: #2dd4bf28; border-color: #2dd4bf' : 'border-color: #ffffff28; background-color: #ffffff10'" @click="toggleIngestRule('filter_localhost')">
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="(ingestRules()?.filter_localhost ?? false) ? 'color: #5eead4' : 'color: #ffffffb8'" :text="(ingestRules()?.filter_localhost ?? false) ? 'Localhost: Filtered' : 'Localhost: Allowed'" />
+                </Pressable>
+                <Pressable testID="rule-pii" class="flex-1 items-center justify-center px-[10px] h-[32px] border rounded-[10px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'background-color: #2dd4bf28; border-color: #2dd4bf' : 'border-color: #ffffff28; background-color: #ffffff10'" @click="toggleIngestRule('pii_scrubbing')">
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="(ingestRules()?.pii_scrubbing ?? true) ? 'color: #5eead4' : 'color: #ffffffb8'" :text="(ingestRules()?.pii_scrubbing ?? true) ? 'PII Scrub: On' : 'PII Scrub: Off'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <View class="flex-1 flex-col gap-[10px] p-[18px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
+            <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Drop-In SDK, Sentry DSN & MCP'" />
+            <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'Sentry Drop-In DSN'" />
+                <Text class="font-mono text-[10px]" style="color: #ffffffa0" :numberOfLines="1" :text="sentryDsnText()" />
+              </View>
+              <Pressable testID="quotas-copy-dsn" class="items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #ffffff22" @click="copySetupValue('dsn', sentryDsnText())">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'dsn' ? 'color: #6ee7b7' : 'color: #ffffff'" :text="copiedSetup() === 'dsn' ? 'Copied' : 'Copy DSN'" />
+              </Pressable>
+            </View>
+            <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'BugHQ MCP Server (AI Agents)'" />
+                <Text class="font-mono text-[10px]" style="color: #ffffffa0" :numberOfLines="1" :text="mcpEndpointText()" />
+              </View>
+              <Pressable testID="quotas-copy-mcp" class="items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #ffffff22" @click="copySetupValue('mcp', mcpEndpointText())">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'mcp' ? 'color: #6ee7b7' : 'color: #ffffff'" :text="copiedSetup() === 'mcp' ? 'Copied' : 'Copy MCP'" />
+              </Pressable>
+            </View>
+            <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[8px] rounded-[10px]" style="background-color: #ffffff0e">
+              <View class="flex-1 min-w-0">
+                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="'Browser SDK (<script>)'" />
+                <Text class="font-mono text-[10px]" style="color: #ffffffa0" :numberOfLines="1" :text="browserSdkSnippet()" />
+              </View>
+              <Pressable testID="quotas-copy-sdk" class="items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #ffffff22" @click="copySetupValue('sdk', browserSdkSnippet())">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'sdk' ? 'color: #6ee7b7' : 'color: #ffffff'" :text="copiedSetup() === 'sdk' ? 'Copied' : 'Copy SDK'" />
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  </View>
+
+  <!-- INLINE SETTINGS HUB (Full-bleed Overview aesthetic fallback) -->
+  <View :if="activeSection() === 'settings'" class="flex-1 flex-col min-w-0">
+    <View class="flex-row items-center justify-between px-[24px] h-[48px]">
+      <Text class="font-medium text-[12px]" style="color: #ffffffb0" :text="'BugHQ'" />
+      <Text class="font-semibold text-[13px]" style="color: #ffffffe8" :text="'Settings'" />
+      <Pressable class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="activeSection.set('overview')">
+        <Icon symbol="sparkles" class="h-[11px] w-[11px]" style="color: #EEB0BD" />
+        <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="'Overview'" />
+      </Pressable>
+    </View>
+
+    <ScrollView class="flex-1">
+      <View class="flex-col gap-[18px] pb-[32px] pt-[12px] px-[32px] max-w-[820px]">
+        <View class="flex-row items-center justify-between p-[20px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+          <View class="flex-1 flex-col gap-[3px] pr-[16px]">
+            <Text class="font-semibold text-[15px]" style="color: #ffffff" :text="'Browser Sign-In'" />
+            <Text class="text-[12px]" style="color: #ffffffb8" :text="'Approve BugHQ Desktop in your browser with one click, no keys to copy.'" />
+          </View>
+          <Pressable class="flex-row gap-[5px] items-center justify-center px-[16px] h-[34px] rounded-full" style="background-color: #ffffff" @click="beginConnect()">
+            <Icon symbol="safari.fill" class="h-[13px] w-[13px]" style="color: #7A2621" />
+            <Text class="h-[15px] font-bold text-[12px] text-center" style="color: #7A2621" :text="connectCode() ? ('Code: ' + connectCode()) : 'Sign In with Browser'" />
+          </Pressable>
+        </View>
+
+        <View class="flex-col gap-[12px] p-[20px] border rounded-[18px]" style="background-color: #ffffff14; border-color: #ffffff24">
+          <Text class="font-semibold text-[15px]" style="color: #ffffff" :text="'Manual Read Key Connection'" />
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="font-medium text-[11px]" style="color: #ffffffb8" :text="'Host URL'" />
+              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" style="background-color: windowBackground" placeholder="https://bughq.org" :value="formUrl()" @input="formUrl.set(readEventText($event))" />
+            </View>
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="font-medium text-[11px]" style="color: #ffffffb8" :text="'Project Slug'" />
+              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" style="background-color: windowBackground" placeholder="my-app" :value="formProject()" @input="formProject.set(readEventText($event))" />
+            </View>
+          </View>
+          <View class="flex-row gap-[12px]">
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="font-medium text-[11px]" style="color: #ffffffb8" :text="'Read Key'" />
+              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" style="background-color: windowBackground" placeholder="bhq_read_..." :value="formKey()" @input="formKey.set(readEventText($event))" />
+            </View>
+            <View class="flex-1 flex-col gap-[4px]">
+              <Text class="font-medium text-[11px]" style="color: #ffffffb8" :text="'Display Label (optional)'" />
+              <TextInput class="px-[10px] h-[34px] text-[13px] rounded-[8px]" style="background-color: windowBackground" placeholder="Production API" :value="formName()" @input="formName.set(readEventText($event))" />
+            </View>
+          </View>
+          <View class="flex-row items-center justify-between pt-[6px]">
+            <Text class="text-[12px]" style="color: #EEB0BD" :text="formNotice()" />
+            <Pressable class="items-center justify-center px-[18px] h-[34px] rounded-full" style="background-color: #ffffff" @click="saveManualKey()">
+              <Text class="h-[15px] font-bold text-[12px] text-center" style="color: #7A2621" :text="'Save & Connect'" />
+            </Pressable>
+          </View>
+        </View>
+
+        <View :if="profiles().length > 0" class="flex-col gap-[10px] p-[20px] border rounded-[18px]" style="background-color: #00000032; border-color: #ffffff24">
+          <Text class="font-semibold text-[15px]" style="color: #ffffff" :text="'Saved Projects'" />
+          <View :for="item in profiles()" :key="item.id" class="flex-row items-center justify-between px-[12px] py-[10px] rounded-[12px]" style="background-color: #ffffff0e">
             <View class="flex-col gap-[2px]">
               <View class="flex-row gap-[8px] items-center">
-                <Text class="font-semibold text-[13px]" style="color: label" :text="item.name" />
-                <View :if="profile()?.id === item.id" class="items-center justify-center px-[8px] h-[20px] rounded-full" style="background-color: #2563eb1e">
-                  <Text class="font-bold text-[10px] text-center" style="color: #2563eb" :text="'ACTIVE'" />
+                <Text class="font-semibold text-[13px]" style="color: #ffffff" :text="item.name" />
+                <View :if="profile()?.id === item.id" class="items-center justify-center px-[8px] h-[20px] rounded-full" style="background-color: #ffffff24">
+                  <Text class="h-[13px] font-bold text-[10px] text-center" style="color: #ffffff" :text="'ACTIVE'" />
                 </View>
               </View>
-              <Text class="text-[11px]" style="color: secondaryLabel" :text="item.project + ' · ' + maskBugKey(item.readKey)" />
+              <Text class="text-[11px]" style="color: #ffffffa8" :text="item.project + ' · ' + maskBugKey(item.readKey)" />
             </View>
             <View class="flex-row gap-[8px]">
-              <Pressable :if="profile()?.id !== item.id" class="items-center justify-center px-[12px] h-[28px] border rounded-[7px]" style="border-color: separator" @click="chooseProfile(item.id)">
-                <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Switch'" />
+              <Pressable :if="profile()?.id !== item.id" class="items-center justify-center px-[12px] h-[28px] rounded-full" style="background-color: #ffffff22" @click="chooseProfile(item.id)">
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Switch'" />
               </Pressable>
-              <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[7px]" style="background-color: #D7585E18" @click="disconnectProfile(item.id)">
-                <Text class="font-medium text-[12px] text-center" style="color: #D7585E" :text="'Remove'" />
+              <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-full" style="background-color: #D7585E33" @click="disconnectProfile(item.id)">
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #fda4af" :text="'Remove'" />
               </Pressable>
             </View>
           </View>
