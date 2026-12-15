@@ -1,5 +1,6 @@
 import { fetchWithRetry } from '@stacksjs/ai'
-import { GITHUB_API, ghHeaders } from '@stacksjs/github'
+import { GITHUB_API, githubHeaders } from '@stacksjs/github'
+import { githubToken, hosted } from './policy'
 
 export interface RepositoryTreeEntry {
   path: string
@@ -34,10 +35,12 @@ function repositoryPath(target: RepositoryTarget): string {
 }
 
 async function githubJson<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = githubToken()
+  if (!token) throw new Error('GitHub access is not configured on the server.')
   const response = await fetchWithRetry(`${GITHUB_API}${path}`, {
     ...init,
     signal: init.signal ?? AbortSignal.timeout(15_000),
-    headers: { ...ghHeaders(), 'Content-Type': 'application/json', ...init.headers },
+    headers: { ...githubHeaders(token), 'Content-Type': 'application/json', ...init.headers },
   })
   if (!response.ok) {
     const payload = (await response.text()).slice(0, 2048)
@@ -50,7 +53,18 @@ async function githubJson<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export async function repositoryInfo(target: RepositoryTarget): Promise<{ defaultBranch: string }> {
-  const repository = await githubJson<{ default_branch: string }>(repositoryPath(target))
+  const repository = await githubJson<{
+    default_branch: string
+    full_name: string
+    fork: boolean
+    permissions?: { push?: boolean }
+  }>(repositoryPath(target))
+  if (hosted()) {
+    if (repository.fork !== false || repository.full_name?.toLowerCase() !== `${target.owner}/${target.repo}`.toLowerCase())
+      throw new Error('Autofix requires the approved upstream repository.')
+    if (!repository.permissions?.push)
+      throw new Error('Autofix requires write access to the upstream repository.')
+  }
   return { defaultBranch: repository.default_branch }
 }
 

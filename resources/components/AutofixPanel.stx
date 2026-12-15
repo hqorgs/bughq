@@ -146,11 +146,11 @@ function repositorySetupClass() {
 }
 
 function ownerSetupClass() {
-  return canRunAutofix() ? 'autofix-hidden' : 'text-sm'
+  return currentAutofix().can_configure ? 'autofix-hidden' : 'text-sm'
 }
 
 function repositoryFieldsClass() {
-  return canRunAutofix() ? '' : 'autofix-hidden'
+  return currentAutofix().can_configure ? '' : 'autofix-hidden'
 }
 
 function readyClass() {
@@ -351,7 +351,7 @@ loadAutofix(true)
     <div class="w-[61%] autofix-skeleton"></div>
   </div>
 
-  <div :class="disabledClass()" class="text-muted">AI Autofix is disabled in the server configuration.</div>
+  <div :class="disabledClass()" class="text-muted">Autofix is unavailable for this project. You can still copy the AI prompt above.</div>
 
   <div :class="repositorySetupClass()">
     <p class="mb-3 mt-0 mx-0 text-[.875rem] text-muted" :class="repositoryFieldsClass()">Connect the repository that produced this issue. BugHQ reads only the files selected for analysis and opens a draft pull request.</p>

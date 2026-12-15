@@ -1,7 +1,7 @@
 import { Action } from '@stacksjs/actions/runtime'
 import { db } from '@stacksjs/database'
-import process from 'node:process'
 import { parseRepository, repositoryInfo, repositoryTree } from '../../Autofix/github'
+import { approvedBase, approvedTarget, autofixUnavailable } from '../../Autofix/policy'
 import { currentUser } from '../../Support/access'
 import { sameOrigin } from '../../Support/origin'
 import { json, ownerProject } from './shared'
@@ -25,12 +25,16 @@ export default new Action({
       await db.unsafe('UPDATE projects SET repository = NULL, repository_branch = NULL, updated_at = NOW() WHERE id = $1', [project.id])
       return json({ repository: null, repository_branch: null })
     }
-    if (!process.env.GITHUB_TOKEN) return json({ error: 'GitHub access is not configured on the server.' }, 503)
+    const unavailable = autofixUnavailable(project.id)
+    if (unavailable) return json({ error: unavailable }, 503)
     try {
       const target = parseRepository(repository)
       const canonical = `${target.owner}/${target.repo}`
+      const requested = String(body.branch || '').trim() || approvedBase(project.id, canonical) || ''
+      if (!approvedTarget(project.id, canonical, requested))
+        return json({ error: 'Repository or base branch is not approved for this project.' }, 403)
       const info = await repositoryInfo(target)
-      const branch = String(body.branch || info.defaultBranch).trim()
+      const branch = requested || info.defaultBranch
       if (!branch || branch.length > 255) return json({ error: 'Enter a valid branch.' }, 400)
       await repositoryTree(target, branch)
       await db.unsafe(
