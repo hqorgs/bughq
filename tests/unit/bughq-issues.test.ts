@@ -322,6 +322,8 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
       expect(macMain).toContain(`testID="${id}"`)
     }
 
+    expect(macMain).not.toContain('\'+ Add Monitor\'')
+    expect(macMain).toContain('primaryQuota().pct + \'%\'')
     expect(JSON.stringify(settingsCompiled.document)).not.toContain('questionmark.square.dashed')
   })
 
