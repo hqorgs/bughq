@@ -220,6 +220,9 @@ declare interface AutofixRun {
 
 /** What GET /api/…/autofix returns and the panel holds in a signal. */
 declare interface AutofixState {
+  can_configure?: boolean
+  can_run?: boolean
+  enabled?: boolean
   /**
    * The wire shape, not the row: plan and changes arrive parsed.
    *

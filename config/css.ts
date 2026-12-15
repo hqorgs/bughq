@@ -132,7 +132,7 @@ const constants = [
   `--red-blush: #EEB0BD`,
   `--red-mist: #C2C6CD`,
   `--gradient-red-horizon: linear-gradient(135deg, #0C0B0C 0%, #7A2621 28%, #D7585E 58%, #EEB0BD 82%, #C2C6CD 100%)`,
-  `--gradient-red-horizon-cta: linear-gradient(135deg, #7A2621 0%, #B8343A 48%, #D7585E 100%)`,
+  `--gradient-red-horizon-cta: linear-gradient(135deg, #7A2621 0%, #B8343A 48%, #C33C43 100%)`,
   /*
    * /issue/:id's system stack, as a token rather than a literal.
    *
@@ -200,6 +200,8 @@ function paletteCss(): string {
     `@media (prefers-color-scheme: dark) { :root { ${declarations(dark)}; ${syntax(SYNTAX_DARK)} } }`,
     `:root[data-theme="dark"] { ${declarations(dark)}; ${syntax(SYNTAX_DARK)} }`,
     `:root[data-theme="light"] { ${declarations(light)}; ${syntax(SYNTAX_LIGHT_AA)} }`,
+    // Keep the brighter dark-mode accent for links. White labels need a deeper fill.
+    `.btn-solid, .btn-accent { --accent: #B8343A; }`,
     /*
      * Syntax highlighting (app/Support/highlight.ts). The highlighter writes a
      * class on each token and no colour; these rules colour them from the
@@ -422,7 +424,7 @@ a { color: inherit; text-decoration: none; }
   transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 .btn.sm { min-height: 38px; padding: 0 0.85rem; font-size: 0.86rem; }
-.btn.primary { border-color: #7A2621; color: #ffffff; background: var(--gradient-red-horizon-cta); }
+.btn.primary { border-color: #7A2621; color: #ffffff; background-color: #B8343A; background-image: var(--gradient-red-horizon-cta); }
 .btn.primary:hover { filter: brightness(1.06); box-shadow: 0 8px 22px -10px rgba(215, 88, 94, 0.55); }
 .btn.ghost:hover { border-color: var(--accent-line); }
 .btn:active { transform: translateY(1px); }
