@@ -1608,7 +1608,7 @@ onMount(() => {
                     <Text class="text-[12px]" style="color: #ffffffb8" :text="'active issues to triage'" />
                   </View>
                   <View class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff22">
-                    <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Review'" />
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Review'" />
                   </View>
                 </View>
               </Pressable>
@@ -1631,7 +1631,7 @@ onMount(() => {
                     <Text class="text-[12px]" style="color: #ffffffb8" :text="topErrorTypes()[0] ? ('Top: ' + topErrorTypes()[0].name) : 'total captured events'" />
                   </View>
                   <View class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff22">
-                    <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Inspect'" />
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Inspect'" />
                   </View>
                 </View>
               </Pressable>
@@ -1656,7 +1656,7 @@ onMount(() => {
                     <Text class="text-[12px]" style="color: #ffffffb8" :text="formatCount(counts().ignored) + ' ignored · ' + formatCount(counts().total) + ' total'" />
                   </View>
                   <View class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff22">
-                    <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'History'" />
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'History'" />
                   </View>
                 </View>
               </Pressable>
@@ -1679,7 +1679,7 @@ onMount(() => {
                     <Text class="text-[12px]" style="color: #ffffffb8" :text="primaryQuota().label" />
                   </View>
                   <View class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff22">
-                    <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Meters'" />
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'Meters'" />
                   </View>
                 </View>
               </Pressable>
@@ -1703,16 +1703,16 @@ onMount(() => {
               @click="openIssue(spike)"
             >
               <View class="flex-1 flex-row gap-[8px] items-center pr-[10px] min-w-0">
-                <View class="shrink-0 px-[6px] py-[2px] rounded-[4px]" :style="issueVelocityKind(spike) === 'spike' ? 'background-color: #D7585E' : 'background-color: #2563eb'">
-                  <Text class="font-bold text-[9px]" style="color: #ffffff" :text="issueVelocityLabel(spike)" />
+                <View class="items-center justify-center shrink-0 px-[6px] h-[18px] rounded-[4px]" :style="issueVelocityKind(spike) === 'spike' ? 'background-color: #D7585E' : 'background-color: #2563eb'">
+                  <Text class="h-[12px] font-bold text-[9px] text-center" style="color: #ffffff" :text="issueVelocityLabel(spike)" />
                 </View>
                 <Text class="flex-1 font-semibold text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="spike.title" />
               </View>
               <View class="flex-row gap-[8px] items-center shrink-0">
                 <Text class="font-semibold text-[11px]" style="color: #fda4af" :text="formatCount(spike.count) + 'x'" />
-                <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" style="background-color: #4f46e5" @click.stop="fixIssueWithNeon(spike)">
+                <Pressable class="flex-row gap-[4px] items-center justify-center px-[8px] h-[22px] rounded-full" style="background-color: #4f46e5" @click.stop="fixIssueWithNeon(spike)">
                   <Icon symbol="bolt.fill" class="h-[9px] w-[9px]" style="color: #ffffff" />
-                  <Text class="font-semibold text-[10px]" style="color: #ffffff" :text="'Fix with Neon'" />
+                  <Text class="h-[13px] font-semibold text-[10px] text-center" style="color: #ffffff" :text="'Fix with Neon'" />
                 </Pressable>
               </View>
             </Pressable>
@@ -1722,17 +1722,17 @@ onMount(() => {
           <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[14px]" style="background-color: #ffffff12; border-color: #ffffff22">
             <Text class="font-semibold text-[12px]" style="color: #ffffffcc" :text="'Open by Severity'" />
             <View class="flex-row gap-[8px] items-center">
-              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #D7585E38" @click="filterByLevelFromOverview('fatal')">
+              <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #D7585E38" @click="filterByLevelFromOverview('fatal')">
                 <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fda4af" />
-                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().fatal + ' Fatal'" />
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="severityBreakdown().fatal + ' Fatal'" />
               </Pressable>
-              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #ea580c38" @click="filterByLevelFromOverview('error')">
+              <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #ea580c38" @click="filterByLevelFromOverview('error')">
                 <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fdba74" />
-                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().error + ' Error'" />
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="severityBreakdown().error + ' Error'" />
               </Pressable>
-              <Pressable class="flex-row gap-[5px] items-center px-[10px] h-[24px] rounded-full" style="background-color: #d9770638" @click="filterByLevelFromOverview('warning')">
+              <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-full" style="background-color: #d9770638" @click="filterByLevelFromOverview('warning')">
                 <View class="h-[6px] w-[6px] rounded-full" style="background-color: #fcd34d" />
-                <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="severityBreakdown().warning + ' Warning'" />
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="severityBreakdown().warning + ' Warning'" />
               </Pressable>
             </View>
           </View>
@@ -1742,7 +1742,7 @@ onMount(() => {
             <View class="flex-row items-center justify-between pb-[4px]">
               <Text class="font-semibold text-[14px]" style="color: #ffffff" :text="'Recent Issues'" />
               <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-full" style="background-color: #ffffff18" @click="activeSection.set('issues')">
-                <Text class="font-semibold text-[11px] text-center" style="color: #ffffff" :text="'View All'" />
+                <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="'View All'" />
               </Pressable>
             </View>
             <Text :if="recentIssues().length === 0" class="py-[12px] text-[13px]" style="color: #ffffffa8" :text="'No exceptions captured yet for this project.'" />
@@ -1784,17 +1784,17 @@ onMount(() => {
       </View>
       <View class="flex-row gap-[8px] items-center">
         <Text :if="fetchedAt()" class="text-[11px]" style="color: secondaryLabel" :text="'Synced ' + fetchedAt()" />
-        <Pressable testID="topbar-editor-cycle" class="flex-row gap-[5px] items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="cycleHeaderEditor()">
+        <Pressable testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="cycleHeaderEditor()">
           <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[10px] w-[10px]" style="color: #ea580c" />
-          <Text class="font-medium text-[11px] text-center" style="color: label" :text="'IDE: ' + activeEditorLabel()" />
+          <Text class="h-[14px] font-medium text-[11px] text-center" style="color: label" :text="'IDE: ' + activeEditorLabel()" />
         </Pressable>
-        <Pressable :if="profile()" class="flex-row gap-[5px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="refresh()">
+        <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="refresh()">
           <Icon symbol="arrow.clockwise" class="h-[11px] w-[11px]" :style="'color: ' + activeTheme().accent" />
-          <Text class="font-medium text-[11px] text-center" style="color: label" :text="loading() ? 'Syncing...' : 'Refresh'" />
+          <Text class="h-[14px] font-medium text-[11px] text-center" style="color: label" :text="loading() ? 'Syncing...' : 'Refresh'" />
         </Pressable>
-        <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="openExternalUrl(selectedIssueUrl() || profileDashboardUrl())">
+        <Pressable class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="openExternalUrl(selectedIssueUrl() || profileDashboardUrl())">
           <Icon symbol="safari" class="h-[11px] w-[11px]" style="color: secondaryLabel" />
-          <Text class="font-medium text-[11px] text-center" style="color: label" :text="'Web'" />
+          <Text class="h-[14px] font-medium text-[11px] text-center" style="color: label" :text="'Web'" />
         </Pressable>
       </View>
     </View>
@@ -1836,19 +1836,19 @@ onMount(() => {
             <ScrollView horizontal testID="issues-status-scroll" :showsHorizontalScrollIndicator="false" class="h-[26px]">
               <View class="flex-row gap-[5px] items-center pr-[6px]">
                 <Pressable testID="filter-unresolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'unresolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('unresolved')">
-                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? 'color: #ffffff' : 'color: label'" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? 'color: #ffffff' : 'color: label'" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
                 </Pressable>
                 <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'snoozed' ? 'background-color: #7c3aed; border-color: #7c3aed' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('snoozed')">
-                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? 'color: #ffffff' : 'color: label'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? 'color: #ffffff' : 'color: label'" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
                 </Pressable>
                 <Pressable testID="filter-resolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'resolved' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('resolved')">
-                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? 'color: #ffffff' : 'color: label'" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? 'color: #ffffff' : 'color: label'" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
                 </Pressable>
                 <Pressable testID="filter-ignored" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'ignored' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('ignored')">
-                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? 'color: #ffffff' : 'color: label'" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? 'color: #ffffff' : 'color: label'" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
                 </Pressable>
                 <Pressable testID="filter-all" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-full" :style="statusFilter() === 'all' ? 'background-color: #ea580c; border-color: #ea580c' : 'background-color: #80808012; border-color: separator'" @click="statusFilter.set('all')">
-                  <Text class="font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + formatCount(counts().total) + ')'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? 'color: #ffffff' : 'color: label'" :text="'All (' + formatCount(counts().total) + ')'" />
                 </Pressable>
               </View>
             </ScrollView>
@@ -1858,24 +1858,24 @@ onMount(() => {
               <View class="flex-row gap-[6px] items-center pr-[6px]">
                 <View class="flex-row gap-[4px] items-center shrink-0">
                   <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? 'background-color: #D7585E20; border-color: #D7585E' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
-                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? 'color: #D7585E' : 'color: secondaryLabel'" :text="'Fatal'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? 'color: #D7585E' : 'color: secondaryLabel'" :text="'Fatal'" />
                   </Pressable>
                   <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? 'background-color: #ea580c20; border-color: #ea580c' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
-                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? 'color: #ea580c' : 'color: secondaryLabel'" :text="'Error'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? 'color: #ea580c' : 'color: secondaryLabel'" :text="'Error'" />
                   </Pressable>
                   <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? 'background-color: #d9770620; border-color: #d97706' : 'border-color: separator'" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
-                    <Text class="font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warn'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? 'color: #d97706' : 'color: secondaryLabel'" :text="'Warn'" />
                   </Pressable>
                 </View>
                 <View class="shrink-0 h-[14px] w-[1px]" style="background-color: separator" />
                 <View class="flex-row gap-[4px] items-center shrink-0">
                   <Pressable testID="sort-toggle" class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="cycleSortMode()">
-                    <Text class="font-medium text-[10px] text-center" style="color: label" :text="sortByLabel()" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" style="color: label" :text="sortByLabel()" />
                   </Pressable>
                   <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" style="border-color: separator; background-color: controlBackground" @click="copyFilteredDigest()">
                     <Icon :if="digestCopied()" symbol="checkmark" class="h-[9px] w-[9px]" style="color: #059669" />
                     <Icon :if="!digestCopied()" symbol="doc.on.clipboard" class="h-[9px] w-[9px]" style="color: secondaryLabel" />
-                    <Text class="font-medium text-[10px] text-center" :style="digestCopied() ? 'color: #059669' : 'color: label'" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="digestCopied() ? 'color: #059669' : 'color: label'" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
                   </Pressable>
                   <Pressable
                     :if="unresolvedVisibleCount() > 0"
@@ -1883,7 +1883,7 @@ onMount(() => {
                     :style="bulkConfirm() ? 'background-color: #D7585E; border-color: #D7585E' : 'border-color: separator; background-color: controlBackground'"
                     @click="resolveAllVisible()"
                   >
-                    <Text class="font-semibold text-[10px] text-center" :style="bulkConfirm() ? 'color: #ffffff' : 'color: label'" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
+                    <Text class="h-[13px] font-semibold text-[10px] text-center" :style="bulkConfirm() ? 'color: #ffffff' : 'color: label'" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
                   </Pressable>
                 </View>
               </View>
@@ -1963,10 +1963,10 @@ onMount(() => {
                 </View>
                 <View class="flex-row gap-[4px] items-center">
                   <Pressable :if="selectedIssueUrl()" class="items-center justify-center px-[8px] h-[24px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="copySelectedIssueLink()">
-                    <Text class="font-medium text-[10px]" style="color: label" :text="'Copy Link'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" style="color: label" :text="'Copy Link'" />
                   </Pressable>
                   <Pressable :if="selectedIssueUrl()" class="items-center justify-center px-[8px] h-[24px] border rounded-[6px]" style="border-color: separator; background-color: windowBackground" @click="openExternalUrl(selectedIssueUrl())">
-                    <Text class="font-medium text-[10px]" style="color: label" :text="'Web'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" style="color: label" :text="'Web'" />
                   </Pressable>
                   <Pressable class="items-center justify-center h-[24px] w-[24px] rounded-[6px]" @click="selectedIssue.set(null)">
                     <Icon symbol="xmark" class="h-[12px] w-[12px]" style="color: secondaryLabel" />
@@ -1988,7 +1988,7 @@ onMount(() => {
                   style="background-color: #ea580c"
                   @click="setSelectedStatus('resolved')"
                 >
-                  <Text class="font-semibold text-[12px] text-center" style="color: #ffffff" :text="actionBusy() ? 'Updating...' : 'Resolve Issue'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="actionBusy() ? 'Updating...' : 'Resolve Issue'" />
                 </Pressable>
                 <Pressable
                   testID="btn-reopen"
@@ -1997,7 +1997,7 @@ onMount(() => {
                   style="background-color: #ea580c"
                   @click="setSelectedStatus('unresolved')"
                 >
-                  <Text class="font-semibold text-[12px] text-center" style="color: #ffffff" :text="actionBusy() ? 'Updating...' : 'Reopen Issue'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="actionBusy() ? 'Updating...' : 'Reopen Issue'" />
                 </Pressable>
                 <Pressable
                   testID="btn-snooze"
@@ -2006,7 +2006,7 @@ onMount(() => {
                   style="border-color: separator; background-color: windowBackground"
                   @click="snoozeSelected('1d')"
                 >
-                  <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Snooze 1d'" />
+                  <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Snooze 1d'" />
                 </Pressable>
                 <Pressable
                   testID="btn-unsnooze"
@@ -2015,7 +2015,7 @@ onMount(() => {
                   style="border-color: #7c3aed; background-color: #7c3aed18"
                   @click="snoozeSelected(null)"
                 >
-                  <Text class="font-semibold text-[12px] text-center" style="color: #a78bfa" :text="'Unsnooze'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #a78bfa" :text="'Unsnooze'" />
                 </Pressable>
                 <Pressable
                   testID="btn-ignore"
@@ -2024,7 +2024,7 @@ onMount(() => {
                   style="border-color: separator; background-color: windowBackground"
                   @click="setSelectedStatus('ignored')"
                 >
-                  <Text class="font-medium text-[12px] text-center" style="color: label" :text="'Ignore'" />
+                  <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Ignore'" />
                 </Pressable>
                 <Pressable
                   testID="btn-unignore"
@@ -2033,7 +2033,7 @@ onMount(() => {
                   style="border-color: separator; background-color: windowBackground"
                   @click="setSelectedStatus('unresolved')"
                 >
-                  <Text class="font-semibold text-[12px] text-center" style="color: label" :text="'Unignore'" />
+                  <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: label" :text="'Unignore'" />
                 </Pressable>
               </View>
 
@@ -2085,16 +2085,16 @@ onMount(() => {
                 <View class="flex-row gap-[5px] items-center">
                   <Text class="text-[10px]" style="color: secondaryLabel" :text="'Priority:'" />
                   <Pressable testID="priority-low" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'low' ? 'background-color: #64748b24; border-color: #64748b' : 'border-color: separator'" @click="setSelectedPriority('low')">
-                    <Text class="font-semibold text-[9px]" style="color: label" :text="'Low'" />
+                    <Text class="h-[12px] font-semibold text-[9px] text-center" style="color: label" :text="'Low'" />
                   </Pressable>
                   <Pressable testID="priority-medium" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'medium' ? 'background-color: #2563eb24; border-color: #2563eb' : 'border-color: separator'" @click="setSelectedPriority('medium')">
-                    <Text class="font-semibold text-[9px]" style="color: label" :text="'Medium'" />
+                    <Text class="h-[12px] font-semibold text-[9px] text-center" style="color: label" :text="'Medium'" />
                   </Pressable>
                   <Pressable testID="priority-high" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'high' ? 'background-color: #ea580c24; border-color: #ea580c' : 'border-color: separator'" @click="setSelectedPriority('high')">
-                    <Text class="font-semibold text-[9px]" style="color: label" :text="'High'" />
+                    <Text class="h-[12px] font-semibold text-[9px] text-center" style="color: label" :text="'High'" />
                   </Pressable>
                   <Pressable testID="priority-critical" class="items-center justify-center px-[7px] h-[20px] border rounded-full" :style="selectedIssue()?.priority === 'critical' ? 'background-color: #D7585E24; border-color: #D7585E' : 'border-color: separator'" @click="setSelectedPriority('critical')">
-                    <Text class="font-semibold text-[9px]" style="color: label" :text="'Critical'" />
+                    <Text class="h-[12px] font-semibold text-[9px] text-center" style="color: label" :text="'Critical'" />
                   </Pressable>
                 </View>
                 <View class="flex-row gap-[6px] items-center">
@@ -2107,10 +2107,10 @@ onMount(() => {
                     @input="assigneeDraft.set(readEventText($event))"
                   />
                   <Pressable testID="assignee-submit" class="items-center justify-center px-[9px] h-[26px] border rounded-[7px]" style="border-color: separator; background-color: controlBackground" @click="saveSelectedAssignee()">
-                    <Text class="font-semibold text-[10px]" style="color: label" :text="'Assign'" />
+                    <Text class="h-[13px] font-semibold text-[10px] text-center" style="color: label" :text="'Assign'" />
                   </Pressable>
                   <Pressable :if="selectedIssue()?.assigneeEmail" class="items-center justify-center px-[7px] h-[26px] border rounded-[7px]" style="border-color: separator" @click="saveSelectedAssignee(null)">
-                    <Text class="font-medium text-[10px]" style="color: secondaryLabel" :text="'Clear'" />
+                    <Text class="h-[13px] font-medium text-[10px] text-center" style="color: secondaryLabel" :text="'Clear'" />
                   </Pressable>
                 </View>
                 <View :if="selectedComments().length > 0" class="flex-col gap-[6px]">
@@ -2132,7 +2132,7 @@ onMount(() => {
                     @input="commentDraft.set(readEventText($event))"
                   />
                   <Pressable testID="comment-submit" class="items-center justify-center px-[10px] h-[28px] rounded-[7px]" style="background-color: #ea580c" @click="submitComment()">
-                    <Text class="font-semibold text-[11px]" style="color: #ffffff" :text="commentBusy() ? '...' : 'Comment'" />
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #ffffff" :text="commentBusy() ? '...' : 'Comment'" />
                   </Pressable>
                 </View>
               </View>
@@ -2242,7 +2242,7 @@ onMount(() => {
               <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] px-[10px] py-[8px] hover:bg-[#ffffff14] rounded-[10px]" style="background-color: #00000024" @click="filterByQuery(row.name)">
                 <View class="flex-row items-center justify-between">
                   <Text class="flex-1 pr-[8px] font-medium text-[12px]" style="color: #ffffff" :numberOfLines="1" :text="row.name" />
-                  <Text class="font-semibold text-[11px]" style="color: #fdba74" :text="row.issues + ' issues · ' + row.sharePct + '%'" />
+                  <Text class="font-semibold text-[11px]" style="color: #fdba74" :text="(row.issues === 1 ? '1 issue · ' : (row.issues + ' issues · ')) + row.sharePct + '%'" />
                 </View>
                 <View class="overflow-hidden h-[5px] rounded-full" style="background-color: #ffffff22">
                   <View class="h-[5px] rounded-full" :style="'background-color: #fb923c; width: ' + row.pct + '%'" />
@@ -2343,7 +2343,7 @@ onMount(() => {
         <Pressable testID="toggle-add-monitor" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] rounded-full" style="background-color: #ffffff" @click="addMonitorOpen.set(!addMonitorOpen())">
           <Icon :if="addMonitorOpen()" symbol="xmark" class="h-[11px] w-[11px]" style="color: #59292c" />
           <Icon :if="!addMonitorOpen()" symbol="plus" class="h-[11px] w-[11px]" style="color: #59292c" />
-          <Text class="h-[14px] font-bold text-[11px] text-center" style="color: #59292c" :text="addMonitorOpen() ? 'Cancel' : '+ Add Monitor'" />
+          <Text class="h-[14px] font-bold text-[11px] text-center" style="color: #59292c" :text="addMonitorOpen() ? 'Cancel' : 'Add Monitor'" />
         </Pressable>
         <Pressable :if="profile()" class="flex-row gap-[4px] items-center justify-center px-[12px] h-[28px] hover:bg-[#ffffff2c] rounded-full" style="background-color: #ffffff1c" @click="refreshObservability()">
           <Icon symbol="arrow.clockwise" class="h-[12px] w-[12px]" style="color: #ffffff" />
@@ -2566,13 +2566,17 @@ onMount(() => {
         <!-- Hero Stage -->
         <View class="flex-row gap-[28px] items-center pt-[6px]">
           <View class="gap-[2px] items-center justify-center h-[124px] w-[124px] border-[10px] rounded-full" style="background-color: #00000028; border-color: #2dd4bf">
-            <Text class="font-bold text-[24px] text-center" style="color: #ffffff" :text="primaryQuota().value" />
-            <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="'USAGE METER'" />
+            <Text class="font-bold text-[30px] text-center" style="color: #ffffff" :text="primaryQuota().pct + '%'" />
+            <Text class="font-bold text-[9px] text-center" style="color: #ffffffc8" :text="'QUOTA USED'" />
           </View>
           <View class="flex-1 flex-col gap-[10px]">
             <Text class="font-bold text-[28px]" style="color: #ffffff" :text="profile() ? (profileName() + ' Quotas & Ingest') : 'Usage & Quotas'" />
             <Text class="text-[13px]" style="color: #ffffffcc" :text="'Monitor monthly event ingestion, tune inbound bot & PII filters, and copy drop-in SDK or MCP credentials.'" />
             <View :if="profile()" class="flex-row gap-[8px] items-center pt-[2px]">
+              <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
+                <Icon symbol="gauge.with.dots.needle.67percent" class="h-[11px] w-[11px]" style="color: #2dd4bf" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="primaryQuota().value" />
+              </View>
               <View class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] rounded-full" style="background-color: #ffffff1c">
                 <Icon symbol="bolt.horizontal.fill" class="h-[11px] w-[11px]" style="color: #2dd4bf" />
                 <Text class="h-[14px] font-medium text-[11px] text-center" style="color: #ffffff" :text="formatCount(counts().events) + (counts().events === 1 ? ' event' : ' events')" />
