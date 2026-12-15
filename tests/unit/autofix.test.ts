@@ -68,6 +68,11 @@ describe('Hosted Autofix', () => {
       expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
       process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN = 'scoped-test-token'
       process.env.BUGHQ_AUTOFIX_TARGET = 'billing:org/backend:main'
+      delete process.env.BUGHQ_AUTOFIX_ENABLED
+      expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
+      process.env.BUGHQ_AUTOFIX_ENABLED = 'false'
+      expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
+      process.env.BUGHQ_AUTOFIX_ENABLED = 'true'
       expect(githubToken()).toBe('scoped-test-token')
       expect(approvedBase('billing', 'Org/Backend')).toBe('main')
       expect(approvedTarget('billing', 'Org/Backend', 'main')).toBe(true)
@@ -79,7 +84,7 @@ describe('Hosted Autofix', () => {
       expect(approvedTarget('billing', 'org/backend', 'main')).toBe(false)
     }
     finally {
-      for (const key of ['APP_ENV', 'GITHUB_TOKEN', 'BUGHQ_AUTOFIX_GITHUB_TOKEN', 'BUGHQ_AUTOFIX_TARGET']) {
+      for (const key of ['APP_ENV', 'GITHUB_TOKEN', 'BUGHQ_AUTOFIX_GITHUB_TOKEN', 'BUGHQ_AUTOFIX_TARGET', 'BUGHQ_AUTOFIX_ENABLED']) {
         if (before[key] === undefined) delete process.env[key]
         else process.env[key] = before[key]
       }

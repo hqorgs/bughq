@@ -12,6 +12,7 @@ export function githubToken(): string {
 }
 
 function binding(projectId: string) {
+  if (process.env.BUGHQ_AUTOFIX_ENABLED !== 'true') return null
   const [project, repo, base, ...extra] = (process.env.BUGHQ_AUTOFIX_TARGET || '').split(':')
   if (!project || project !== projectId || !repo || !base || extra.length) return null
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || /\s/.test(base)) return null
