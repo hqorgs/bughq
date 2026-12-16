@@ -105,7 +105,7 @@ const dark: Palette = {
   text2: '#C2C6CD',
   text3: '#8e8891',
   accent: '#D7585E',
-  accentInk: '#ffffff',
+  accentInk: '#0C0B0C',
   rail: 'rgba(215,88,94,0.20)',
   ok: '#4ade80',
   warn: '#EEB0BD',
@@ -329,7 +329,7 @@ html:has(meta[name="stx-layout-group"][content="marketing"]) {
   html:has(meta[name="stx-layout-group"][content="marketing"]) {
     --surface: #151214; --surface-2: #1c171a;
     --border-strong: rgba(194, 198, 205, 0.22);
-    --accent: #D7585E; --accent-ink: #ffffff;
+    --accent: #D7585E; --accent-ink: #0C0B0C;
     --accent-soft: rgba(215, 88, 94, 0.14); --accent-line: rgba(238, 176, 189, 0.32);
     --code-bg: #080708;
   }
@@ -422,7 +422,7 @@ a { color: inherit; text-decoration: none; }
   transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 .btn.sm { min-height: 38px; padding: 0 0.85rem; font-size: 0.86rem; }
-.btn.primary { border-color: #7A2621; color: #ffffff; background: var(--gradient-red-horizon-cta); }
+.btn.primary { border-color: #7A2621; color: #ffffff; background-color: #7A2621; background-image: var(--gradient-red-horizon-cta); }
 .btn.primary:hover { filter: brightness(1.06); box-shadow: 0 8px 22px -10px rgba(215, 88, 94, 0.55); }
 .btn.ghost:hover { border-color: var(--accent-line); }
 .btn:active { transform: translateY(1px); }
