@@ -270,6 +270,179 @@ export function compressHomeAppBundleZstd(bundleJs: string | Uint8Array): Uint8A
   return Bun.zstdCompressSync(input, { level: 19 })
 }
 
+export const THIN_MACOS_LAUNCHER_C = String.raw`
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+static int is_exec(const char *p) {
+  return p && p[0] != '\0' && access(p, X_OK) == 0;
+}
+
+static int find_bun(char *out, size_t out_len) {
+  const char *env_bun = getenv("STACKS_BUN");
+  if (!is_exec(env_bun)) env_bun = getenv("BUN_BIN");
+  if (is_exec(env_bun)) {
+    snprintf(out, out_len, "%s", env_bun);
+    return 1;
+  }
+  const char *home = getenv("HOME");
+  if (home && home[0] != '\0') {
+    const char *home_candidates[] = {
+      "/.local/share/pantry/global/packages/bun.com/v1/bin/bun",
+      "/.local/share/pantry/global/bin/bun",
+      "/.bun/bin/bun",
+      NULL
+    };
+    for (int i = 0; home_candidates[i]; i++) {
+      snprintf(out, out_len, "%s%s", home, home_candidates[i]);
+      if (is_exec(out)) return 1;
+    }
+  }
+  const char *sys_candidates[] = { "/opt/homebrew/bin/bun", "/usr/local/bin/bun", NULL };
+  for (int i = 0; sys_candidates[i]; i++) {
+    if (is_exec(sys_candidates[i])) {
+      snprintf(out, out_len, "%s", sys_candidates[i]);
+      return 1;
+    }
+  }
+  const char *path_env = getenv("PATH");
+  if (path_env) {
+    char copy[4096];
+    snprintf(copy, sizeof(copy), "%s", path_env);
+    char *save = NULL;
+    for (char *dir = strtok_r(copy, ":", &save); dir; dir = strtok_r(NULL, ":", &save)) {
+      snprintf(out, out_len, "%s/bun", dir);
+      if (is_exec(out)) return 1;
+    }
+  }
+  return 0;
+}
+
+int main(int argc, char **argv) {
+  char raw_exe[PATH_MAX];
+  uint32_t raw_size = sizeof(raw_exe);
+  if (_NSGetExecutablePath(raw_exe, &raw_size) != 0) return 1;
+  char exe_path[PATH_MAX];
+  if (!realpath(raw_exe, exe_path)) snprintf(exe_path, sizeof(exe_path), "%s", raw_exe);
+
+  char macos_dir[PATH_MAX];
+  snprintf(macos_dir, sizeof(macos_dir), "%s", exe_path);
+  char *slash = strrchr(macos_dir, '/');
+  if (!slash) return 1;
+  *slash = '\0';
+
+  char contents_dir[PATH_MAX];
+  snprintf(contents_dir, sizeof(contents_dir), "%s", macos_dir);
+  slash = strrchr(contents_dir, '/');
+  if (!slash) return 1;
+  *slash = '\0';
+
+  char agent_js[PATH_MAX];
+  char manifest_json[PATH_MAX];
+  snprintf(agent_js, sizeof(agent_js), "%s/Resources/agent.js", contents_dir);
+  snprintf(manifest_json, sizeof(manifest_json), "%s/Resources/desktop-agent.json", contents_dir);
+  setenv("STACKS_DESKTOP_AGENT_MANIFEST", manifest_json, 0);
+
+  char bun_path[PATH_MAX];
+  if (!find_bun(bun_path, sizeof(bun_path))) {
+    const char *osa[] = {
+      "/usr/bin/osascript", "-e",
+      "display alert \"Bun runtime required\" message \"Install Bun via Pantry or https://bun.sh to launch BugHQ.\" as critical",
+      NULL
+    };
+    execv("/usr/bin/osascript", (char *const *)osa);
+    return 127;
+  }
+
+  char **child_argv = (char **)calloc((size_t)argc + 3, sizeof(char *));
+  if (!child_argv) return 1;
+  child_argv[0] = bun_path;
+  child_argv[1] = agent_js;
+  for (int i = 1; i < argc; i++) child_argv[i + 1] = argv[i];
+  child_argv[argc + 1] = NULL;
+  execv(bun_path, child_argv);
+  perror("execv(bun)");
+  return 127;
+}
+`
+
+/**
+ * Compile a ~33 KB native Mach-O launcher that locates Bun on the local machine
+ * and execs `Contents/Resources/agent.js` with `STACKS_DESKTOP_AGENT_MANIFEST`.
+ * Used as a local development fallback when `home-app` v0.3.6 is unavailable.
+ */
+export function compileThinMacosLauncher(outBinary: string, scratch: string, minimumSystemVersion = '13.0'): string {
+  fs.mkdirSync(scratch, { recursive: true })
+  const srcPath = path.join(scratch, 'launcher.c')
+  fs.writeFileSync(srcPath, THIN_MACOS_LAUNCHER_C)
+  execFileSync('xcrun', [
+    'clang',
+    '-O2',
+    `-mmacosx-version-min=${minimumSystemVersion}`,
+    srcPath,
+    '-o',
+    outBinary,
+  ], { stdio: 'inherit' })
+  fs.chmodSync(outBinary, 0o755)
+  return outBinary
+}
+
+/**
+ * Ensure packaged `Contents/Resources/craft-app.json` carries the loopback agent
+ * `apiUrl` so packaged Release Craft hosts connect cleanly without CLI overrides.
+ */
+export function ensurePackagedApiUrl(craftAppJsonPath: string, port?: number): boolean {
+  if (!port || !fs.existsSync(craftAppJsonPath))
+    return false
+  const craftApp = JSON.parse(fs.readFileSync(craftAppJsonPath, 'utf8')) as Record<string, unknown>
+  if (craftApp.apiUrl)
+    return false
+  craftApp.apiUrl = `http://127.0.0.1:${port}`
+  fs.writeFileSync(craftAppJsonPath, `${JSON.stringify(craftApp, null, 2)}\n`)
+  return true
+}
+
+/**
+ * Bundle the BugHQ native agent entrypoint into a single compact ESM file
+ * for the local macOS thin-launcher fallback (`Contents/Resources/agent.js`).
+ */
+export async function bundleForBunThinLauncher(entrypoint: string): Promise<string> {
+  const built = await Bun.build({
+    entrypoints: [entrypoint],
+    target: 'bun',
+    format: 'esm',
+    minify: true,
+    define: {
+      'import.meta.main': 'false',
+    },
+    plugins: [{
+      name: 'thin-launcher-pruner',
+      setup(build) {
+        for (const regex of BUGHQ_PRUNED_PACKAGES) {
+          build.onResolve({ filter: regex }, args => ({
+            path: args.path,
+            namespace: 'thin-pruned',
+          }))
+        }
+        build.onLoad({ filter: /.*/, namespace: 'thin-pruned' }, () => ({
+          contents: PRUNED_MODULE_SHIM,
+          loader: 'js',
+        }))
+      },
+    }],
+  })
+  if (!built.success)
+    throw new Error(`Bundling ${entrypoint} for thin launcher failed: ${built.logs.map(l => l.message).join('; ')}`)
+  const output = built.outputs[0]
+  if (!output)
+    throw new Error(`Bundling ${entrypoint} produced no output.`)
+  return output.text()
+}
+
 /**
  * Build a compact Retina `.icns` container directly from PNG icon chunks,
  * cutting AppIcon.icns from ~1.2 MB down to ~200-350 KB without visual loss.

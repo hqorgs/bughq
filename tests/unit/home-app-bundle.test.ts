@@ -3,11 +3,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  bundleForBunThinLauncher,
   bundleForHomeApp,
   compressHomeAppBundleZstd,
+  ensurePackagedApiUrl,
   HOME_APP_ASSETS,
   HOME_APP_TAG,
   HOME_APP_VERSION,
+  THIN_MACOS_LAUNCHER_C,
 } from '../../scripts/home-app-bundle'
 
 describe('home-app desktop bundler', () => {
@@ -63,6 +66,35 @@ describe('home-app desktop bundler', () => {
       expect(zst.byteLength).toBeLessThan(40 * 1024)
       const decoded = readFileSync(nativeAgentPath, 'utf8')
       expect(decoded).toContain('createNativeDesktopAgentHandler')
+    }
+    finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('provides a non-overwriting thin macOS launcher, apiUrl injector, and Bun thin bundler fallback', async () => {
+    expect(THIN_MACOS_LAUNCHER_C).toContain('setenv("STACKS_DESKTOP_AGENT_MANIFEST", manifest_json, 0)')
+    expect(THIN_MACOS_LAUNCHER_C).toContain('Resources/agent.js')
+    expect(THIN_MACOS_LAUNCHER_C).toContain('execv(bun_path, child_argv)')
+
+    const dir = mkdtempSync(join(tmpdir(), 'bughq-thin-fallback-'))
+    try {
+      const craftAppPath = join(dir, 'craft-app.json')
+      writeFileSync(craftAppPath, JSON.stringify({ title: 'BugHQ', route: 'Main' }))
+      expect(ensurePackagedApiUrl(craftAppPath, 47901)).toBe(true)
+      expect(ensurePackagedApiUrl(craftAppPath, 47901)).toBe(false)
+      const updated = JSON.parse(readFileSync(craftAppPath, 'utf8')) as { apiUrl?: string }
+      expect(updated.apiUrl).toBe('http://127.0.0.1:47901')
+
+      const entry = join(dir, 'agent.ts')
+      const nativeAgentPath = join(process.cwd(), 'app/Desktop/NativeAgent.ts')
+      writeFileSync(entry, [
+        `import handler from ${JSON.stringify(nativeAgentPath)}`,
+        `export default handler`,
+      ].join('\n'))
+      const thinJs = await bundleForBunThinLauncher(entry)
+      expect(Buffer.byteLength(thinJs)).toBeGreaterThan(200)
+      expect(Buffer.byteLength(thinJs)).toBeLessThan(120 * 1024)
     }
     finally {
       rmSync(dir, { recursive: true, force: true })
