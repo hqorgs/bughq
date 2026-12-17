@@ -70,7 +70,7 @@ const signedIn = (() => {
       <h2>Resources</h2>
       <StxLink to="/docs">Docs</StxLink>
       <StxLink to="/pricing">Pricing</StxLink>
-      <a href="https://github.com/stacksjs/bughq">GitHub</a>
+      <a href="https://github.com/hqorgs/bughq">GitHub</a>
       @if (signedIn)
         <StxLink to="/dashboard">Dashboard</StxLink>
       @else
