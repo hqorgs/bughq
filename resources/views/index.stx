@@ -48,7 +48,7 @@ const snippetHtml = await highlightCode(snippet, 'typescript')
 </script>
 <script server>
 useSeoMeta({
-  title: "bughq - Error tracking for people who ship",
+  title: "BugHQ - Error tracking for people who ship",
   description: "Error tracking for people who ship. Capture, group, and triage production errors with automatic fingerprinting. Built on Stacks and Postgres.",
   canonical: "https://bughq.org/",
 })
@@ -80,7 +80,7 @@ useSeoMeta({
             @else
               <StxLink class="btn primary" to="/register">Get started</StxLink>
             @endif
-            <a class="btn ghost" href="https://github.com/stacksjs/bughq">View source</a>
+            <a class="btn ghost" href="https://github.com/hqorgs/bughq">View source</a>
           </div>
         </div>
 
@@ -92,6 +92,8 @@ useSeoMeta({
           <pre class="code-body"><code>{!! snippetHtml !!}</code></pre>
         </div>
       </section>
+
+      @include('ProductPreview')
 
       <section id="features" class="reveal section shell" aria-labelledby="features-heading">
         <div class="section-head">

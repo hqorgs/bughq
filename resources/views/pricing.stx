@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "Pricing - bughq",
-  description: "Simple, honest pricing for bughq error tracking. Free for five projects on your own, Pro for unlimited projects and your team, or self-host free forever.",
+  title: "Pricing - BugHQ",
+  description: "Simple, honest pricing for BugHQ error tracking. Free for five projects on your own, Pro for unlimited projects and your team, or self-host free forever.",
   canonical: "https://bughq.org/pricing",
 })
 
@@ -107,5 +107,6 @@ const freeProjects = FREE_PROJECTS
         <p class="mt-10 text-center text-subtle text-xs">Go past the free allowance and bughq keeps one error in ten rather than cutting you off. Nothing is ever refused.</p>
         <p class="mt-2 text-center text-subtle text-xs">Prefer to self-host? bughq is open source and free to run yourself.</p>
       </section>
+      @include('ProductPreview')
     </main>
 @endsection

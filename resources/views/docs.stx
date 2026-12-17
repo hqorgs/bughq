@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "Docs - bughq",
-  description: "Get bughq capturing production errors in a few minutes: install the SDK, initialize once, and read up on capture, grouping, releases, alerts, and self-hosting.",
+  title: "Docs - BugHQ",
+  description: "Get BugHQ capturing production errors in a few minutes: install the SDK, initialize once, and read up on capture, grouping, releases, alerts, and self-hosting.",
   canonical: "https://bughq.org/docs",
 })
 // The snippet below, highlighted on the server (app/Support/highlight.ts). It is a
@@ -33,7 +33,7 @@ const codeHtml = `${await highlightCode(shellCode, 'bash')}\n${await highlightCo
         <p>bughq is one SDK and one init call. Drop it into your app, point it at your project's DSN, and every uncaught error is captured, fingerprinted, and grouped. Start here, then dive into the topic you need.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Create a project</StxLink>
-          <a class="btn ghost" href="https://github.com/stacksjs/bughq">View on GitHub</a>
+          <a class="btn ghost" href="https://github.com/hqorgs/bughq">View on GitHub</a>
         </div>
       </section>
 
@@ -121,6 +121,7 @@ const codeHtml = `${await highlightCode(shellCode, 'bash')}\n${await highlightCo
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
