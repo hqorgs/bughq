@@ -830,20 +830,74 @@ function pageCss(): string {
 /* bughq - Space Grotesk display + JetBrains Mono for numerics/code.
    One accent (rose), off-black/off-white, auto light+dark, radius lock 12px. */
 .mono { font-feature-settings: 'tnum' 1; }
-.row-wrap { transition: background-color 0.15s ease; }
-.row-wrap:hover { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+/* Reserve the same space in the header and rows, including while copying. */
+.row-wrap { display: flex; padding-inline: 20px; gap: 16px; align-items: center; transition: background-color .15s ease; }
+.row-wrap:hover, .row-wrap:focus-within { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .row-link { text-decoration: none; color: inherit; }
-/* The controls only materialise on hover or keyboard focus, so a list at rest
-   reads as a list rather than a wall of buttons. focus-within keeps them
-   reachable by tab, which display:none or opacity alone would not. */
-.row-actions { opacity: 0; transition: opacity 0.12s ease; }
-.row-wrap:hover .row-actions, .row-wrap:focus-within .row-actions { opacity: 1; }
-@media (hover: none) { .row-actions { opacity: 1; } }
-.act { width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text-3); font-size: 13px; line-height: 1; cursor: pointer; transition: color .12s ease, border-color .12s ease; }
-.act:hover { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.act:disabled { opacity: .5; cursor: default; }
-.act-resolve:hover { color: #22c55e; border-color: rgba(34,197,94,.5); }
-.act-ignore:hover { color: var(--text-2); }
+.event-count { width: 64px; justify-content: flex-end; }
+.row-actions, .issue-columns .page-count { flex: none; width: 188px; }
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--panel);
+}
+.act {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background-color .12s ease, color .12s ease;
+}
+.act i { font-size: 20px; }
+.act-resolve i { font-size: 24px; }
+.act.act-ai {
+  width: 72px;
+  gap: 4px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: color-mix(in srgb, var(--accent) 80%, var(--text));
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.act-ai i { font-size: 16px; }
+.act:is(:hover, :focus-visible):enabled { color: var(--text); background: var(--panel-2); }
+.act-ai:is(:hover, :focus-visible):enabled { color: var(--accent-ink); background: var(--accent); }
+.act-resolve:is(:hover, :focus-visible):enabled { color: color-mix(in srgb, var(--ok) 75%, var(--text)); background: color-mix(in srgb, var(--ok) 12%, var(--panel)); }
+.act:disabled { opacity: .5; cursor: wait; }
+.act:enabled:active { transform: translateY(1px); }
+.act:focus-visible, .snooze-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.act::after {
+  content: attr(data-tip);
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 7px);
+  right: 0;
+  z-index: 2;
+  width: max-content;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--panel);
+  font: 500 12px/1.4 var(--sans, sans-serif);
+  pointer-events: none;
+}
+.act-ai::after { left: 0; right: auto; }
+.act:focus-visible::after { display: block; }
+.row-actions:has(:popover-open) .act::after { display: none; }
+@media (hover: hover) { .act:enabled:hover::after { display: block; } }
 .undo-strip { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text-2); }
 .undo-err { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .undo-btn { border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 8px; background: transparent; color: var(--accent); cursor: pointer; }
@@ -857,12 +911,30 @@ function pageCss(): string {
    one value rather than an illustration next to a figure. */
 .col-ic { width: 13px; height: 13px; color: var(--text-3); flex: none; }
 .new-since { font-size: 11px; padding: 1px 6px; border-radius: 999px; color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-/* Native <details> disclosure: no per-row open state to track, closes itself. */
-.snooze-wrap { position: relative; }
-.snooze-wrap > summary { list-style: none; display: inline-flex; align-items: center; justify-content: center; }
-.snooze-wrap > summary::-webkit-details-marker { display: none; }
-.snooze-menu { position: absolute; right: 0; top: 34px; z-index: 20; min-width: 116px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); box-shadow: 0 8px 24px rgb(0 0 0 / 0.18); }
-.snooze-opt { display: block; width: 100%; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-2); font-size: 12px; text-align: left; cursor: pointer; }
+/* Native popovers escape the panel's clipping and handle Escape and outside taps.
+   Browsers without anchor positioning center the duration picker. */
+.snooze-menu {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: 144px;
+  height: fit-content;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .18);
+}
+@supports (position-area: bottom span-left) {
+  .snooze-menu {
+    inset: auto;
+    margin: 6px 0;
+    position-area: bottom span-left;
+    justify-self: end;
+    position-try-fallbacks: flip-block;
+  }
+}
+.snooze-opt { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 7px; background: transparent; color: var(--text-2); font-size: 13px; text-align: left; cursor: pointer; }
 .snooze-opt:hover { color: var(--text); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .btn-join { padding: 0.375rem 1rem !important; font-size: 0.875rem !important; line-height: 1.25rem !important; font-weight: 600 !important; border-radius: 999px !important; background: var(--accent) !important; border: 1px solid var(--accent) !important; color: var(--accent-ink) !important; }
 .pill { border-radius: 999px; transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, transform 0.12s ease; }
@@ -879,6 +951,17 @@ select.panel { transition: border-color 0.15s ease; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .reveal { animation: none; opacity: 1; transform: none; } }
 summary { list-style: none; cursor: pointer; }
 summary::-webkit-details-marker { display: none; }
+@media (max-width: 839px), (pointer: coarse) {
+  .act { width: 44px; height: 44px; }
+  .snooze-opt { min-height: 44px; }
+  .row-actions, .issue-columns .page-count { width: 218px; }
+}
+@media (min-width: 640px) and (max-width: 839px) {
+  .row-wrap { display: grid; grid-template-columns: 4px minmax(0, 1fr) 64px 56px 80px; row-gap: 10px; }
+  .row-actions { grid-column: 2 / -1; justify-self: end; }
+  .issue-columns > :nth-child(-n+2) { order: -2; }
+  .issue-columns .page-count { order: -1; width: auto; }
+}
 @media (max-width: 639px) {
   /* Keep every project control reachable without making the document wider
      than the phone. Identity and utilities stay above app navigation. */
@@ -914,7 +997,8 @@ summary::-webkit-details-marker { display: none; }
   .row-wrap {
     display: grid;
     grid-template-columns: 4px minmax(0, 1fr) auto;
-    gap: 12px;
+    padding-inline: 12px;
+    gap: 10px;
     align-items: start;
   }
   .issue-rail { grid-column: 1; grid-row: 1 / 3; height: 100%; min-height: 44px; }
@@ -925,11 +1009,16 @@ summary::-webkit-details-marker { display: none; }
     align-self: center;
     justify-content: flex-start;
     width: auto;
+    font-size: 13px;
+    overflow-wrap: anywhere;
   }
-  .row-actions { grid-column: 3; grid-row: 2; width: auto; }
-  .act { width: 44px; height: 44px; }
+  .row-actions { grid-column: 3; grid-row: 2; }
   .issue-columns .events-heading { display: none; }
   .issue-columns .page-count { width: auto; }
+}
+@media (max-width: 389px) {
+  .event-count { grid-column: 2 / -1; }
+  .row-actions { grid-column: 2 / -1; grid-row: 3; justify-self: end; }
 }
 
 
@@ -2039,6 +2128,13 @@ export default {
    * all, on any page, signed in or not.
    */
   safelist: [
+    // Issue actions are only rendered in an authenticated dashboard.
+    'i-hugeicons-sparkles',
+    'i-hugeicons-tick-02',
+    'i-hugeicons-ban',
+    'i-hugeicons-undo-02',
+    'i-hugeicons-alarm-clock',
+    'i-hugeicons-clock-01',
     /*
      * The utilities that replaced inline style attributes on the session-gated
      * pages (stx-standards 11.5).
