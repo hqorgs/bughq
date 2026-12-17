@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "Releases and environments - bughq",
+  title: "Releases and environments - BugHQ",
   description: "Tag every event with a release and environment so a regression points straight at the deploy that caused it.",
   canonical: "https://bughq.org/features/releases",
 })
@@ -115,6 +115,7 @@ const codeHtml = await highlightCode(code, 'typescript')
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
