@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "bughq vs Sentry - bughq",
-  description: "How bughq, an open-source error tracker you self-host on Postgres, compares to Sentry, the incumbent error platform.",
+  title: "BugHQ vs Sentry - BugHQ",
+  description: "How BugHQ, an open-source error tracker you self-host on Postgres, compares to Sentry, the incumbent error platform.",
   canonical: "https://bughq.org/compare/sentry",
 })
 </script>
@@ -14,7 +14,7 @@ useSeoMeta({
 
       <section class="feat-hero shell">
         <span class="kicker">Compare</span>
-        <h1>bughq vs Sentry</h1>
+        <h1>BugHQ vs Sentry</h1>
         <p>Sentry is the incumbent and the most feature-complete option here, spanning error tracking, tracing, session replay, and profiling. That breadth is real. It also comes with event-quota pricing that climbs quickly at scale and a self-hosted stack of many moving parts. bughq does one thing, error and crash tracking, and self-hosts as a single app on your own Postgres.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Get started</StxLink>
@@ -24,7 +24,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="table-heading">
         <div class="section-head">
-          <h2 id="table-heading" class="section-title">bughq and Sentry, side by side</h2>
+          <h2 id="table-heading" class="section-title">BugHQ and Sentry, side by side</h2>
         </div>
         <div class="cmp cmp-hl">
         <div class="cmp-cell">Capability</div>
@@ -63,7 +63,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="why-heading">
         <div class="section-head">
-          <h2 id="why-heading" class="section-title">Why teams pick bughq</h2>
+          <h2 id="why-heading" class="section-title">Why teams pick BugHQ</h2>
         </div>
         <div class="flow">
           <div class="flow-step">
@@ -97,7 +97,7 @@ useSeoMeta({
             <p>Sentry pioneered much of how modern error tracking works, and its SDK coverage is enormous. bughq is the leaner, self-contained take on the same core loop, not a clone of the whole platform.</p>
           </div>
           <div class="chip">
-            <h3>What bughq is</h3>
+            <h3>What BugHQ is</h3>
             <p>Open-source error and crash tracking you can run on your own Postgres, or use on a hosted tier. Automatic capture, fingerprint grouping, source-mapped traces, releases, and alerts, without the rest of an observability suite.</p>
           </div>
         </div>
@@ -132,6 +132,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
