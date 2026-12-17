@@ -458,7 +458,7 @@ a { color: inherit; text-decoration: none; }
 .code { background: var(--code-bg); border: 1px solid var(--border); border-radius: var(--r); overflow: hidden; }
 .code-bar { display: flex; align-items: center; gap: 0.6rem; padding: 0.75rem 1rem; border-bottom: 1px solid rgba(148,163,184,0.14); }
 /* Every .code-body sits on the dark --code-bg (.code here, .hero-code on the home page) in both themes, so its syntax colours are the dark set. */
-.code-body { margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: var(--code-ink);; ${syntaxVariables(SYNTAX_DARK, '').replace(/\n/g, ' ')} }
+.code-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 1.1rem 1.25rem; overflow-x: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: var(--code-ink);; ${syntaxVariables(SYNTAX_DARK, '').replace(/\n/g, ' ')} }
 .chart-cap { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: #8a94a6; }
 
 /* panel (data viz container) */
