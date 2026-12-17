@@ -1,4 +1,5 @@
 import type { BunPressOptions } from '@stacksjs/bunpress'
+import { readFileSync } from 'node:fs'
 
 const config: BunPressOptions = {
   verbose: false,
@@ -10,12 +11,16 @@ const config: BunPressOptions = {
     { text: 'Capture', link: '/capture/browser' },
     { text: 'Triage', link: '/use/issues-triage' },
     { text: 'Dashboard', link: 'https://bughq.org/dashboard' },
-    { text: 'GitHub', link: 'https://github.com/stacksjs/bughq' },
+    { text: 'GitHub', link: 'https://github.com/hqorgs/bughq' },
   ],
 
   markdown: {
-    title: 'BugHQ Documentation',
+    css: readFileSync('config/docs-theme.css', 'utf8'),
+    title: 'BugHQ Docs',
     meta: {
+      ogImage: 'https://bughq.org/og.png',
+      twitterImage: 'https://bughq.org/og.png',
+      twitterCard: 'summary_large_image',
       description: 'Error capture, issue grouping, triage, alerting, Autofix, SDKs, and self-hosting.',
       author: 'BugHQ',
     },
@@ -80,7 +85,7 @@ const config: BunPressOptions = {
       copyright: 'Copyright 2026-present BugHQ',
     },
     socialLinks: [
-      { icon: 'github', link: 'https://github.com/stacksjs/bughq' },
+      { icon: 'github', link: 'https://github.com/hqorgs/bughq' },
     ],
   },
 

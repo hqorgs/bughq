@@ -19,7 +19,7 @@ BugHQ is a Bun and Stacks application with a dashboard server, API server, relat
 ## Local setup
 
 ```bash
-git clone https://github.com/stacksjs/bughq.git
+git clone https://github.com/hqorgs/bughq.git
 cd bughq
 bun install
 cp .env.example .env
