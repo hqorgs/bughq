@@ -728,13 +728,14 @@ async function copyRowAiPrompt(id: string): Promise<void> {
     '',
     'Inspect the culprit and call sites, identify the root cause, implement the narrowest safe fix, and add a regression test.',
   ].filter(Boolean).join('\n')
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    try {
-      await navigator.clipboard.writeText(prompt)
-      copiedAiId.set(id)
-      clearCopiedAi.start()
-    }
-    catch {}
+  triageError.set('')
+  try {
+    await navigator.clipboard.writeText(prompt)
+    copiedAiId.set(id)
+    clearCopiedAi.start()
+  }
+  catch {
+    triageError.set('Could not copy the AI fix prompt. Check clipboard access and try again.')
   }
 }
 
@@ -1040,7 +1041,7 @@ fetch('/api/me', { credentials: 'same-origin' })
         <button @click="dismissUndo" class="px-2 py-1 text-xs undo-x" aria-label="Dismiss" title="Dismiss">&times;</button>
       </span>
     </div>
-    <div class="flex items-center mb-3 px-4 py-2.5 text-sm undo-err undo-strip" @if="triageError()">
+    <div role="alert" class="flex items-center mb-3 px-4 py-2.5 text-sm undo-err undo-strip" @if="triageError()">
       <span :text="triageError()"></span>
     </div>
 
@@ -1079,7 +1080,7 @@ fetch('/api/me', { credentials: 'same-origin' })
         <span class="col-head w-16 text-right events-heading">Events</span>
         <span class="hidden sm:block col-head w-14 text-right">Users</span>
         <span class="hidden sm:block col-head w-20 text-right">Last seen</span>
-        <span class="w-24 text-right text-subtle text-xs mono page-count">{{ pager.total === 0 ? 'none' : `${pager.from}-${pager.to} of ${pager.total.toLocaleString()}` }}</span>
+        <span class="text-right text-subtle text-xs mono page-count">{{ pager.total === 0 ? 'none' : `${pager.from}-${pager.to} of ${pager.total.toLocaleString()}` }}</span>
       </div>
 
       @forelse (issues as issue)
@@ -1088,7 +1089,7 @@ fetch('/api/me', { credentials: 'same-origin' })
              markup and its click bubbles into an SPA navigation to the issue
              page. The link now covers only the text block; the rail, counts and
              controls are siblings, so a button click stays a button click. --}}
-        <div class="flex gap-4 items-center row-wrap px-5 py-4 border-b border-line" @if="!rowHidden('{{ issue.id }}')">
+        <div class="row-wrap py-4 border-b border-line" @if="!rowHidden('{{ issue.id }}')">
           <span class="shrink-0 h-11 w-1 rounded-full issue-rail" style="background: {{ levelColor(issue.level) }}"></span>
           <StxLink to="/issue/{{ issue.id }}" class="block flex-1 row-link min-w-0">
             <div class="flex gap-2 items-center min-w-0">
@@ -1119,7 +1120,7 @@ fetch('/api/me', { credentials: 'same-origin' })
                   <span class="tag {{ issue.status === 'resolved' ? 'tag-resolved' : '' }}">{{ issue.status }}</span>
                 @endif
                 @if (snoozeLeft(issue.snoozed_until))
-                  <span class="tag tag-snoozed" title="Hidden from Unresolved until this runs out. It keeps counting occurrences while snoozed.">&#9925; {{ snoozeLeft(issue.snoozed_until) }}</span>
+                  <span class="tag tag-snoozed" title="Hidden from Unresolved until this runs out. It keeps counting occurrences while snoozed.">Snoozed · {{ snoozeLeft(issue.snoozed_until) }}</span>
                 @endif
                 @if (issue.environment)
                   <span class="tag {{ issue.environment === 'production' ? 'tag-prod' : '' }}">
@@ -1139,7 +1140,7 @@ fetch('/api/me', { credentials: 'same-origin' })
                auto-width block with users stacked under the count, so the
                numbers sat at a different x on every row and any row with a user
                count was taller than its neighbours. --}}
-          <div class="flex gap-1.5 items-center justify-end shrink-0 w-16 event-count" title="{{ Number(issue.count).toLocaleString() }} {{ issue.count === 1 ? 'occurrence' : 'occurrences' }}">
+          <div class="flex gap-1.5 items-center shrink-0 event-count" title="{{ Number(issue.count).toLocaleString() }} {{ issue.count === 1 ? 'occurrence' : 'occurrences' }}">
             <svg class="col-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             <span class="font-semibold tabular-nums mono">{{ Number(issue.count).toLocaleString() }}</span>
           </div>
@@ -1162,39 +1163,106 @@ fetch('/api/me', { credentials: 'same-origin' })
           {{-- Triage without opening the issue. Which controls appear depends on
                where the row currently sits, so the same row never offers an
                action that would be a no-op. --}}
-          <div class="flex gap-1.5 items-center justify-end row-actions shrink-0 w-28">
-            <button type="button" @click="copyRowAiPrompt('{{ issue.id }}')"
-              class="act" aria-label="Copy AI fix prompt" :title="copiedAiId() === '{{ issue.id }}' ? 'Copied AI prompt' : 'Copy AI fix prompt'"
-              :text="copiedAiId() === '{{ issue.id }}' ? '✓' : 'AI'"></button>
+          <div class="row-actions" role="group" aria-label="Actions for {{ issue.title }}">
+            <button
+              type="button"
+              class="act act-ai"
+              aria-label="AI Fix: copy prompt"
+              :data-tip="copiedAiId() === '{{ issue.id }}' ? 'Prompt copied' : 'Copy AI fix prompt'"
+              @click="copyRowAiPrompt('{{ issue.id }}')"
+            >
+              <i class="i-hugeicons-sparkles" aria-hidden="true"></i>
+              <span aria-live="polite" :text="copiedAiId() === '{{ issue.id }}' ? 'Copied' : 'AI Fix'">AI Fix</span>
+            </button>
             @if (issue.status !== 'resolved')
-              <button @click="triage('{{ issue.id }}', 'resolved')" :disabled="triaging() === '{{ issue.id }}'"
-                class="act act-resolve" aria-label="Resolve" title="Resolve: alerts again only if it comes back">&#10003;</button>
+              <button
+                type="button"
+                class="act act-resolve"
+                aria-label="Resolve"
+                data-tip="Resolve until it recurs"
+                :disabled="triaging() === '{{ issue.id }}'"
+                @click="triage('{{ issue.id }}', 'resolved')"
+              >
+                <i class="i-hugeicons-tick-02" aria-hidden="true"></i>
+              </button>
             @endif
             @if (issue.status !== 'ignored')
-              <button @click="triage('{{ issue.id }}', 'ignored')" :disabled="triaging() === '{{ issue.id }}'"
-                class="act act-ignore" aria-label="Ignore" title="Ignore: stays counted, never alerts">&#8856;</button>
+              <button
+                type="button"
+                class="act act-ignore"
+                aria-label="Ignore"
+                data-tip="Ignore future alerts"
+                :disabled="triaging() === '{{ issue.id }}'"
+                @click="triage('{{ issue.id }}', 'ignored')"
+              >
+                <i class="i-hugeicons-ban" aria-hidden="true"></i>
+              </button>
             @endif
             @if (issue.status !== 'unresolved')
-              <button @click="triage('{{ issue.id }}', 'unresolved')" :disabled="triaging() === '{{ issue.id }}'"
-                class="act act-reopen" aria-label="Reopen" title="Reopen">&#8617;</button>
+              <button
+                type="button"
+                class="act act-reopen"
+                aria-label="Reopen"
+                data-tip="Reopen issue"
+                :disabled="triaging() === '{{ issue.id }}'"
+                @click="triage('{{ issue.id }}', 'unresolved')"
+              >
+                <i class="i-hugeicons-undo-02" aria-hidden="true"></i>
+              </button>
             @endif
-            {{-- Snooze. A <details> rather than a signal-driven popover: it is
-                 native disclosure, closes on its own, needs no open-state
-                 bookkeeping per row, and works before hydration. --}}
-            @if (issue.snoozed_until && snoozeLeft(issue.snoozed_until))
-              <button @click="wake('{{ issue.id }}')" :disabled="triaging() === '{{ issue.id }}'"
-                class="act act-wake" aria-label="Wake now" title="Wake now: back to Unresolved">&#9200;</button>
+            @if (snoozeLeft(issue.snoozed_until))
+              <button
+                type="button"
+                class="act act-wake"
+                aria-label="Wake now"
+                data-tip="End snooze now"
+                :disabled="triaging() === '{{ issue.id }}'"
+                @click="wake('{{ issue.id }}')"
+              >
+                <i class="i-hugeicons-alarm-clock" aria-hidden="true"></i>
+              </button>
             @endif
             @if (!snoozeLeft(issue.snoozed_until))
-              <details class="snooze-wrap">
-                <summary class="act act-snooze" aria-label="Snooze" title="Snooze: hide until later, keeps counting">&#9925;</summary>
-                <div class="snooze-menu">
-                  <button @click="snooze('{{ issue.id }}', '1h')" class="snooze-opt">1 hour</button>
-                  <button @click="snooze('{{ issue.id }}', '4h')" class="snooze-opt">4 hours</button>
-                  <button @click="snooze('{{ issue.id }}', '1d')" class="snooze-opt">1 day</button>
-                  <button @click="snooze('{{ issue.id }}', '1w')" class="snooze-opt">1 week</button>
-                </div>
-              </details>
+              <button
+                type="button"
+                class="act act-snooze"
+                aria-label="Snooze"
+                data-tip="Snooze alerts"
+                :disabled="triaging() === '{{ issue.id }}'"
+                popovertarget="snooze-{{ issue.id }}"
+              >
+                <i class="i-hugeicons-clock-01" aria-hidden="true"></i>
+              </button>
+              <div id="snooze-{{ issue.id }}" class="snooze-menu" popover="auto" role="group" aria-label="Snooze for">
+                <button
+                  type="button"
+                  class="snooze-opt"
+                  popovertarget="snooze-{{ issue.id }}"
+                  popovertargetaction="hide"
+                  @click="snooze('{{ issue.id }}', '1h')"
+                >1 hour</button>
+                <button
+                  type="button"
+                  class="snooze-opt"
+                  popovertarget="snooze-{{ issue.id }}"
+                  popovertargetaction="hide"
+                  @click="snooze('{{ issue.id }}', '4h')"
+                >4 hours</button>
+                <button
+                  type="button"
+                  class="snooze-opt"
+                  popovertarget="snooze-{{ issue.id }}"
+                  popovertargetaction="hide"
+                  @click="snooze('{{ issue.id }}', '1d')"
+                >1 day</button>
+                <button
+                  type="button"
+                  class="snooze-opt"
+                  popovertarget="snooze-{{ issue.id }}"
+                  popovertargetaction="hide"
+                  @click="snooze('{{ issue.id }}', '1w')"
+                >1 week</button>
+              </div>
             @endif
           </div>
         </div>
