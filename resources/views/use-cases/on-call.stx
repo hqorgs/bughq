@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "On-call and SRE error tracking - bughq",
+  title: "On-call and SRE error tracking - BugHQ",
   description: "Alert on new and spiking issues, not on known noise. Triage by release and affected-user count so on-call time goes to what is actually breaking.",
   canonical: "https://bughq.org/use-cases/on-call",
 })
@@ -123,6 +123,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
