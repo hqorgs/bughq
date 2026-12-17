@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "Error tracking for agencies - bughq",
+  title: "Error tracking for agencies - BugHQ",
   description: "Keep every client site as its own project with isolated issues, releases, and members, and self-host so client data stays on infrastructure you control.",
   canonical: "https://bughq.org/use-cases/agencies",
 })
@@ -92,6 +92,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

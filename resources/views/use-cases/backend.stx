@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "Backend error tracking - bughq",
+  title: "Backend error tracking - BugHQ",
   description: "Capture server, edge, and background-job failures with the request, release, and environment attached, so every 500 names the route and deploy that broke it.",
   canonical: "https://bughq.org/use-cases/backend",
 })
@@ -112,6 +112,7 @@ const codeHtml = await highlightCode(code, 'typescript')
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
