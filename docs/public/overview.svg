@@ -6,6 +6,11 @@
     .accent { fill: #ff858d; }
     .title { font-weight: 650; font-size: 18px; }
     .metric { font-weight: 650; font-size: 32px; }
+    @media (max-width: 420px) {
+      text, .label { font-size: 20px; }
+      .title { font-size: 22px; }
+      .mono { display: none; }
+    }
   </style>
   <defs>
     <linearGradient id="surface" x2="1" y2="1">

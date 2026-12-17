@@ -4,13 +4,13 @@
 const snippet = `import { bughq } from '@bughq/sdk'
 
 bughq.init({
-  key: 'bughq_3c88ef2b5b7c42a9963792eaee64754d',
+  key: 'bughq_your_project_key',
   release: 'checkout@2.14.0',
   environment: 'production',
 })
 
-// every uncaught error is captured, fingerprinted,
-// and grouped into a single issue automatically`
+// Capture uncaught errors.
+// Group repeats by fingerprint.`
 
 const featureCells = [
   { slug: 'capture', cls: 'cell', title: 'Automatic capture', body: 'One init call captures every uncaught error with its stack, release, and environment.' },

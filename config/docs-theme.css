@@ -103,3 +103,22 @@ a:focus-visible, button:focus-visible { outline: 3px solid var(--bp-c-brand-1); 
   .BPHome .BPButton { padding-inline: 14px; font-size: 14px; }
   .guides { grid-template-columns: 1fr; }
 }
+
+/* Wrap examples without inserting line breaks into copied source. */
+@media (max-width: 959px) {
+  .bp-doc pre[data-lang] code,
+  .bp-doc pre[data-lang] .line {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+}
+
+/* BunPress emits inline colors for a dark editor. Keep those in dark mode. */
+:root:not(.dark) .bp-doc pre .token { color: #303942 !important; }
+:root:not(.dark) .bp-doc pre .token[class*="string"] { color: #07548a !important; }
+:root:not(.dark) .bp-doc pre .token[class*="comment"] { color: #505e6d !important; }
+:root:not(.dark) .bp-doc pre .token[class*="keyword"],
+:root:not(.dark) .bp-doc pre .token[class*="storage"] { color: #a12642 !important; }
+:root:not(.dark) .bp-doc pre .token[class*="function"] { color: #7138ae !important; }
+:root:not(.dark) .bp-doc pre .token[class*="entity-name-tag"] { color: #12634e !important; }
