@@ -13,8 +13,8 @@ const alternatives = [
 </script>
 <script server>
 useSeoMeta({
-  title: "bughq alternatives compared - bughq",
-  description: "How bughq, an open-source error tracker you self-host on Postgres, compares to Sentry, Bugsnag, Rollbar, Raygun, Honeybadger, Airbrake, GlitchTip, and Datadog.",
+  title: "BugHQ alternatives compared - BugHQ",
+  description: "How BugHQ, an open-source error tracker you self-host on Postgres, compares to Sentry, Bugsnag, Rollbar, Raygun, Honeybadger, Airbrake, GlitchTip, and Datadog.",
   canonical: "https://bughq.org/compare",
 })
 </script>
@@ -72,6 +72,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

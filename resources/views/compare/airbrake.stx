@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "bughq vs Airbrake - bughq",
-  description: "How bughq, an open-source error tracker you self-host on Postgres, compares to Airbrake, one of the original error trackers.",
+  title: "BugHQ vs Airbrake - BugHQ",
+  description: "How BugHQ, an open-source error tracker you self-host on Postgres, compares to Airbrake, one of the original error trackers.",
   canonical: "https://bughq.org/compare/airbrake",
 })
 </script>
@@ -14,7 +14,7 @@ useSeoMeta({
 
       <section class="feat-hero shell">
         <span class="kicker">Compare</span>
-        <h1>bughq vs Airbrake</h1>
+        <h1>BugHQ vs Airbrake</h1>
         <p>Airbrake is one of the original error trackers, now a closed-source SaaS with error monitoring and light performance features. The capture-and-triage loop it made familiar is exactly what bughq provides, as an open project you can run on your own Postgres instead of a hosted-only account.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Get started</StxLink>
@@ -24,7 +24,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="table-heading">
         <div class="section-head">
-          <h2 id="table-heading" class="section-title">bughq and Airbrake, side by side</h2>
+          <h2 id="table-heading" class="section-title">BugHQ and Airbrake, side by side</h2>
         </div>
         <div class="cmp cmp-hl">
         <div class="cmp-cell">Capability</div>
@@ -63,7 +63,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="why-heading">
         <div class="section-head">
-          <h2 id="why-heading" class="section-title">Why teams pick bughq</h2>
+          <h2 id="why-heading" class="section-title">Why teams pick BugHQ</h2>
         </div>
         <div class="flow">
           <div class="flow-step">
@@ -97,7 +97,7 @@ useSeoMeta({
             <p>Airbrake has a long track record and battle-tested SDKs, especially in the Ruby world. bughq is the newer, open, self-hostable option covering the same essentials.</p>
           </div>
           <div class="chip">
-            <h3>What bughq is</h3>
+            <h3>What BugHQ is</h3>
             <p>Open-source error and crash tracking you can run on your own Postgres, or use on a hosted tier. Automatic capture, fingerprint grouping, source-mapped traces, releases, and alerts, without the rest of an observability suite.</p>
           </div>
         </div>
@@ -132,6 +132,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
