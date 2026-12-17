@@ -1,0 +1,21 @@
+<figure class="mx-auto my-12 px-5 max-w-5xl">
+  <a
+    href="/dashboard-preview.webp"
+    aria-label="Open the full-size BugHQ screenshot"
+    class="block p-2 sm:p-4 bg-rose-500/10 rounded-2xl"
+  >
+    <img
+      src="/dashboard-preview.webp"
+      alt="Grouped checkout errors with affected users, event counts and the last occurrence."
+      width="1680"
+      height="1275"
+      loading="lazy"
+      decoding="async"
+      class="block h-auto w-full rounded-xl shadow-lg"
+    >
+  </a>
+  <figcaption class="flex flex-wrap gap-2 items-center justify-between mt-4 text-sm">
+    <span><strong>Issue triage</strong> · Sample data</span>
+    <a href="/dashboard-preview.webp" class="py-2 underline underline-offset-4">View full size</a>
+  </figcaption>
+</figure>
