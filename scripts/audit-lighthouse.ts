@@ -85,8 +85,15 @@ try {
     }),
   })
   try {
-    const report = await audit(`http://127.0.0.1:${readiness.port}/`, resolve(output, 'harness-readiness'), 'mobile')
-    console.log(`Unrelated readiness page performance: ${Math.round(report.categories.performance.score * 100)}`)
+    // A script-free page should have no blocking time. If Chrome is still
+    // busy, probe only that page again. Always run all six app audits once.
+    for (let probe = 1; probe <= 3; probe++) {
+      const path = resolve(output, probe === 1 ? 'harness-readiness' : `harness-readiness-${probe}`)
+      const report = await audit(`http://127.0.0.1:${readiness.port}/`, path, 'mobile')
+      const blocking = report.audits['total-blocking-time'].numericValue
+      console.log(`Browser readiness ${probe}: ${Math.round(blocking)} ms blocking time on a script-free page`)
+      if (blocking === 0) break
+    }
   }
   finally {
     readiness.stop(true)
