@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "Fingerprint grouping - bughq",
+  title: "Fingerprint grouping - BugHQ",
   description: "Identical errors fold into a single issue by fingerprint, with a live event count and an affected-user tally.",
   canonical: "https://bughq.org/features/grouping",
 })
@@ -123,6 +123,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

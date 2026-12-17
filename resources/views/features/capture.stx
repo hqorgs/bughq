@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: 'Automatic error capture - bughq',
+  title: 'Automatic error capture - BugHQ',
   description: 'Initialize once and every uncaught error is captured with its stack trace, release, and environment. No scattered try/catch.',
   canonical: 'https://bughq.org/features/capture',
 })
@@ -117,6 +117,7 @@ const codeHtml = await highlightCode(code, 'typescript')
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   
