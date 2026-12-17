@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "bughq vs GlitchTip - bughq",
-  description: "How bughq compares to GlitchTip, the other open-source, Sentry-compatible error tracker you can self-host.",
+  title: "BugHQ vs GlitchTip - BugHQ",
+  description: "How BugHQ compares to GlitchTip, the other open-source, Sentry-compatible error tracker you can self-host.",
   canonical: "https://bughq.org/compare/glitchtip",
 })
 </script>
@@ -14,7 +14,7 @@ useSeoMeta({
 
       <section class="feat-hero shell">
         <span class="kicker">Compare</span>
-        <h1>bughq vs GlitchTip</h1>
+        <h1>BugHQ vs GlitchTip</h1>
         <p>GlitchTip is the other open-source name here, and a genuinely good one. It reimplements a Sentry-compatible API, so you can point existing Sentry SDKs straight at it, which is a real advantage if you are migrating off Sentry. bughq is a different bet: a Stacks-native, Postgres-only app with its own SDK and a tighter, more opinionated triage flow. If SDK compatibility is your priority, GlitchTip is hard to beat; if you want a self-contained app that matches this stack, bughq fits.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Get started</StxLink>
@@ -24,7 +24,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="table-heading">
         <div class="section-head">
-          <h2 id="table-heading" class="section-title">bughq and GlitchTip, side by side</h2>
+          <h2 id="table-heading" class="section-title">BugHQ and GlitchTip, side by side</h2>
         </div>
         <div class="cmp cmp-hl">
         <div class="cmp-cell">Capability</div>
@@ -63,7 +63,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="why-heading">
         <div class="section-head">
-          <h2 id="why-heading" class="section-title">Why teams pick bughq</h2>
+          <h2 id="why-heading" class="section-title">Why teams pick BugHQ</h2>
         </div>
         <div class="flow">
           <div class="flow-step">
@@ -97,7 +97,7 @@ useSeoMeta({
             <p>Both are open source and self-hostable, so this is less switch and more fit. GlitchTip wins on Sentry compatibility; bughq wins if you want a self-contained, Stacks-native app. Either keeps your data yours.</p>
           </div>
           <div class="chip">
-            <h3>What bughq is</h3>
+            <h3>What BugHQ is</h3>
             <p>Open-source error and crash tracking you can run on your own Postgres, or use on a hosted tier. Automatic capture, fingerprint grouping, source-mapped traces, releases, and alerts, without the rest of an observability suite.</p>
           </div>
         </div>
@@ -132,6 +132,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

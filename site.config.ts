@@ -21,8 +21,8 @@ export default {
   url: 'https://bughq.org',
   description,
   seo: {
-    siteName: 'bughq',
-    title: 'bughq - Error tracking for people who ship',
+    siteName: 'BugHQ',
+    title: 'BugHQ - Error tracking for people who ship',
     description,
     image: 'https://bughq.org/og.png',
     favicon: '/favicon.svg',

@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "bughq vs Raygun - bughq",
-  description: "How bughq, a focused open-source error tracker you self-host, compares to Raygun\u2019s crash reporting and APM suite.",
+  title: "BugHQ vs Raygun - BugHQ",
+  description: "How BugHQ, a focused open-source error tracker you self-host, compares to Raygun\u2019s crash reporting and APM suite.",
   canonical: "https://bughq.org/compare/raygun",
 })
 </script>
@@ -14,7 +14,7 @@ useSeoMeta({
 
       <section class="feat-hero shell">
         <span class="kicker">Compare</span>
-        <h1>bughq vs Raygun</h1>
+        <h1>BugHQ vs Raygun</h1>
         <p>Raygun bundles crash reporting with application performance monitoring and real-user monitoring in one closed-source SaaS. If you want the whole performance suite in a single vendor, Raygun is broad. If you want focused error tracking you can host yourself on Postgres, bughq is leaner and open.</p>
         <div class="hero-actions">
           <StxLink class="btn primary" to="/register">Get started</StxLink>
@@ -24,7 +24,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="table-heading">
         <div class="section-head">
-          <h2 id="table-heading" class="section-title">bughq and Raygun, side by side</h2>
+          <h2 id="table-heading" class="section-title">BugHQ and Raygun, side by side</h2>
         </div>
         <div class="cmp cmp-hl">
         <div class="cmp-cell">Capability</div>
@@ -63,7 +63,7 @@ useSeoMeta({
 
       <section class="reveal section shell" aria-labelledby="why-heading">
         <div class="section-head">
-          <h2 id="why-heading" class="section-title">Why teams pick bughq</h2>
+          <h2 id="why-heading" class="section-title">Why teams pick BugHQ</h2>
         </div>
         <div class="flow">
           <div class="flow-step">
@@ -97,7 +97,7 @@ useSeoMeta({
             <p>Raygun’s strength is correlating crashes with performance and real-user data. bughq deliberately does not chase that; it is an error tracker, not an observability platform.</p>
           </div>
           <div class="chip">
-            <h3>What bughq is</h3>
+            <h3>What BugHQ is</h3>
             <p>Open-source error and crash tracking you can run on your own Postgres, or use on a hosted tier. Automatic capture, fingerprint grouping, source-mapped traces, releases, and alerts, without the rest of an observability suite.</p>
           </div>
         </div>
@@ -132,6 +132,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

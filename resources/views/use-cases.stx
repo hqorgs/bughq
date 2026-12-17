@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "Use cases - bughq",
-  description: "How frontend, backend, mobile, on-call, and agency teams put bughq error tracking to work in production.",
+  title: "Use cases - BugHQ",
+  description: "How frontend, backend, mobile, on-call, and agency teams put BugHQ error tracking to work in production.",
   canonical: "https://bughq.org/use-cases",
 })
 </script>
@@ -98,6 +98,7 @@ useSeoMeta({
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

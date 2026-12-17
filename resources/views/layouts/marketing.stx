@@ -60,6 +60,9 @@ catch {
          reaches this layout's pages and no others. Nothing replaces the link
          here, because the generated sheet is injected by the renderer. --}}
     @stack('styles')
+    <meta property="og:image" content="https://bughq.org/og.png">
+    <meta name="twitter:image" content="https://bughq.org/og.png">
+    <meta name="twitter:card" content="summary_large_image">
   </head>
   <body>
     @include('SiteNav')

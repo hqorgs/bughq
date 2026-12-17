@@ -1,6 +1,6 @@
 <script server>
 useSeoMeta({
-  title: "Readable stack traces - bughq",
+  title: "Readable stack traces - BugHQ",
   description: "Upload a source map and every minified frame resolves back to your original file, function, and line.",
   canonical: "https://bughq.org/features/stack-traces",
 })
@@ -111,6 +111,7 @@ at submitOrder (src/checkout/order.ts:142:11)
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

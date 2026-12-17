@@ -1,7 +1,7 @@
 <script server>
 useSeoMeta({
-  title: "Self-hosting - bughq",
-  description: "bughq is open source and runs on your own Postgres, so sensitive stack data never leaves servers you control.",
+  title: "Self-hosting - BugHQ",
+  description: "BugHQ is open source and runs on your own Postgres, so sensitive stack data never leaves servers you control.",
   canonical: "https://bughq.org/features/self-host",
 })
 // The snippet below, highlighted on the server (app/Support/highlight.ts).
@@ -114,6 +114,7 @@ const codeHtml = await highlightCode(code, 'bash')
           </div>
         </div>
       </section>
+      @include('ProductPreview')
     </main>
 
   

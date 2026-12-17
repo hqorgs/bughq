@@ -56,7 +56,7 @@ const signedIn = (() => {
 
       <StxLink to="/pricing">Pricing</StxLink>
       <StxLink to="/docs">Docs</StxLink>
-      <a href="https://github.com/stacksjs/bughq">GitHub</a>
+      <a href="https://github.com/hqorgs/bughq">GitHub</a>
     </div>
 
     @if (signedIn)
@@ -88,7 +88,7 @@ const signedIn = (() => {
         <span class="nav-menu-group">More</span>
         <StxLink to="/pricing">Pricing</StxLink>
         <StxLink to="/docs">Docs</StxLink>
-        <a href="https://github.com/stacksjs/bughq">GitHub</a>
+        <a href="https://github.com/hqorgs/bughq">GitHub</a>
         @if (signedIn)
           <StxLink class="btn primary sm" to="/dashboard">Dashboard</StxLink>
         @else
