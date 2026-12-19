@@ -243,11 +243,13 @@ describe('stack frames', () => {
 })
 
 describe('symbolicating a real minified stack', () => {
-  test('the build really is minified and the map carries no names', () => {
-    // The premise of the name recovery below: Bun writes an empty `names`.
+  test('the build really is minified and names can be recovered without the name table', () => {
     expect(minified).not.toContain('renderCheckout')
     expect(minified).not.toContain('totalFor')
-    expect(JSON.parse(mapText).names).toEqual([])
+    // Some Bun versions include a name table. Exercise recovery independently
+    // of the bundler while the following cases use its unmodified map.
+    const withoutNames = parseSourceMap({ ...JSON.parse(mapText), names: [] })!
+    expectReadable(symbolicateJsStack(bunStack, () => withoutNames).stack)
     expect(frames.length).toBeGreaterThanOrEqual(3)
     expect(frames[0].fn).not.toBe('totalFor')
   })
