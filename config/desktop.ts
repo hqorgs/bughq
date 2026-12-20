@@ -42,7 +42,7 @@ const config: DesktopConfig = {
       disk: 'local',
       checkEveryHours: 12,
     },
-    window: { width: 1220, height: 780, minWidth: 920, minHeight: 580, titlebarStyle: 'transparent', trafficLights: [16, 16] },
+    window: { width: 1180, height: 760, minWidth: 920, minHeight: 580, titlebarStyle: 'transparent', trafficLights: [18, 18] },
     icon: 'resources/desktop/icon.png',
     sandbox: true,
     privacy: {

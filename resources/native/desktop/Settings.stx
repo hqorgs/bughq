@@ -36,13 +36,15 @@ import type { DesktopUpdateStatus } from '../desktop-sync'
 import {
   checkDesktopUpdate,
   copyToClipboard,
+  desktopScheme,
+  onDesktopScheme,
   getAppVersionLabel,
   getDesktopUpdateStatus,
-  getInitialWindowParam,
   getLaunchAtLogin,
   getRefreshIntervalSec,
   installDesktopUpdate,
   notifyOtherWindows,
+  onDesktopCommand,
   onDesktopMessage,
   onDesktopUpdateChange,
   relaunchDesktopForUpdate,
@@ -51,8 +53,21 @@ import {
   sourceLabel,
 } from '../desktop-sync'
 
-const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
-const currentPane = state(initialPaneParam)
+import type { SettingsTreeState } from '@stacksjs/components/settings'
+import { mountSettings, settingsPages } from './settings-navigation'
+import { desktopTheme, selectedTheme, selectTheme, themeOptions } from './appearance'
+
+const lightThemes = themeOptions('light')
+const darkThemes = themeOptions('dark')
+const lightId = state(selectedTheme('light'))
+const darkId = state(selectedTheme('dark'))
+const scheme = state(desktopScheme())
+const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
+
+const settingsRoot = useRef('settings')
+const pages = settingsPages
+const navigation = state<SettingsTreeState | null>(null)
+let settings: ReturnType<typeof mountSettings>
 
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
@@ -119,7 +134,7 @@ const connectPoller = useInterval(async () => {
     profile.set(res.profile)
     profiles.set(loadProfiles().profiles)
     connectNotice.set(`Connected to ${res.profile.name}.`)
-    currentPane.set('workspaces')
+    settings.showPane('workspaces')
   }
   else if (res.status === 'expired') {
     stopPolling()
@@ -386,7 +401,7 @@ async function saveManualKey(): Promise<void> {
     profiles.set(loadProfiles().profiles)
     formKey.set('')
     connectNotice.set(`Connected to ${res.profile.name} (${res.profile.project}).`)
-    currentPane.set('workspaces')
+    settings.showPane('workspaces')
   }
   catch (err) {
     connectNotice.set(err instanceof Error ? err.message : 'Could not verify BugHQ project.')
@@ -413,6 +428,13 @@ async function beginBrowserSignIn(): Promise<void> {
 }
 
 onMount(() => {
+  settings = mountSettings(settingsRoot(), () => theme().accentContainer, (next) => {
+    navigation.set(next)
+  })
+  const stopCommands = onDesktopCommand((id) => {
+    if (id === 'escape')
+      settings.search('')
+  })
   void refreshDiscovery(false)
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
@@ -420,10 +442,11 @@ onMount(() => {
     localCaps.set(caps)
     preferredEditor.set(getPreferredEditor())
   }).catch(() => {})
+  const stopScheme = onDesktopScheme(next => scheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
-      currentPane.set(msg.pane)
+      settings.showPane(msg.pane)
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
         preferredEditor.set(getPreferredEditor())
@@ -442,453 +465,437 @@ onMount(() => {
   })
   return () => {
     stopPolling()
+    settings.destroy()
+    stopCommands()
+    stopScheme()
     stopUpdates()
     stopMessages()
   }
 })
 </script>
 
-<SettingsWindow title="BugHQ Settings" :pane="currentPane()" initialPane="workspaces" storageKey="bughq-settings">
-  <template #sidebar>
-    <SettingsSidebarGroup>
-      <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" tone="red" keywords="projects switch local env stacks" />
-      <SettingsSidebarItem id="connect" label="Connect" symbol="key.fill" tone="blue" keywords="sign in browser token api key host" />
-      <SettingsSidebarItem id="discovery" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="orange" keywords="dotenv folders auto scan stacks" />
-      <SettingsSidebarItem id="editor-ai" label="Editor & AI" symbol="sparkles" tone="purple" keywords="zed cursor vscode antigravity neon gemini model ide custom" />
-    </SettingsSidebarGroup>
-    <SettingsSidebarGroup>
-      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="refresh interval login startup about update software" />
-    </SettingsSidebarGroup>
-  </template>
-
-  <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
-    <SettingsPaneHeader
-      symbol="ladybug.fill"
-      tone="red"
-      title="BugHQ Workspaces"
-      description="Switch between auto-discovered local Stacks projects or manually connected BugHQ workspaces."
-    />
-
-    <SettingsGroup header="Active Workspace">
-      <SettingsRow
-        :label="activeWorkspaceLabel()"
-        :description="activeWorkspaceDesc()"
-        symbol="checkmark.circle.fill"
-        tone="red"
-        setting="active-workspace"
-        keywords="active current project"
-      >
-        <Text class="font-medium text-[12px]" style="color: secondaryLabel" :text="activeSourceText()" />
-      </SettingsRow>
-      <SettingsRow
-        :if="profile()"
-        label="Read key"
-        :description="pingSummary() || (profile() ? maskBugKey(profile()?.readKey || '') : '')"
-        setting="active-key"
-        keywords="read key token copy test ping"
-      >
-        <View class="flex-row gap-[6px] items-center">
-          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="runConnectionTest()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="pingBusy() ? 'Testing...' : 'Test'" />
+<View ref="settings" data-stx-settings material="sidebar" class="flex-1 flex-row" accessibilityLabel="BugHQ Settings">
+  <View class="flex-1 flex-row" :style="theme().canvas">
+    <View testID="settings-sidebar" class="flex-col shrink-0 px-[10px] w-[240px]">
+      <View class="flex-row items-center justify-end h-[50px]">
+        <Button variant="toolbar" iconOnly title="Back" symbol="chevron.left" :disabled="!navigation()?.canGoBack" class="h-[26px] w-[26px] text-[14px]" :style="theme().sidebarText" @click="settings.back()" />
+        <Button variant="toolbar" iconOnly title="Forward" symbol="chevron.right" :disabled="!navigation()?.canGoForward" class="h-[26px] w-[26px] text-[14px]" :style="theme().sidebarText" @click="settings.forward()" />
+      </View>
+      <TextInput testID="settings-search" type="search" class="mb-[8px] h-[28px] text-[13px]" accessibilityLabel="Search settings" placeholder="Search settings" :value="navigation()?.query || ''" @input="settings.search(readEventText($event))" />
+      <ScrollView class="flex-1 min-h-0">
+        <View class="flex-col gap-[2px]">
+          <Pressable
+            :for="item in pages"
+            :key="item.id"
+            :testID="'settings-item-' + item.id"
+            :data-settings-item="item.id"
+            :data-label="item.label"
+            :data-keywords="item.keywords"
+            :accessibilityLabel="item.label"
+            class="flex-row gap-[7px] items-center px-[9px] h-[30px] rounded-[15px]"
+            :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
+          >
+            <Icon :symbol="item.icon" class="h-[17px] w-[20px]" :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" />
+            <Text class="flex-1 text-[13px]" :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" :text="item.label" />
+            <Text class="text-[11px]" :style="theme().link" :text="item.id === 'general' ? updateBadge() : ''" />
           </Pressable>
-          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyActiveKey()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? 'color: #059669' : 'color: label'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
+          <Pressable :for="hit in navigation()?.results || []" :key="hit.position" class="flex-col gap-[2px] px-[10px] py-[6px] rounded-[8px]" :style="theme().plain" @click="settings.chooseResult(hit.position)">
+            <Text class="text-[12px]" :style="theme().text" :numberOfLines="1" :text="hit.label" />
+            <Text class="text-[11px]" :style="theme().secondary" :text="hit.pane" />
           </Pressable>
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="refreshDiscovery(true)">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="scanning() ? 'Scanning...' : 'Rescan'" />
-          </Pressable>
+          <Text :if="navigation()?.empty" class="p-[10px] text-[12px]" :style="theme().secondary" :text="'No results'" />
         </View>
-      </SettingsRow>
-      <SettingsRow
-        :if="profile()"
-        label="Local Repo Folder (optional)"
-        :description="profile()?.localPath ? ('Linked to ' + profile()?.localPath + ' for inline source snippets, git blame, and editor jump.') : 'Set a local project folder path (e.g. ~/Code/Apps/my-app) to unlock inline source snippets and git blame.'"
-        setting="local-repo-path"
-        keywords="local repo path folder git blame source snippet"
-        multiline
-      >
-        <View class="flex-row gap-[6px] items-center">
-          <TextInput
-            class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
-            style="border-color: separator"
-            placeholder="~/Code/Apps/my-app"
-            :value="localPathInput()"
-            @input="localPathInput.set(readEventText($event))"
+      </ScrollView>
+    </View>
+    <View testID="settings-workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 rounded-[10px]" :style="theme().pane">
+      <View class="flex-row gap-[6px] items-center shrink-0 px-[10px] h-[34px]">
+        <Icon symbol="gearshape" class="h-[14px] w-[14px]" :style="theme().text" />
+        <Text class="text-[13px]" :style="theme().text" :text="navigation()?.title || 'Settings'" />
+      </View>
+
+      <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
+        <SettingsGroup header="Active Workspace">
+          <SettingsRow
+            :label="activeWorkspaceLabel()"
+            :description="activeWorkspaceDesc()"
+            symbol="checkmark.circle.fill"
+            setting="active-workspace"
+            keywords="active current project"
+          >
+            <Text class="font-medium text-[12px]" :style="theme().secondary" :text="activeSourceText()" />
+          </SettingsRow>
+          <SettingsRow
+            :if="profile()"
+            label="Read key"
+            :description="pingSummary() || (profile() ? maskBugKey(profile()?.readKey || '') : '')"
+            setting="active-key"
+            keywords="read key token copy test ping"
+          >
+            <View class="flex-row gap-[6px] items-center">
+              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="runConnectionTest()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="pingBusy() ? 'Testing...' : 'Test'" />
+              </Pressable>
+              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyActiveKey()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
+              </Pressable>
+              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="refreshDiscovery(true)">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow
+            :if="profile()"
+            label="Local Repo Folder (optional)"
+            :description="profile()?.localPath ? ('Linked to ' + profile()?.localPath + ' for inline source snippets, git blame, and editor jump.') : 'Set a local project folder path (e.g. ~/Code/Apps/my-app) to unlock inline source snippets and git blame.'"
+            setting="local-repo-path"
+            keywords="local repo path folder git blame source snippet"
+            multiline
+          >
+            <View class="flex-row gap-[6px] items-center">
+              <TextInput
+                class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
+                :style="theme().line"
+                placeholder="~/Code/Apps/my-app"
+                :value="localPathInput()"
+                @input="localPathInput.set(readEventText($event))"
+              />
+              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="saveLocalRepoPath()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow
+            :if="profile()"
+            label="Triage API Token (optional)"
+            :description="profile()?.triageToken ? ('Configured (' + maskBugKey(profile()?.triageToken || '') + ')') : 'Add an Account API token with issues:triage scope (or set BUGHQ_API_TOKEN in .env) to resolve issues natively.'"
+            setting="triage-token"
+            keywords="triage api token resolve ignore"
+            multiline
+          >
+            <View class="flex-row gap-[6px] items-center">
+              <TextInput
+                class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
+                :style="theme().line"
+                placeholder="Paste API token..."
+                :secure="true"
+                :value="triageTokenInput()"
+                @input="triageTokenInput.set(readEventText($event))"
+              />
+              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="saveTriageToken()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow
+            :if="profile()"
+            label="Sentry Drop-In DSN"
+            description="Point any Sentry SDK straight at BugHQ with zero code changes."
+            setting="sentry-dsn"
+            keywords="sentry dsn envelope drop-in sdk"
+          >
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyIntegrationText('dsn', sentryDsnText())">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? theme().good : theme().text" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
+            </Pressable>
+          </SettingsRow>
+          <SettingsRow
+            label="BugHQ MCP Server"
+            :description="mcpEndpointText()"
+            setting="mcp-endpoint"
+            keywords="mcp ai claude codex cursor antigravity"
+          >
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyIntegrationText('mcp', mcpEndpointText())">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? theme().good : theme().text" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup header="Available Projects" :footer="statusNotice() || discoveredCountLabel()">
+          <SettingsRow
+            :if="profiles().length === 0"
+            label="No BugHQ projects found yet"
+            description="Add BUGHQ_READ_KEY and BUGHQ_PROJECT_ID to a local .env file or connect in the Connect pane."
+            setting="empty-workspaces"
+            multiline
+          >
+            <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="settings.showPane('connect')">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Connect'" />
+            </Pressable>
+          </SettingsRow>
+
+          <SettingsRow
+            :for="item in profiles()"
+            :key="item.id"
+            :label="item.name"
+            :description="rowDescription(item)"
+            :setting="'workspace-' + item.id"
+            keywords="workspace project switch"
+          >
+            <View class="flex-row gap-[8px] items-center">
+              <Pressable
+                :if="!isProfileActive(item)"
+                class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
+                :style="theme().line"
+                @click="chooseWorkspace(item.id)"
+              >
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Use'" />
+              </Pressable>
+              <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" :style="theme().tint">
+                <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().link" :text="'Active'" />
+              </View>
+              <Pressable
+                :if="isManualProfile(item)"
+                class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
+                @click="removeWorkspace(item.id)"
+              >
+                <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsPane>
+
+      <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host">
+        <SettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
+          <SettingsRow
+            label="Browser Sign-In"
+            :description="connectCode() ? ('Waiting for browser approval of code ' + connectCode()) : 'Approve BugHQ access from your signed-in browser session.'"
+            symbol="safari.fill"
+            setting="browser-connect"
+            keywords="oauth browser login"
+          >
+            <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" :style="theme().primary" @click="beginBrowserSignIn()">
+              <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
+          <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
+            <TextInput
+              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
+              :style="theme().line"
+              placeholder="https://bughq.org"
+              :value="formUrl()"
+              @input="formUrl.set(readEventText($event))"
+            />
+          </SettingsRow>
+          <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
+            <TextInput
+              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
+              :style="theme().line"
+              placeholder="stacks-56d0ce"
+              :value="formProject()"
+              @input="formProject.set(readEventText($event))"
+            />
+          </SettingsRow>
+          <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
+            <TextInput
+              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
+              :style="theme().line"
+              placeholder="bhq_read_..."
+              :secure="true"
+              :value="formKey()"
+              @input="formKey.set(readEventText($event))"
+            />
+          </SettingsRow>
+          <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
+            <TextInput
+              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
+              :style="theme().line"
+              placeholder="My App"
+              :value="formName()"
+              @input="formName.set(readEventText($event))"
+            />
+          </SettingsRow>
+          <SettingsRow label="Verify & Save" setting="manual-save">
+            <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" :style="theme().primary" @click="saveManualKey()">
+              <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsPane>
+
+      <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
+        <SettingsGroup header="Automatic Discovery" footer="Reads BUGHQ_READ_KEY and BUGHQ_PROJECT_ID from .env, .env.local, and decrypted .env.production files.">
+          <SettingsRow
+            label="Auto-discover local Stacks projects"
+            description="Scan local project folders and the Stacks HQ registry on launch."
+            symbol="sparkle.magnifyingglass"
+            setting="auto-scan"
+            keywords="auto scan launch dotenv"
+          >
+            <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
+          </SettingsRow>
+          <SettingsRow
+            label="Stacks HQ Registry"
+            :description="stacksRegistryDesc()"
+            setting="stacks-registry"
+            keywords="hq-desktop.json registry"
+          >
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="refreshDiscovery(true)">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup header="Watched Folders" footer="Depth-limited scan that skips node_modules, .git, storage, and build directories.">
+          <SettingsRow
+            :for="root in scanRoots()"
+            :key="root"
+            :label="root"
+            symbol="folder.fill"
+            :setting="'root-' + root"
+          >
+            <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
+              <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
+            </Pressable>
+          </SettingsRow>
+          <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
+            <View class="flex-row gap-[6px] items-center">
+              <TextInput
+                class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
+                :style="theme().line"
+                placeholder="~/Code/Clients"
+                :value="newRootInput()"
+                @input="newRootInput.set(readEventText($event))"
+              />
+              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="addScanRoot()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Add'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow label="Reset default folders" setting="reset-roots">
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="resetScanRoots()">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Restore Defaults'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsPane>
+
+      <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
+        <SettingsGroup header="Code Editor">
+          <SettingsRow label="Preferred Code Editor" description="Zed uses the zed CLI directly for exact line jumps. You can also cycle IDEs from the Issues top bar." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
+            <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
+              <Pressable
+                :for="ed in editorOptions"
+                :key="'eai-' + ed.id"
+                :testID="'settings-editor-' + ed.id"
+                class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+                :style="preferredEditor() === ed.id ? theme().primary : theme().button"
+                @click="chooseEditor(ed.id)"
+              >
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="preferredEditor() === ed.id ? theme().onPrimary : theme().text" :text="ed.label" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
+            <View class="flex-row gap-[6px] items-center">
+              <TextInput
+                testID="settings-custom-editor-input"
+                class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
+                :style="theme().line"
+                placeholder="zed {path}:{line}:{col}"
+                :value="customEditorCmd()"
+                @input="customEditorCmd.set(readEventText($event))"
+              />
+              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="saveCustomEditor()">
+                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Save'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup header="Antigravity AI">
+          <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when clicking Fix with Neon or pressing Cmd+Shift+N." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+            <View class="flex-row gap-[4px] items-center">
+              <Pressable
+                :for="m in neonModelOptions"
+                :key="'eai-m-' + m.id"
+                :testID="'settings-neon-' + m.id"
+                class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+                :style="antigravityModel() === m.id ? theme().primary : theme().button"
+                @click="chooseNeonModel(m.id)"
+              >
+                <Text class="h-[13px] font-medium text-[10px] text-center" :style="antigravityModel() === m.id ? theme().onPrimary : theme().text" :text="m.shortLabel" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
+        </SettingsGroup>
+      </SettingsPane>
+
+      <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
+        <SettingsGroup header="Appearance" footer="BugHQ follows the macOS appearance and remembers a theme for each mode.">
+          <SettingsRow label="Light theme" symbol="sun.max" setting="light-theme" keywords="appearance colors">
+            <Picker testID="light-theme" accessibilityLabel="Light theme" class="h-[26px] w-[180px]" :options="lightThemes" :value="lightId()" @change="lightId.set(selectTheme('light', readEventText($event)))" />
+          </SettingsRow>
+          <SettingsRow label="Dark theme" symbol="moon" setting="dark-theme" keywords="appearance colors">
+            <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="h-[26px] w-[180px]" :options="darkThemes" :value="darkId()" @change="darkId.set(selectTheme('dark', readEventText($event)))" />
+          </SettingsRow>
+        </SettingsGroup>
+        <SettingsGroup header="Sync & Startup">
+          <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
+            <View class="flex-row gap-[4px] items-center">
+              <Pressable
+                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                :style="refreshIntervalSec() === 0 ? theme().primary : theme().button"
+                @click="setRefreshSec(0)"
+              >
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? theme().onPrimary : theme().text" :text="'Off'" />
+              </Pressable>
+              <Pressable
+                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                :style="refreshIntervalSec() === 30 ? theme().primary : theme().button"
+                @click="setRefreshSec(30)"
+              >
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? theme().onPrimary : theme().text" :text="'30s'" />
+              </Pressable>
+              <Pressable
+                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                :style="refreshIntervalSec() === 60 ? theme().primary : theme().button"
+                @click="setRefreshSec(60)"
+              >
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? theme().onPrimary : theme().text" :text="'60s'" />
+              </Pressable>
+              <Pressable
+                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                :style="refreshIntervalSec() === 300 ? theme().primary : theme().button"
+                @click="setRefreshSec(300)"
+              >
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 300 ? theme().onPrimary : theme().text" :text="'5m'" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="settings.showPane('editor-ai')">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Configure'" />
+            </Pressable>
+          </SettingsRow>
+          <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
+            <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
+          </SettingsRow>
+        </SettingsGroup>
+
+        <SettingsGroup :if="canSelfUpdate()" header="Software Update">
+          <SettingsUpdateRow
+            appName="BugHQ"
+            symbol="arrow.down.circle.fill"
+            :status="updateStatus()"
+            @check="checkForUpdates()"
+            @install="installUpdate()"
+            @relaunch="relaunchForUpdate()"
           />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveLocalRepoPath()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow
-        :if="profile()"
-        label="Triage API Token (optional)"
-        :description="profile()?.triageToken ? ('Configured (' + maskBugKey(profile()?.triageToken || '') + ')') : 'Add an Account API token with issues:triage scope (or set BUGHQ_API_TOKEN in .env) to resolve issues natively.'"
-        setting="triage-token"
-        keywords="triage api token resolve ignore"
-        multiline
-      >
-        <View class="flex-row gap-[6px] items-center">
-          <TextInput
-            class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
-            style="border-color: separator"
-            placeholder="Paste API token..."
-            :secure="true"
-            :value="triageTokenInput()"
-            @input="triageTokenInput.set(readEventText($event))"
-          />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="saveTriageToken()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Save'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow
-        :if="profile()"
-        label="Sentry Drop-In DSN"
-        description="Point any Sentry SDK straight at BugHQ with zero code changes."
-        setting="sentry-dsn"
-        keywords="sentry dsn envelope drop-in sdk"
-      >
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('dsn', sentryDsnText())">
-          <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
-        </Pressable>
-      </SettingsRow>
-      <SettingsRow
-        label="BugHQ MCP Server"
-        :description="mcpEndpointText()"
-        setting="mcp-endpoint"
-        keywords="mcp ai claude codex cursor antigravity"
-      >
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="copyIntegrationText('mcp', mcpEndpointText())">
-          <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? 'color: #059669' : 'color: label'" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
+        </SettingsGroup>
 
-    <SettingsGroup header="Available Projects" :footer="statusNotice() || discoveredCountLabel()">
-      <SettingsRow
-        :if="profiles().length === 0"
-        label="No BugHQ projects found yet"
-        description="Add BUGHQ_READ_KEY and BUGHQ_PROJECT_ID to a local .env file or connect in the Connect pane."
-        setting="empty-workspaces"
-        multiline
-      >
-        <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="currentPane.set('connect')">
-          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Connect'" />
-        </Pressable>
-      </SettingsRow>
-
-      <SettingsRow
-        :for="item in profiles()"
-        :key="item.id"
-        :label="item.name"
-        :description="rowDescription(item)"
-        :setting="'workspace-' + item.id"
-        keywords="workspace project switch"
-      >
-        <View class="flex-row gap-[8px] items-center">
-          <Pressable
-            :if="!isProfileActive(item)"
-            class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
-            style="border-color: separator"
-            @click="chooseWorkspace(item.id)"
-          >
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Use'" />
-          </Pressable>
-          <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" style="background-color: #D7585E20">
-            <Text class="h-[14px] font-semibold text-[11px] text-center" style="color: #D7585E" :text="'Active'" />
-          </View>
-          <Pressable
-            :if="isManualProfile(item)"
-            class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
-            @click="removeWorkspace(item.id)"
-          >
-            <Text class="h-[15px] text-[12px] text-center" style="color: #D7585E" :text="'Remove'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-    </SettingsGroup>
-  </SettingsPane>
-
-  <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host">
-    <SettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
-      <SettingsRow
-        label="Browser Sign-In"
-        :description="connectCode() ? ('Waiting for browser approval of code ' + connectCode()) : 'Approve BugHQ access from your signed-in browser session.'"
-        symbol="safari.fill"
-        tone="red"
-        setting="browser-connect"
-        keywords="oauth browser login"
-      >
-        <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="beginBrowserSignIn()">
-          <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
-
-    <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
-      <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
-        <TextInput
-          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
-          placeholder="https://bughq.org"
-          :value="formUrl()"
-          @input="formUrl.set(readEventText($event))"
-        />
-      </SettingsRow>
-      <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
-        <TextInput
-          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
-          placeholder="stacks-56d0ce"
-          :value="formProject()"
-          @input="formProject.set(readEventText($event))"
-        />
-      </SettingsRow>
-      <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
-        <TextInput
-          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
-          placeholder="bhq_read_..."
-          :secure="true"
-          :value="formKey()"
-          @input="formKey.set(readEventText($event))"
-        />
-      </SettingsRow>
-      <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
-        <TextInput
-          class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-          style="border-color: separator"
-          placeholder="My App"
-          :value="formName()"
-          @input="formName.set(readEventText($event))"
-        />
-      </SettingsRow>
-      <SettingsRow label="Verify & Save" setting="manual-save">
-        <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" style="background-color: #D7585E" @click="saveManualKey()">
-          <Text class="h-[15px] font-semibold text-[12px] text-center" style="color: #ffffff" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
-  </SettingsPane>
-
-  <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
-    <SettingsGroup header="Automatic Discovery" footer="Reads BUGHQ_READ_KEY and BUGHQ_PROJECT_ID from .env, .env.local, and decrypted .env.production files.">
-      <SettingsRow
-        label="Auto-discover local Stacks projects"
-        description="Scan local project folders and the Stacks HQ registry on launch."
-        symbol="sparkle.magnifyingglass"
-        tone="red"
-        setting="auto-scan"
-        keywords="auto scan launch dotenv"
-      >
-        <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
-      </SettingsRow>
-      <SettingsRow
-        label="Stacks HQ Registry"
-        :description="stacksRegistryDesc()"
-        setting="stacks-registry"
-        keywords="hq-desktop.json registry"
-      >
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="refreshDiscovery(true)">
-          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
-
-    <SettingsGroup header="Watched Folders" footer="Depth-limited scan that skips node_modules, .git, storage, and build directories.">
-      <SettingsRow
-        :for="root in scanRoots()"
-        :key="root"
-        :label="root"
-        symbol="folder.fill"
-        tone="grey"
-        :setting="'root-' + root"
-      >
-        <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
-          <Text class="h-[15px] text-[12px] text-center" style="color: #D7585E" :text="'Remove'" />
-        </Pressable>
-      </SettingsRow>
-      <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
-        <View class="flex-row gap-[6px] items-center">
-          <TextInput
-            class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
-            style="border-color: separator"
-            placeholder="~/Code/Clients"
-            :value="newRootInput()"
-            @input="newRootInput.set(readEventText($event))"
-          />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #D7585E" @click="addScanRoot()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Add'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow label="Reset default folders" setting="reset-roots">
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="resetScanRoots()">
-          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Restore Defaults'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
-  </SettingsPane>
-
-  <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
-    <SettingsPaneHeader
-      symbol="sparkles"
-      tone="purple"
-      title="Code Editor & AI Resolution"
-      description="Choose which IDE opens crashing stack frames and configure Antigravity Gemini 4 Neon reasoning effort."
-    />
-
-    <SettingsGroup header="Code Editor">
-      <SettingsRow label="Preferred Code Editor" description="Zed uses the zed CLI directly for exact line jumps. You can also cycle IDEs from the Issues top bar." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
-        <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
-          <Pressable
-            :for="ed in editorOptions"
-            :key="'eai-' + ed.id"
-            :testID="'settings-editor-' + ed.id"
-            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
-            :style="preferredEditor() === ed.id ? 'background-color: #ea580c' : 'background-color: #80808020'"
-            @click="chooseEditor(ed.id)"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="preferredEditor() === ed.id ? 'color: #ffffff' : 'color: label'" :text="ed.label" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
-        <View class="flex-row gap-[6px] items-center">
-          <TextInput
-            testID="settings-custom-editor-input"
-            class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
-            style="border-color: separator"
-            placeholder="zed {path}:{line}:{col}"
-            :value="customEditorCmd()"
-            @input="customEditorCmd.set(readEventText($event))"
-          />
-          <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" style="background-color: #ea580c" @click="saveCustomEditor()">
-            <Text class="h-[15px] font-medium text-[12px] text-center" style="color: #ffffff" :text="'Save'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-    </SettingsGroup>
-
-    <SettingsGroup header="Antigravity AI">
-      <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when clicking Fix with Neon or pressing Cmd+Shift+N." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
-        <View class="flex-row gap-[4px] items-center">
-          <Pressable
-            :for="m in neonModelOptions"
-            :key="'eai-m-' + m.id"
-            :testID="'settings-neon-' + m.id"
-            class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
-            :style="antigravityModel() === m.id ? 'background-color: #4f46e5' : 'background-color: #80808020'"
-            @click="chooseNeonModel(m.id)"
-          >
-            <Text class="h-[13px] font-medium text-[10px] text-center" :style="antigravityModel() === m.id ? 'color: #ffffff' : 'color: label'" :text="m.shortLabel" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
-    </SettingsGroup>
-  </SettingsPane>
-
-  <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
-    <SettingsGroup header="Sync & Startup">
-      <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
-        <View class="flex-row gap-[4px] items-center">
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 0 ? 'background-color: #D7585E' : 'background-color: #80808020'"
-            @click="setRefreshSec(0)"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? 'color: #ffffff' : 'color: label'" :text="'Off'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 30 ? 'background-color: #D7585E' : 'background-color: #80808020'"
-            @click="setRefreshSec(30)"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? 'color: #ffffff' : 'color: label'" :text="'30s'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 60 ? 'background-color: #D7585E' : 'background-color: #80808020'"
-            @click="setRefreshSec(60)"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? 'color: #ffffff' : 'color: label'" :text="'60s'" />
-          </Pressable>
-          <Pressable
-            class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
-            :style="refreshIntervalSec() === 300 ? 'background-color: #D7585E' : 'background-color: #80808020'"
-            @click="setRefreshSec(300)"
-          >
-            <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 300 ? 'color: #ffffff' : 'color: label'" :text="'5m'" />
-          </Pressable>
-        </View>
-      </SettingsRow>
-      <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="currentPane.set('editor-ai')">
-          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Configure'" />
-        </Pressable>
-      </SettingsRow>
-      <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
-        <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
-      </SettingsRow>
-    </SettingsGroup>
-
-    <SettingsGroup :if="canSelfUpdate()" header="Software Update">
-      <SettingsUpdateRow
-        appName="BugHQ"
-        symbol="arrow.down.circle.fill"
-        tone="blue"
-        :status="updateStatus()"
-        @check="checkForUpdates()"
-        @install="installUpdate()"
-        @relaunch="relaunchForUpdate()"
-      />
-    </SettingsGroup>
-
-    <SettingsGroup header="Keyboard Shortcuts">
-      <SettingsRow label="Switch sections" description="Jump directly between Overview, Issues, Hotspots, Observability, and Quotas." setting="shortcut-sections" keywords="keyboard shortcut cmd">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘1 to ⌘5'" />
-      </SettingsRow>
-      <SettingsRow label="Quick project switcher" description="Open the searchable project switcher in the top-left sidebar." setting="shortcut-switcher" keywords="keyboard shortcut switch project">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘K'" />
-      </SettingsRow>
-      <SettingsRow label="Fix issue with Antigravity Neon" description="Launch Antigravity with the configured Gemini 4 Neon model and enriched issue context." setting="shortcut-neon" keywords="keyboard shortcut antigravity neon ai fix">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧N'" />
-      </SettingsRow>
-      <SettingsRow label="Copy AI Fix Prompt" description="Copy a full AI prompt with stack trace and context for the selected issue." setting="shortcut-ai-prompt" keywords="keyboard shortcut ai prompt copy">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧C'" />
-      </SettingsRow>
-      <SettingsRow label="Open crashing file in editor" description="Jump directly to the crashing file and line in your preferred code editor." setting="shortcut-open-editor" keywords="keyboard shortcut editor jump line code">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧E'" />
-      </SettingsRow>
-      <SettingsRow label="Resolve or reopen issue" description="Toggle the selected issue between resolved and unresolved." setting="shortcut-resolve" keywords="keyboard shortcut resolve reopen status">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧R'" />
-      </SettingsRow>
-      <SettingsRow label="Snooze or ignore issue" description="Snooze the selected issue for 24 hours or mark it ignored." setting="shortcut-snooze-ignore" keywords="keyboard shortcut snooze ignore">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧S / ⌘⇧I'" />
-      </SettingsRow>
-      <SettingsRow label="Copy filtered triage digest" description="Copy a Markdown table summary of the currently visible issues." setting="shortcut-digest" keywords="keyboard shortcut digest markdown copy">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧D'" />
-      </SettingsRow>
-      <SettingsRow label="Next or previous issue" description="Step quickly through the filtered issue stream." setting="shortcut-step-issues" keywords="keyboard shortcut next previous issue">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘↑ / ⌘↓'" />
-      </SettingsRow>
-      <SettingsRow label="Refresh live telemetry" description="Fetch the latest issues, hotspots, and quota metrics." setting="shortcut-refresh" keywords="keyboard shortcut reload refresh">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘R'" />
-      </SettingsRow>
-      <SettingsRow label="Open web dashboard" description="Launch the active project in your default browser." setting="shortcut-web" keywords="keyboard shortcut browser web">
-        <Text class="font-semibold text-[12px]" style="color: secondaryLabel" :text="'⌘⇧O'" />
-      </SettingsRow>
-    </SettingsGroup>
-
-    <SettingsGroup header="About">
-      <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
-      <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
-        <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" style="border-color: separator" @click="openExternalUrl(dashboardUrl())">
-          <Text class="h-[15px] font-medium text-[12px] text-center" style="color: label" :text="'Open Web'" />
-        </Pressable>
-      </SettingsRow>
-    </SettingsGroup>
-  </SettingsPane>
-</SettingsWindow>
+        <SettingsGroup header="About">
+          <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
+          <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="openExternalUrl(dashboardUrl())">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Open Web'" />
+            </Pressable>
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsPane>
+    </View>
+  </View>
+</View>
