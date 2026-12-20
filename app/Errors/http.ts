@@ -41,6 +41,7 @@ import {
   topAppFrame,
 } from '../../resources/functions/bughq-issues'
 import { matchesIssueSearchQuery } from '../../resources/functions/bughq-search'
+import { issueTagFilterSql, parseIssueTagFilter } from '../Errors/tag-filter'
 
 // Ingest abuse bounds. The public key gate is not enough on its own - a script
 // with the key (readable from any bundle) could flood the ingest.
@@ -784,31 +785,28 @@ async function listProjectIssues(request: any): Promise<Response> {
   const rawQuery = String(request.query?.q ?? request.query?.query ?? '').trim()
   const sparkWindow = String(request.query?.sparkline ?? '24h').toLowerCase() === '14d' ? '14d' : '24h'
   const cols = 'id, title, culprit, error_type, level, status, count, first_seen, last_seen, snoozed_until, assignee_email, priority, resolved_in_release, substatus'
-  let issues: any[] | null = null
+  const where = ['project_id = $1', 'merged_into_issue_id IS NULL']
+  const params: unknown[] = [projectId]
   if (status === 'snoozed') {
-    issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND snoozed_until IS NOT NULL AND snoozed_until > NOW() ORDER BY last_seen DESC LIMIT 100`,
-      [projectId],
-    )
+    where.push('snoozed_until IS NOT NULL', 'snoozed_until > NOW()')
   }
   else if (status === 'unresolved') {
-    issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND status = 'unresolved' AND (snoozed_until IS NULL OR snoozed_until <= NOW()) ORDER BY last_seen DESC LIMIT 100`,
-      [projectId],
-    )
+    where.push(`status = 'unresolved'`, '(snoozed_until IS NULL OR snoozed_until <= NOW())')
   }
   else if (status) {
-    issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL AND status = $2 ORDER BY last_seen DESC LIMIT 100`,
-      [projectId, status],
-    )
+    params.push(status)
+    where.push(`status = $${params.length}`)
   }
-  else {
-    issues = await db.unsafe(
-      `SELECT ${cols} FROM issues WHERE project_id = $1 AND merged_into_issue_id IS NULL ORDER BY last_seen DESC LIMIT 100`,
-      [projectId],
-    )
-  }
+  // Only the issues with an event carrying this tag, counted over those events (#61)
+  const tagFilter = parseIssueTagFilter(request.query)
+  const tagged = tagFilter ? issueTagFilterSql(tagFilter, params.length + 1) : null
+  if (tagged)
+    params.push(...tagged.params)
+  const orderBy = tagged ? 'tagged.tag_last_seen' : 'last_seen'
+  const issues: any[] | null = await db.unsafe(
+    `SELECT ${cols}${tagged?.columns ?? ''} FROM issues ${tagged?.join ?? ''} WHERE ${where.join(' AND ')} ORDER BY ${orderBy} DESC LIMIT 100`,
+    params,
+  )
 
   let rows = issues ?? []
   if (rawQuery) {
