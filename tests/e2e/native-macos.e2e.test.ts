@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { mountNativeScreen } from '@stacksjs/stx/native/testing'
+import { beforeAll, describe, expect, it } from 'bun:test'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -42,10 +43,6 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     }
   }, 150_000)
 
-  afterAll(() => {
-    // Keep E2E_OUT_DIR clean of any scratch temp files; keep app artifact if needed for debugging
-  })
-
   it('compiles Main.stx and Settings.stx cleanly via besting stx.compileScreen', async () => {
     const main = await stx.compileScreen(join(ROOT, 'resources/native/desktop/Main.stx'), {
       componentsDir: join(ROOT, 'resources/components'),
@@ -63,6 +60,35 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     })
     settings.assertNoErrors()
   })
+
+  it('shows sidebar shortcuts only while Command is held', async () => {
+    const source = await Bun.file(join(E2E_APP_PATH, 'Contents/Resources/native-screen.js')).text()
+    const screen = mountNativeScreen(source, 'Main', {
+      platform: 'macos',
+      capabilities: ['desktop'],
+      native: () => ({}),
+      api: () => ({}),
+    })
+    try {
+      const hints = () => screen.texts().filter(text => text.includes('⌘')).sort()
+      await screen.waitFor(() => !!screen.byTestID('nav-overview'), 'sidebar')
+      expect(hints()).toEqual([])
+      screen.craftEvent('craftModifierKeys', { shift: true })
+      await screen.settle()
+      expect(hints()).toEqual([])
+      screen.craftEvent('craftModifierKeys', { command: true })
+      await screen.waitFor(() => hints().length === 7, 'Command hints')
+      expect(hints()).toEqual(['⌘,', '⌘1', '⌘2', '⌘3', '⌘4', '⌘5', '⌘K'])
+      screen.craftEvent('craftDesktopCommand', { id: 'nav-hotspots' })
+      await screen.waitFor(() => !!screen.byTestID('page-hotspots'), 'keyboard navigation')
+      screen.craftEvent('craftModifierKeys', { command: false })
+      await screen.waitFor(() => hints().length === 0, 'hidden hints')
+      expect(screen.mutationErrors).toEqual([])
+    }
+    finally {
+      screen.unmount()
+    }
+  }, 15_000)
 
   it('produces a tiny pure-Craft + Home BugHQ.app bundle (< 15 MB, zero Bun, zero WebKit)', () => {
     expect(existsSync(E2E_APP_PATH)).toBe(true)
@@ -322,7 +348,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             const body = await req.json().catch(() => ({})) as { body?: string }
             const created = { id: `c_${Date.now()}`, author_email: 'chris@bughq.org', body: String(body.body || ''), created_at: nowIso }
             commentsByIssue[id] = [...(commentsByIssue[id] ?? []), created]
-            return Response.json({ ok: true, comment: created }, 201)
+            return Response.json({ ok: true, comment: created }, { status: 201 })
           }
           return Response.json({ comments: commentsByIssue[id] ?? [] })
         }
@@ -402,30 +428,14 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
       portProbe.stop(true)
 
       const manifestPath = join(sandboxDir, 'desktop-agent.json')
+      const packaged = await Bun.file(join(E2E_APP_PATH, 'Contents/Resources/desktop-agent.json')).json()
+      expect(packaged.hostArguments).toContain('18,18')
       writeFileSync(manifestPath, JSON.stringify({
+        ...packaged,
         appName,
         bundleId: 'org.bughq.app.e2e',
-        version: '1.0.0',
         host: join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime'),
         nativeBundle: join(E2E_APP_PATH, 'Contents/Resources/native-screen.js'),
-        hostArguments: [
-          '--title',
-          'BugHQ',
-          '--route',
-          'Main',
-          '--titlebar-style',
-          'transparent',
-          '--width',
-          '1220',
-          '--height',
-          '780',
-          '--min-width',
-          '920',
-          '--min-height',
-          '580',
-          '--traffic-lights',
-          '16,16',
-        ],
         port: agentPort,
         appRoutes: false,
       }))
@@ -449,9 +459,39 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             .assertNoSessionError()
             .assertNoErrors()
 
+          await app.setAppearance('light')
+          await app.waitForNode('workspace')
+          await app.waitUntil(() => String(app.node('workspace')?.style?.backgroundColor).startsWith('color(display-p3 1 1 1'), 'light pane')
           // 2. Overview hydrates live mock issues via the home-app local discovery + API
           await app.waitForText('BugHQ E2E')
           await app.waitForText('RangeError: Resource serialization exceeded the maximum depth')
+
+          const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
+          expect(frame('sidebar')).toEqual([0, 0, 240, 760])
+          expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
+          expect(frame('workspace')).toEqual([240, 8, 932, 744])
+          expect(frame('workspace-toolbar')).toEqual([240, 8, 932, 34])
+          expect(app.node('issue-count')?.value).toBe('2')
+          expect(app.nodes().filter(node => node.value?.includes('⌘'))).toHaveLength(0)
+          const lightBackground = app.node('workspace')?.style?.backgroundColor
+
+          // Every section uses the same chrome, even at the minimum window size.
+          await app.resize(920, 580)
+          await app.waitUntil(() => frame('workspace')?.[2] === 672, 'minimum workspace width')
+          for (const section of ['issues', 'hotspots', 'observability', 'quotas', 'overview']) {
+            await app.press('nav-' + section)
+            await app.waitForNode('page-' + section)
+            expect(frame('workspace')).toEqual([240, 8, 672, 564])
+            expect(frame('workspace-toolbar')).toEqual([240, 8, 672, 34])
+            expect(frame('page-' + section)?.slice(0, 2)).toEqual([240, 42])
+            expect(JSON.stringify(app.nodes())).not.toContain('questionmark.square.dashed')
+          }
+          await app.resize(1180, 760)
+          await app.press('hide-sidebar')
+          await app.waitForNode('show-sidebar')
+          expect(frame('workspace')).toEqual([0, 8, 1172, 744])
+          await app.press('show-sidebar')
+          await app.waitForNode('sidebar')
 
           // 3. Navigate to Issues and verify draggable CraftMacSplit (vertical divider)
           await app.press('nav-issues')
@@ -464,10 +504,11 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(Math.abs(afterNarrow[0]! - 320)).toBeLessThan(20)
 
           // Verify native AppKit horizontal trackpad ScrollView works when left pane is narrow
-          const toolsScroll = await app.scroll('issues-tools-scroll', { x: 240 })
+          const toolsScroll = await app.sendAction({ action: 'scroll', target: 'issues-tools-scroll', x: 240 }) as { ok: boolean, x: number, contentWidth: number, viewportWidth: number }
+          expect(toolsScroll.ok).toBe(true)
           expect(toolsScroll.contentWidth).toBeGreaterThan(toolsScroll.viewportWidth)
           expect(toolsScroll.x).toBeGreaterThan(0)
-          await app.scroll('issues-tools-scroll', { x: 0 })
+          expect((await app.sendAction({ action: 'scroll', target: 'issues-tools-scroll', x: 0 })).ok).toBe(true)
 
           const afterWide = await app.dragSplit('issues-split', 520)
           expect(afterWide.length).toBe(2)
@@ -478,12 +519,26 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.press('issue-row-iss_range')
           await app.waitForText('AI ISSUE RESOLUTION')
           await app.waitForText('Copy AI Prompt')
+          const lightAccent = app.node('ai-copy-prompt')?.style?.backgroundColor
+          expect(lightAccent).toBe('color(display-p3 0.041541 0.374826 0.928203)')
           await app.waitForText('Fix with Neon')
           await app.waitForText('Neon High')
           await app.waitForText('STACK TRACE')
           await app.waitForText('RELEASES & ENVIRONMENTS')
           await app.waitForText('local-source.ts:170')
           await app.waitForText('Event 1 of 2')
+
+          // Returning to the live split preserves the inspector and divider position.
+          await app.press('nav-overview')
+          await app.waitForNode('page-overview')
+          await app.press('nav-issues')
+          await app.waitForText('Copy AI Prompt')
+          expect(app.node('issues-split')?.paneSizes).toEqual(afterWide)
+          await app.press('close-issue')
+          await app.waitForText('Select an issue to inspect')
+          await app.press('issue-row-iss_range')
+          await app.waitForText('Event 1 of 2')
+          await app.waitForText('Copy AI Prompt')
 
           // Verify zero broken SF symbols (questionmark.square.dashed) and live IDE + Neon model cycling
           const mainNodes = app.snapshot()?.windows?.[0]?.nodes ?? []
@@ -504,12 +559,18 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForText('Event 2 of 2')
 
           // Test priority update + live issue comment posting (workflow card sits below stack trace inside ScrollView)
-          await app.waitForText('Investigating depth guard in serializer', { includeOffscreen: true })
+          const scrollDetail = async (y: number) => {
+            expect((await app.sendAction({ action: 'scroll', target: 'issue-detail', y })).ok).toBe(true)
+          }
+          await scrollDetail(Number.MAX_SAFE_INTEGER)
+          await app.waitForText('Investigating depth guard in serializer')
           await app.press('priority-critical')
           await app.waitForText('Priority set to critical')
           await app.fill('comment-input', 'Root cause confirmed via E2E')
           await app.press('comment-submit')
-          await app.waitForText('Root cause confirmed via E2E', { includeOffscreen: true })
+          await scrollDetail(Number.MAX_SAFE_INTEGER)
+          await app.waitForText('Root cause confirmed via E2E')
+          await scrollDetail(0)
 
           // 5. Test Snooze -> Snoozed tab -> Unsnooze lifecycle E2E
           await app.press('btn-snooze')
@@ -567,17 +628,23 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
           // 8. Test appearance toggle + screenshot + Hotspots (Top Crashing Files + Velocity Leaders) + Quotas with ZERO JS errors
           await app.setAppearance('dark')
+          await app.waitUntil(snapshot => snapshot.appearance === 'dark', 'macOS dark appearance')
           app.assertAppearance('dark')
+          await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor !== lightBackground, 'dark pane')
+          expect(app.node('workspace')?.style?.backgroundColor).toContain('color(display-p3 0.02654 0.061685 0.10516')
+          expect(app.node('ai-copy-prompt')?.style?.backgroundColor).toBe('color(display-p3 0.339323 0.905046 0.757475)')
           const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
           expect(statSync(shotPath).size).toBeGreaterThan(10_000)
 
           await app.press('nav-hotspots')
+          await app.waitForNode('page-hotspots')
           await app.waitForText('Top Crashing Files')
           await app.waitForText('Velocity Leaders')
           await app.waitForText('Open Priority Breakdown')
 
           // 9. Verify Observability section (APM P95, Web Vitals, N+1 SQL, live Uptime Ping, inline + Add Monitor, Replays, Feedback)
           await app.press('nav-observability')
+          await app.waitForNode('page-observability')
           await app.waitForText('420ms')
           await app.waitForText('1850ms LCP')
           await app.waitForText('N+1 SQL QUERIES DETECTED')
@@ -593,10 +660,31 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
           // 10. Verify Quotas, Inbound Filter toggle, and Drop-In Sentry DSN / MCP / SDK setup card
           await app.press('nav-quotas')
+          await app.waitForNode('page-quotas')
           await app.waitForText('Inbound Filters & PII Scrubbing')
           await app.waitForText('Drop-In SDK, Sentry DSN & MCP')
           await app.press('rule-localhost')
           await app.waitForText('Localhost: Filtered')
+
+          // Settings must open the requested pane, and changes must reach the live window.
+          await app.setAppearance('light')
+          await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor === lightBackground, 'restored light pane')
+          await app.press('configure-sync')
+          await app.waitForWindow('settings')
+          await app.waitForNode('light-theme', { windowName: 'settings' })
+          expect(JSON.stringify(app.nodes('settings'))).not.toContain('questionmark.square.dashed')
+          expect(app.node('light-theme', 'settings')?.value).toBe('merino-light')
+          expect(app.node('dark-theme', 'settings')?.value).toBe('abyssal-trench')
+          await app.pick('light-theme', 'alpine-milk', 'settings')
+          await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor !== lightBackground, 'new light theme')
+          await app.pick('light-theme', 'merino-light', 'settings')
+          await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor === lightBackground, 'original theme')
+          await app.press('settings-item-workspaces', 'settings')
+          await app.waitForText('Active Workspace', { windowName: 'settings' })
+          await app.fill('settings-search', 'Light theme', 'settings')
+          await app.waitForText('Light theme', { windowName: 'settings' })
+          app.assertNoErrors()
+          expect((await app.sendAction({ action: 'close', window: 'settings' })).ok).toBe(true)
           app.assertNoErrors().assertNoSessionError().assertPureNative()
         })
       }

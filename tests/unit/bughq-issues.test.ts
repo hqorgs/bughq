@@ -1,3 +1,4 @@
+import type { STXNode } from '@stacksjs/stx/native'
 import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,6 +29,23 @@ import { bulkUpdateIssueStatus, normalizeIssueEvent, updateIssueStatus } from '.
 import { buildIssuePromptResponse } from '../../app/Errors/http'
 
 const ROOT = join(import.meta.dir, '../..')
+
+function* descendants(node: STXNode): Generator<STXNode> {
+  yield node
+  for (const child of node.children) {
+    if (typeof child !== 'string')
+      yield* descendants(child)
+  }
+}
+
+// A bound symbol receives its SF Symbol at mount. The live AppKit suite
+// verifies the resolved values on every page and in the Settings window.
+function expectSymbolBindings(root: STXNode) {
+  for (const node of descendants(root)) {
+    if (node.props.symbol === 'questionmark.square.dashed')
+      expect(node.bindings?.symbol).toBeTruthy()
+  }
+}
 
 describe('shared BugHQ stack trace parser and AI prompt engine', () => {
   const sampleStack = [
@@ -223,22 +241,27 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
       readKey: 'bhq_read_abc',
       createdAt: '2026-12-12T00:00:00.000Z',
     }
-    const failFetch = (async () => new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 })) as typeof fetch
+    function stubFetch(respond: (init?: RequestInit) => Response): typeof fetch {
+      return Object.assign(async (_url: string | URL | Request, init?: RequestInit) => respond(init), {
+        preconnect() {},
+      })
+    }
+    const failFetch = stubFetch(() => Response.json({ error: 'unauthorized' }, { status: 401 }))
     await expect(updateIssueStatus(readOnlyProfile, 'iss_1', 'resolved', failFetch))
       .rejects.toThrow('Read-only key cannot change status')
 
     let usedHeader = ''
-    const okFetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const okFetch = stubFetch((init) => {
       usedHeader = String((init?.headers as Record<string, string>)?.Authorization ?? '')
       return Response.json({ ok: true })
-    }) as typeof fetch
+    })
     await expect(updateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, 'iss_1', 'resolved', okFetch))
       .resolves.toBe(true)
     expect(usedHeader).toBe('Bearer pat_triage_123')
 
     await expect(bulkUpdateIssueStatus(readOnlyProfile, ['iss_1', 'iss_2'], 'resolved', failFetch))
       .rejects.toThrow('Read-only key cannot bulk triage')
-    const bulkCount = await bulkUpdateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, ['iss_1', 'iss_2'], 'resolved', (async () => Response.json({ updated: 2 })) as typeof fetch)
+    const bulkCount = await bulkUpdateIssueStatus({ ...readOnlyProfile, triageToken: 'pat_triage_123' }, ['iss_1', 'iss_2'], 'resolved', stubFetch(() => Response.json({ updated: 2 })))
     expect(bulkCount).toBe(2)
   })
 
@@ -277,31 +300,27 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
   it('compiles native macOS Main.stx to Craft IR with SplitView and autosaveName', async () => {
     const compiled = await compileScreenFile(join(ROOT, 'resources/native/desktop/Main.stx'), {
       componentsDir: join(ROOT, 'resources/components'),
-      platform: 'macos',
     })
     const serialized = JSON.stringify(compiled.document)
     expect(serialized).toContain('"type":"SplitView"')
     expect(serialized).toContain('"autosaveName":"bughq-issues-split-v2"')
     expect(serialized).toContain('"dividerStyle":"thin"')
-    expect(serialized).not.toContain('questionmark.square.dashed')
+    expectSymbolBindings(compiled.document.root)
+    const nodes = Array.from(descendants(compiled.document.root))
+    const panes = nodes.filter(node => node.props.testID === 'workspace')
+    expect(panes).toHaveLength(1)
+    const children = panes[0]!.children.filter((node): node is STXNode => typeof node !== 'string')
+    expect(children.map(node => node.props.testID)).toEqual([
+      'workspace-toolbar', 'page-overview', 'page-issues', 'page-hotspots',
+      'page-observability', 'page-quotas', 'page-settings',
+    ])
   })
 
-  it('renders Hotspots, Observability, Quotas, and Settings on the full-bleed Overview canvas while keeping Issues in its inset sheet', async () => {
+  it('retains monitor, quota, editor and settings controls in the shared workspace', async () => {
     const macMain = readFileSync(join(ROOT, 'resources/native/desktop/Main.stx'), 'utf8')
     const settingsCompiled = await compileScreenFile(join(ROOT, 'resources/native/desktop/Settings.stx'), {
       componentsDir: join(ROOT, 'resources/components'),
-      platform: 'macos',
     })
-
-    // MODE B inset windowBackground sheet is scoped strictly to Issues
-    expect(macMain).toContain('<View :if="activeSection() === \'issues\'" class="flex-1 flex-col')
-    expect(macMain).not.toContain('activeSection() !== \'overview\'')
-
-    // Full-bleed atmospheric hubs for all non-Issues sections
-    expect(macMain).toContain('<View :if="activeSection() === \'hotspots\'" class="flex-1 flex-col min-w-0">')
-    expect(macMain).toContain('<View :if="activeSection() === \'observability\'" class="flex-1 flex-col min-w-0">')
-    expect(macMain).toContain('<View :if="activeSection() === \'quotas\'" class="flex-1 flex-col min-w-0">')
-    expect(macMain).toContain('<View :if="activeSection() === \'settings\'" class="flex-1 flex-col min-w-0">')
 
     // Preserve interactive testIDs required by macOS E2E flows
     for (const id of [
@@ -323,8 +342,8 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     }
 
     expect(macMain).not.toContain('\'+ Add Monitor\'')
-    expect(macMain).toContain('primaryQuota().pct + \'%\'')
-    expect(JSON.stringify(settingsCompiled.document)).not.toContain('questionmark.square.dashed')
+    expect(macMain).toContain("primaryQuota().pct + '% used")
+    expectSymbolBindings(settingsCompiled.document.root)
   })
 
   it('builds structured AI prompt API payloads for GET /api/issues/{issueId}/prompt', () => {
