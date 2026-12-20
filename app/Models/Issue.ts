@@ -23,6 +23,8 @@ export default defineModel({
   indexes: [
     { name: 'issues_project_fingerprint', columns: ['project_id', 'fingerprint'], unique: true },
     { name: 'issues_project_lastseen', columns: ['project_id', 'last_seen'] },
+    { name: 'idx_issues_project_assignee', columns: ['project_id', 'assignee_email'] },
+    { name: 'idx_issues_merged_into', columns: ['merged_into_issue_id'] },
   ],
 
   attributes: {
@@ -53,5 +55,10 @@ export default defineModel({
     users_affected: { fillable: true, validation: { rule: schema.number().optional() }, factory: () => 0 },
     first_seen: { fillable: true, validation: { rule: schema.string().optional() } },
     last_seen: { fillable: true, validation: { rule: schema.string().optional() } },
+    assignee_email: { fillable: true, nullable: true, validation: { rule: schema.string().max(255).optional() } },
+    priority: { fillable: true, default: 'medium', validation: { rule: schema.string().max(16) } },
+    resolved_in_release: { fillable: true, nullable: true, validation: { rule: schema.string().max(128).optional() } },
+    merged_into_issue_id: { fillable: true, nullable: true, validation: { rule: schema.string().max(64).optional() } },
+    substatus: { fillable: true, default: 'ongoing', validation: { rule: schema.string().max(32) } },
   },
 })

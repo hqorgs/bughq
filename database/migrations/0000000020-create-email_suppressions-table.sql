@@ -1,3 +1,4 @@
+-- qb:generated
 -- Compliance suppression list consulted by @stacksjs/email before every send
 -- (bounces, complaints, unsubscribes, manual blocks). The mail layer fails
 -- open when the table is missing on sqlite/mysql but not on postgres (its

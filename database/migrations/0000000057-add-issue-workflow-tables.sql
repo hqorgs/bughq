@@ -1,3 +1,4 @@
+-- qb:generated
 -- Issue workflow: assignment, priority, resolve-in-release, merging, comments, activity log, CODEOWNERS rules, and saved searches
 ALTER TABLE issues ADD COLUMN IF NOT EXISTS assignee_email VARCHAR(255);
 ALTER TABLE issues ADD COLUMN IF NOT EXISTS priority VARCHAR(16) NOT NULL DEFAULT 'medium';

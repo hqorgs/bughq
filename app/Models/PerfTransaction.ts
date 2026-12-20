@@ -1,0 +1,40 @@
+import { defineModel } from '@stacksjs/orm'
+import { schema } from '@stacksjs/validation'
+
+export default defineModel({
+  name: 'PerfTransaction',
+  table: 'perf_transactions',
+  primaryKey: 'id',
+  autoIncrement: false,
+  traits: { useTimestamps: false },
+  indexes: [
+    { name: 'idx_perf_tx_project_ts', columns: ['project_id', 'timestamp'] },
+    { name: 'idx_perf_tx_trace', columns: ['project_id', 'trace_id'] },
+    { name: 'idx_perf_tx_name', columns: ['project_id', 'name'] },
+  ],
+  attributes: {
+    id: { required: true, fillable: true, validation: { rule: schema.string().max(64) } },
+    project_id: { required: true, fillable: true, validation: { rule: schema.string().max(128) } },
+    trace_id: { required: true, fillable: true, validation: { rule: schema.string().max(64) } },
+    span_id: { required: true, fillable: true, validation: { rule: schema.string().max(64) } },
+    parent_span_id: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().max(64).optional() } },
+    name: { required: true, fillable: true, validation: { rule: schema.string().max(255) } },
+    op: { required: true, fillable: true, default: 'http.server', validation: { rule: schema.string().max(64) } },
+    status: { required: true, fillable: true, default: 'ok', validation: { rule: schema.string().max(32) } },
+    duration_ms: { type: 'float', required: true, fillable: true, default: 0, validation: { rule: schema.number() } },
+    environment: { required: true, fillable: true, default: 'production', validation: { rule: schema.string().max(64) } },
+    release: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().max(128).optional() } },
+    url: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().optional() } },
+    http_method: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().max(16).optional() } },
+    http_status: { required: false, nullable: true, fillable: true, validation: { rule: schema.number().integer().optional() } },
+    user_id: { required: false, nullable: true, fillable: true, validation: { rule: schema.string().max(128).optional() } },
+    lcp_ms: { type: 'float', required: false, nullable: true, fillable: true, validation: { rule: schema.number().optional() } },
+    inp_ms: { type: 'float', required: false, nullable: true, fillable: true, validation: { rule: schema.number().optional() } },
+    cls: { type: 'float', required: false, nullable: true, fillable: true, validation: { rule: schema.number().optional() } },
+    fcp_ms: { type: 'float', required: false, nullable: true, fillable: true, validation: { rule: schema.number().optional() } },
+    ttfb_ms: { type: 'float', required: false, nullable: true, fillable: true, validation: { rule: schema.number().optional() } },
+    tags_json: { type: 'json', required: false, nullable: true, fillable: true, validation: { rule: schema.string().optional() } },
+    measurements_json: { type: 'json', required: false, nullable: true, fillable: true, validation: { rule: schema.string().optional() } },
+    timestamp: { required: true, fillable: true, validation: { rule: schema.string() } },
+  },
+})

@@ -1,3 +1,4 @@
+-- qb:generated
 -- SDK heartbeat, so an empty dashboard stops being unfalsifiable.
 --
 -- Today a project with no issues renders the same panel whether the app is

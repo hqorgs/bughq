@@ -1,3 +1,4 @@
+-- qb:generated
 -- Invite email delivery tracking.
 --
 -- The invite route sent mail fire-and-forget and reported success to the owner

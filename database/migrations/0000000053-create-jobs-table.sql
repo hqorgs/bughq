@@ -1,3 +1,4 @@
+-- qb:generated
 -- The job queue's tables (config/cloud.ts `queues`, app/Jobs, and the
 -- framework's own jobs such as SendPasswordResetEmailJob).
 --

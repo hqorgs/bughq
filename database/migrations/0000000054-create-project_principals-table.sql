@@ -1,3 +1,4 @@
+-- qb:generated
 -- Project principals: the owner of the tokens that act for a project.
 --
 -- A Stacks personal access token records its owner's table and numeric id

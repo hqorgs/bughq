@@ -1,3 +1,4 @@
+-- qb:generated
 -- Per-account monthly usage, one row per (owner, meter, period), in the shape
 -- `@stacksjs/hq/meter` counts into. The statement is the package's own
 -- (`usageCountersMigrationSql({ dialect: 'postgres', table: 'hq_usage_counters' })`),

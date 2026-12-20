@@ -1,3 +1,4 @@
+-- qb:generated
 -- Snooze: "hide this from my inbox until T". A COLUMN, not a status.
 --
 -- `status` answers "is this a real bug?" (unresolved | resolved | ignored).

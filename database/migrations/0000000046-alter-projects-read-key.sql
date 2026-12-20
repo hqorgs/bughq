@@ -1,3 +1,4 @@
+-- qb:generated
 -- A read-scoped project key, so a machine can read this project's issues
 -- without holding a person's credentials (bughq/bughq#19).
 --

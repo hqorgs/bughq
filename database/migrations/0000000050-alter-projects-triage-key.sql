@@ -1,3 +1,4 @@
+-- qb:generated
 -- A triage-scoped project key, so a machine can change the status of this
 -- project's issues without holding a person's credentials.
 --

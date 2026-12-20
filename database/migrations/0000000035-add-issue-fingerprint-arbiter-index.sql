@@ -1,3 +1,4 @@
+-- qb:generated
 -- The arbiter for the ingest upsert's ON CONFLICT (project_id, fingerprint).
 --
 -- Two identical unique indexes on these columns already exist —

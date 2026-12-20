@@ -1,3 +1,4 @@
+-- qb:generated
 CREATE TABLE IF NOT EXISTS "alert_channels" (
   "id" varchar(255) PRIMARY KEY,
   "project_id" varchar(255) NOT NULL REFERENCES "projects" ("id"),

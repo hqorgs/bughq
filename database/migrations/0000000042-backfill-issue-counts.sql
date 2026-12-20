@@ -1,3 +1,4 @@
+-- qb:generated
 -- Repair issue counts that the old read-then-write ingest lost.
 --
 -- Before the atomic upsert, the ingest read `count`, added one in application

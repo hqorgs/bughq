@@ -1,3 +1,4 @@
+-- qb:generated
 -- Two indexes the app has always needed and never had.
 --
 -- `subscriptions` carries uniques on provider_id and uuid only, so every

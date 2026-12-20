@@ -1,3 +1,4 @@
+-- qb:generated
 -- The framework's password-reset flow stamps an explicit expiry on each token
 -- row (@stacksjs/auth passwordResets.createResetToken); older installs created
 -- the table without it and the insert hard-fails. Also enforce one outstanding

@@ -1,3 +1,4 @@
+-- qb:generated
 -- Per-user read watermarks. Unread is NOT stored — it is derived as
 --   (r.user_id IS NULL OR issues.count > r.seen_count)
 -- so a repeat occurrence re-bolds the thread for every member with ZERO writes

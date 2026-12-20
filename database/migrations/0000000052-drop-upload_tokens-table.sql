@@ -1,3 +1,4 @@
+-- qb:generated
 -- Drop the upload_tokens table.
 --
 -- An upload token is now a Stacks personal access token whose scope names the

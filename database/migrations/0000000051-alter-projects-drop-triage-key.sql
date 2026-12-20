@@ -1,3 +1,4 @@
+-- qb:generated
 -- Take back the per-project triage key added in 0000000050.
 --
 -- It was a second hand-rolled credential beside `read_key`: a plain-text key

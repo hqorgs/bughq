@@ -29,5 +29,8 @@ export default defineModel({
     ingest_key: { fillable: true, validation: { rule: schema.string().optional() }, factory: () => globalThis.crypto.randomUUID().replace(/-/g, '') },
     owner_id: { fillable: true, validation: { rule: schema.number().optional() } },
     is_active: { fillable: true, validation: { rule: schema.boolean().optional() }, factory: () => true },
+    repository: { fillable: true, nullable: true, validation: { rule: schema.string().max(255).optional() } },
+    repository_branch: { fillable: true, nullable: true, validation: { rule: schema.string().max(255).optional() } },
+    ingest_rules: { type: 'json', fillable: true, nullable: true, validation: { rule: schema.string().optional() } },
   },
 })

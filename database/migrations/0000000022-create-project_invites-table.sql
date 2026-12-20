@@ -1,3 +1,4 @@
+-- qb:generated
 -- Pending project invitations. Separate from project_members (which grants
 -- ACTIVE access): an invite is a not-yet-accepted offer, addressed to an email,
 -- carrying a secret token that backs the join link emailed to the recipient.

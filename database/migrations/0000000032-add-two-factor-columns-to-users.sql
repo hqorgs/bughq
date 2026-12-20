@@ -1,3 +1,4 @@
+-- qb:generated
 -- The three columns the `useAuth` trait's login path reads, made explicit.
 --
 -- These are trait-derived: app/Models/User.ts declares `useAuth`, and the

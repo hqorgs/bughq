@@ -1,3 +1,4 @@
+-- qb:generated
 -- A server-side off switch for console-derived issues.
 --
 -- The apps most likely to need this are client-only SPAs, where turning a

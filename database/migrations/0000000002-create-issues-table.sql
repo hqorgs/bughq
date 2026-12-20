@@ -1,3 +1,4 @@
+-- qb:generated
 CREATE TABLE IF NOT EXISTS "issues" (
   "id" varchar(255) PRIMARY KEY,
   "project_id" varchar(255),
