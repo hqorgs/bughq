@@ -1,19 +1,33 @@
 <script server>
 export const kind = $props.kind === 'status' ? 'status' : 'level'
 export const value = $props.value ?? (kind === 'status' ? 'unresolved' : 'error')
-defineClientPayload({ kind, value })
+export const palette = $props.palette ?? null
+defineClientPayload({ palette, kind, value })
 </script>
 
 <script client>
 import { severityTone, statusTone } from '../functions/bughq-issues'
 
+const colors = useReactiveProp('palette', {{ palette }})
 const propKind = useReactiveProp('kind', {{ kind }})
 const propValue = useReactiveProp('value', {{ value }})
 
 const tone = derived(() => {
   const k = propKind()
   const v = String(propValue() ?? '')
-  return k === 'status' ? statusTone(v) : severityTone(v)
+  const base = k === 'status' ? statusTone(v) : severityTone(v)
+  const p = colors()
+  if (!p)
+    return base
+  switch (v.toLowerCase()) {
+    case 'resolved': return { ...base, color: p.success, softBg: p.successContainer }
+    case 'warning':
+    case 'snoozed': return { ...base, color: p.warning, softBg: p.warningContainer }
+    case 'ignored': return { ...base, color: p.contentSecondary, softBg: p.controlPressed }
+    case 'debug':
+    case 'info': return { ...base, color: p.accent, softBg: p.accentContainer }
+    default: return { ...base, color: p.danger, softBg: p.dangerContainer }
+  }
 })
 </script>
 
