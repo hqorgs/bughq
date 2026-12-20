@@ -1,0 +1,30 @@
+import { describe, expect, it } from 'bun:test'
+import { desktopTheme, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
+
+describe('native desktop appearance', () => {
+  it('provides the installed Rex catalog as distinct, scheme-specific choices', () => {
+    const light = themeOptions('light')
+    const dark = themeOptions('dark')
+    expect(light).toHaveLength(14)
+    expect(dark).toHaveLength(27)
+    expect(new Set([...light, ...dark].map(option => option.value)).size).toBe(41)
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const option of themeOptions(scheme)) {
+        const theme = desktopTheme(scheme, option.value)
+        expect(theme.id).toBe(option.value)
+        expect(theme.appearance).toBe(scheme)
+        expect(theme.name).toBe(option.label)
+        for (const style of [theme.canvas, theme.pane, theme.selection, theme.primary, theme.card]) {
+          expect(style.backgroundColor).toMatch(/^color\(display-p3 [\d.]+ [\d.]+ [\d.]+( \/ [\d.]+)?\)$/)
+        }
+      }
+    }
+  })
+
+  it('restores the correct default for missing, removed or incompatible themes', () => {
+    expect(paletteFor('light', null).id).toBe('merino-light')
+    expect(paletteFor('dark', 'missing').id).toBe('abyssal-trench')
+    expect(paletteFor('light', 'abyssal-trench').id).toBe('merino-light')
+    expect(paletteFor('dark', 'merino-light').id).toBe('abyssal-trench')
+  })
+})

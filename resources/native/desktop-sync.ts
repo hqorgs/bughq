@@ -125,9 +125,10 @@ export function openNativeSettingsWindow(appName: string, pane?: string): boolea
         route: 'Settings',
         title: `${appName} Settings`,
         titlebarStyle: 'transparent',
-        width: 780,
+        trafficLights: [18, 18],
+        width: 900,
         height: 540,
-        minWidth: 660,
+        minWidth: 800,
         minHeight: 460,
         ...(pane ? { params: { pane } } : {}),
       })
@@ -492,4 +493,16 @@ export async function relaunchDesktopForUpdate(): Promise<void> {
       await updater.relaunch()
   }
   catch {}
+}
+
+export function desktopScheme(): 'light' | 'dark' {
+  return craftHandle()?.appearance?.colorScheme() === 'dark' ? 'dark' : 'light'
+}
+
+export function onDesktopScheme(handler: (scheme: 'light' | 'dark') => void): () => void {
+  return craftHandle().appearance.onChange(handler)
+}
+
+export function onDesktopCommandKey(handler: (held: boolean) => void): () => void {
+  return craftHandle().desktop.onModifiers((keys: { command: boolean }) => handler(keys.command))
 }
