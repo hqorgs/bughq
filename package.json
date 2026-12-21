@@ -90,7 +90,7 @@
     "@ts-analytics/tracking": "^0.1.17",
     "bun-plugin-stx": "0.2.1053",
     "craft-native": "0.0.597",
-    "stacks": "^0.75.832",
+    "stacks": "^0.75.883",
     "stripe": "^23.0.0"
   },
   "devDependencies": {
