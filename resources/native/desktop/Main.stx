@@ -1203,24 +1203,22 @@ onMount(() => {
         <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
         <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
       </Pressable>
-      <ScrollView class="flex-1 min-h-0">
-        <DesktopSidebarList>
-          <DesktopSidebarItem
-            :for="item in destinations"
-            :key="item.id"
-            :testID="'nav-' + item.id"
-            :accessibilityLabel="item.label"
-            :accessibilityState="{ selected: activeSection() === item.id }"
-            :style="activeSection() === item.id ? theme().selection : theme().plain"
-            @click="navigate(item.id)"
-          >
-            <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px]" :accessibilityHidden="true" />
-            <DesktopSidebarLabel :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
-            <Text :if="commandHeld()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
-            <Text :if="!commandHeld() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
-          </DesktopSidebarItem>
-        </DesktopSidebarList>
-      </ScrollView>
+      <DesktopSidebarList class="flex-1">
+        <DesktopSidebarItem
+          :for="item in destinations"
+          :key="item.id"
+          :testID="'nav-' + item.id"
+          :accessibilityLabel="item.label"
+          :accessibilityState="{ selected: activeSection() === item.id }"
+          :style="activeSection() === item.id ? theme().selection : theme().plain"
+          @click="navigate(item.id)"
+        >
+          <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px]" :accessibilityHidden="true" />
+          <DesktopSidebarLabel :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
+          <Text :if="commandHeld()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
+          <Text :if="!commandHeld() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
+        </DesktopSidebarItem>
+      </DesktopSidebarList>
       <DesktopSidebarFooter>
         <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')" />
         <Text :if="commandHeld()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />

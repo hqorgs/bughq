@@ -482,23 +482,25 @@ onMount(() => {
         <Button variant="toolbar" iconOnly title="Forward" symbol="chevron.right" :disabled="!navigation()?.canGoForward" class="h-[26px] w-[26px] text-[14px]" :style="theme().sidebarText" @click="settings.forward()" />
       </DesktopSidebarHeader>
       <TextInput testID="settings-search" type="search" class="mb-[8px] h-[28px] text-[13px]" accessibilityLabel="Search settings" placeholder="Search settings" :value="navigation()?.query || ''" @input="settings.search(readEventText($event))" />
+      <DesktopSidebarList>
+        <DesktopSidebarItem
+          :for="item in pages"
+          :key="item.id"
+          :testID="'settings-item-' + item.id"
+          :data-settings-item="item.id"
+          :data-label="item.label"
+          :data-keywords="item.keywords"
+          :accessibilityLabel="item.label"
+          :accessibilityState="{ selected: navigation()?.pane === item.id }"
+          :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
+        >
+          <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px]" :accessibilityHidden="true" />
+          <DesktopSidebarLabel :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" :text="item.label" />
+          <Text class="text-[11px]" :style="theme().link" :text="item.id === 'general' ? updateBadge() : ''" />
+        </DesktopSidebarItem>
+      </DesktopSidebarList>
       <ScrollView class="flex-1 min-h-0">
         <DesktopSidebarList>
-          <DesktopSidebarItem
-            :for="item in pages"
-            :key="item.id"
-            :testID="'settings-item-' + item.id"
-            :data-settings-item="item.id"
-            :data-label="item.label"
-            :data-keywords="item.keywords"
-            :accessibilityLabel="item.label"
-            :accessibilityState="{ selected: navigation()?.pane === item.id }"
-            :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
-          >
-            <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px]" :accessibilityHidden="true" />
-            <DesktopSidebarLabel :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" :text="item.label" />
-            <Text class="text-[11px]" :style="theme().link" :text="item.id === 'general' ? updateBadge() : ''" />
-          </DesktopSidebarItem>
           <Pressable :for="hit in navigation()?.results || []" :key="hit.position" class="flex-col gap-[2px] px-[10px] py-[6px] rounded-[8px]" :style="theme().plain" @click="settings.chooseResult(hit.position)">
             <Text class="text-[12px]" :style="theme().text" :numberOfLines="1" :text="hit.label" />
             <Text class="text-[11px]" :style="theme().secondary" :text="hit.pane" />
