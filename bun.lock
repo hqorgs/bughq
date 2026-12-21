@@ -20,6 +20,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "craft-native@0.0.597": "patches/craft-native@0.0.597.patch",
+  },
   "overrides": {
     "@stacksjs/components": "0.2.1053",
     "@stacksjs/stx": "0.2.1053",
