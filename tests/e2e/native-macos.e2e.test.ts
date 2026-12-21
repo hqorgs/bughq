@@ -485,6 +485,8 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
           expect(frame('sidebar')).toEqual([0, 0, 240, 760])
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
+          // The active row casts its shadow outside the navigation bounds.
+          expect(app.node('sidebar-navigation')?.style?.overflow).toBe('visible')
           for (const id of ['overview', 'issues', 'hotspots', 'observability', 'quotas'])
             expect(frame('sidebar-icon-' + id)?.slice(2)).toEqual([20, 17])
           const lightShadows = app.node('workspace')?.style?.boxShadow
@@ -735,6 +737,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForWindow('settings')
           await app.waitForNode('light-theme', { windowName: 'settings' })
           expect(JSON.stringify(app.nodes('settings'))).not.toContain('questionmark.square.dashed')
+          expect(app.node('settings-navigation', 'settings')?.style?.overflow).toBe('visible')
           for (const id of ['workspaces', 'connect', 'discovery', 'editor-ai', 'general'])
             expect(app.node('sidebar-icon-' + id, 'settings')?.windowFrame?.slice(2).map(Math.round)).toEqual([20, 17])
           expect(app.node('light-theme', 'settings')?.value).toBe('merino-light')

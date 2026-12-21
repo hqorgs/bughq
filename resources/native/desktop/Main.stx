@@ -1203,7 +1203,7 @@ onMount(() => {
         <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
         <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
       </Pressable>
-      <DesktopSidebarList class="flex-1">
+      <DesktopSidebarList testID="sidebar-navigation" class="overflow-visible flex-1">
         <DesktopSidebarItem
           :for="item in destinations"
           :key="item.id"
