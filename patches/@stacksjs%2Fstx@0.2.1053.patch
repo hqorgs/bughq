@@ -1,0 +1,97 @@
+diff --git a/dist/native/compiler/inline-style.js b/dist/native/compiler/inline-style.js
+index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f417451defd 100644
+--- a/dist/native/compiler/inline-style.js
++++ b/dist/native/compiler/inline-style.js
+@@ -91,6 +91,7 @@ const STYLE_KEYS = new Set([
+   "backgroundColor",
+   "backgroundImage",
+   "opacity",
++  "boxShadow",
+   "shadowColor",
+   "shadowOffset",
+   "shadowOpacity",
+@@ -204,6 +205,27 @@ function finite(value) {
+   return typeof value === "number" && Number.isFinite(value);
+ }
+ function structuredStyle(property, value) {
++  if (property === "boxShadow" && Array.isArray(value)) {
++    const shadows = [];
++    for (const layer of value) {
++      if (!layer || typeof layer !== "object" || Array.isArray(layer))
++        return;
++      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset } = layer;
++      if (!finite(offsetX) || !finite(offsetY) || blurRadius !== void 0 && (!finite(blurRadius) || blurRadius < 0) || spreadDistance !== void 0 && !finite(spreadDistance) || color !== void 0 && (typeof color !== "string" || !color.trim()) || inset !== void 0 && typeof inset !== "boolean")
++        return;
++      const shadow = { offsetX, offsetY };
++      if (blurRadius !== void 0)
++        shadow.blurRadius = blurRadius;
++      if (spreadDistance !== void 0)
++        shadow.spreadDistance = spreadDistance;
++      if (color !== void 0)
++        shadow.color = color;
++      if (inset !== void 0)
++        shadow.inset = inset;
++      shadows.push(shadow);
++    }
++    return shadows;
++  }
+   if (property === "shadowOffset" && value && typeof value === "object" && !Array.isArray(value)) {
+     const { width, height } = value;
+     return finite(width) && finite(height) ? { width, height } : void 0;
+@@ -410,7 +432,7 @@ function snapshotStructuredEntries(entries) {
+     if (!raw || typeof raw !== "object")
+       continue;
+     const property = normalizedProperty(name);
+-    if (property !== "shadowOffset" && property !== "transform" && property !== "hoverStyle" && property !== "pressStyle")
++    if (property !== "boxShadow" && property !== "shadowOffset" && property !== "transform" && property !== "hoverStyle" && property !== "pressStyle")
+       continue;
+     snapshots ??= entries.slice();
+     snapshots[i] = [name, structuredStyle(property, raw) ?? INVALID_STRUCTURED_STYLE];
+@@ -425,8 +447,8 @@ function cacheableValue(name, value) {
+   const property = normalizedProperty(name);
+   if (property === "shadowOffset" && value && typeof value === "object" && !Array.isArray(value))
+     return Object.values(value).every((part) => finite(part) && !Object.is(part, -0));
+-  if (property === "transform" && Array.isArray(value))
+-    return value.every((step) => Object.values(step).every((part) => typeof part === "string" || finite(part) && !Object.is(part, -0)));
++  if ((property === "transform" || property === "boxShadow") && Array.isArray(value))
++    return value.every((step) => Object.values(step).every((part) => typeof part === "string" || typeof part === "boolean" || finite(part) && !Object.is(part, -0)));
+   if ((property === "hoverStyle" || property === "pressStyle") && value && typeof value === "object" && !Array.isArray(value))
+     return Object.values(value).every((part) => part == null || typeof part === "string" || typeof part === "boolean" || typeof part === "number" && finite(part) && !Object.is(part, -0));
+   return !1;
+@@ -496,7 +518,7 @@ function parseEntries(entries, variables, report) {
+         translated = void 0;
+     } else if (property === "display" && value === "inline-flex")
+       translated = "flex";
+-    else if (property === "shadowOffset" || property === "transform" || property === "hoverStyle" || property === "pressStyle")
++    else if (property === "boxShadow" || property === "shadowOffset" || property === "transform" || property === "hoverStyle" || property === "pressStyle")
+       translated = structuredStyle(property, value);
+     else if (property === "gridColumn" || property === "gridRow") {
+       const axis = property === "gridColumn" ? "Column" : "Row", text = typeof value === "string" ? value.trim() : String(value), spanOnly = GRID_SPAN_RE.exec(text);
+diff --git a/dist/native/compiler/ir.d.ts b/dist/native/compiler/ir.d.ts
+index b6c2b913dfe4f58f10471300b95bde212706b77e..55f68261b0381db06b085f14ad939f9bc546d798 100644
+--- a/dist/native/compiler/ir.d.ts
++++ b/dist/native/compiler/ir.d.ts
+@@ -81,6 +81,15 @@ export declare interface STXSvgGradient {
+   r?: number
+   stops: Array<{ offset: number; color: string; opacity: number }>
+ }
++export declare interface STXBoxShadow {
++  offsetX: number
++  offsetY: number
++  blurRadius?: number
++  spreadDistance?: number
++  color?: string
++  inset?: boolean
++}
++
+ export declare interface STXStyle {
+   display?: 'flex' | 'none' | 'grid'
+   gridColumns?: number
+@@ -173,6 +182,7 @@ export declare interface STXStyle {
+   gradientVia?: string
+   gradientTo?: string
+   opacity?: number
++  boxShadow?: STXBoxShadow[]
+   shadowColor?: string
+   shadowOffset?: { width: number; height: number }
+   shadowOpacity?: number

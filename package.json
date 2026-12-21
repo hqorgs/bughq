@@ -111,6 +111,7 @@
     "commit-msg": "bun x gitlint --edit .git/COMMIT_EDITMSG"
   },
   "patchedDependencies": {
-    "craft-native@0.0.597": "patches/craft-native@0.0.597.patch"
+    "craft-native@0.0.597": "patches/craft-native@0.0.597.patch",
+    "@stacksjs/stx@0.2.1053": "patches/@stacksjs%2Fstx@0.2.1053.patch"
   }
 }
