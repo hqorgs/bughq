@@ -49,7 +49,7 @@ const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, last24h
 const byLevel = state<Array<{ level: string, count: number }>>([])
 const byErrorType = state<Array<{ errorType: string, count: number, events: number }>>([])
 const topCulprits = state<Array<{ culprit: string, count: number, events: number }>>([])
-const activityBuckets = state<Array<{ bucket: string, count: number }>>([])
+const activityBuckets = state<Array<{ day: string, label: string, count: number }>>([])
 const issues = state<BugIssue[]>([])
 const usage = state<DesktopUsageMeter[]>([])
 

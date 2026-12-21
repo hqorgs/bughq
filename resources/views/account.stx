@@ -497,7 +497,7 @@ fetch('/api/me', { credentials: 'same-origin' })
         </form>
 
         <div class="mt-5" :show="apiTokens().length > 0">
-          <template :for="token in apiTokens()">
+          <template :for="token in apiTokens()" :key="token.id">
             <div class="flex flex-wrap gap-3 items-center justify-between row-rule py-2.5 text-sm">
               <span class="min-w-0">
                 <span class="font-semibold" :text="token.name"></span>
