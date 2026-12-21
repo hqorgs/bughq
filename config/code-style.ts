@@ -72,7 +72,16 @@ const config: PickierOptions = {
     // than scattering per-file disables.
     'shell/no-eval': 'off',
     // Model-driven migrations — define schemas in ./app/models and generate migrations via buddy
-    'pickier/no-handrolled-migrations': 'error',
+    'pickier/no-handrolled-migrations': ['error', {
+      // Historical migrations applied before model generation. The reproducibility
+      // test pins their exact contents. New migrations must still be generated.
+      allow: [
+        '0000000048-create-hq_connect_codes-table.sql',
+        '0000000058-create-alert-rules-releases-trackers.sql',
+        '0000000059-create-performance-and-monitors-tables.sql',
+        '0000000060-create-replay-feedback-attachments-discover.sql',
+      ],
+    }],
   },
 
   ignores: [
