@@ -25,6 +25,7 @@ describe('native desktop appearance', () => {
     for (const scheme of ['light', 'dark'] as const) {
       for (const { value } of themeOptions(scheme)) {
         const theme = desktopTheme(scheme, value)
+        expect(theme.pane.boxShadow[0]).toMatchObject({ blendMode: scheme === 'dark' ? 'plusDarker' : 'normal' })
         const fill = theme.terminalBackground.slice(0, -1)
         expect(theme.canvas.backgroundColor.startsWith(fill)).toBe(true)
         expect(theme.pane.backgroundColor.startsWith(fill)).toBe(true)

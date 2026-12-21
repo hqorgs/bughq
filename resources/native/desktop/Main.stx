@@ -1182,18 +1182,18 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex-row" material="header" testID="bughq-main">
-  <View class="flex-1 flex-row" :style="theme().canvas">
-    <View :if="sidebarVisible()" testID="sidebar" class="flex-col shrink-0 px-[10px] w-[240px]">
-      <View class="flex-row items-center shrink-0 pl-[80px] pt-[4px] h-[46px]">
+<DesktopWindow testID="bughq-main">
+  <DesktopLayout :style="theme().canvas">
+    <DesktopSidebar :if="sidebarVisible()" testID="sidebar">
+      <DesktopSidebarHeader>
         <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="sidebarVisible.set(false)" />
         <View class="flex-1" />
         <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
         <Button variant="toolbar" iconOnly title="Switch project" :symbol="commandHeld() ? 'command' : 'rectangle.stack'" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
         <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openSettings('connect')" />
-      </View>
+      </DesktopSidebarHeader>
       <ScrollView class="flex-1 min-h-0">
-        <View class="flex-col gap-[2px]">
+        <DesktopSidebarList>
           <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
             <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
             <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
@@ -1249,24 +1249,23 @@ onMount(() => {
               <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Projects…'" />
             </Pressable>
           </View>
-          <Pressable
+          <DesktopSidebarItem
             :for="item in destinations"
             :key="item.id"
             :testID="'nav-' + item.id"
             :accessibilityLabel="item.label"
             :accessibilityState="{ selected: activeSection() === item.id }"
-            class="flex-row gap-[6px] items-center px-[9px] h-[30px] border rounded-[15px]"
             :style="activeSection() === item.id ? theme().selection : theme().plain"
             @click="navigate(item.id)"
           >
-            <Icon :symbol="item.icon" class="h-[17px] w-[20px]" :style="activeSection() === item.id ? theme().text : theme().sidebarText" />
-            <Text class="flex-1 text-[13px]" :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
+            <DesktopSidebarIcon :symbol="item.icon" :style="activeSection() === item.id ? theme().text : theme().sidebarText" />
+            <DesktopSidebarLabel :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
             <Text :if="commandHeld()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
             <Text :if="!commandHeld() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
-          </Pressable>
-        </View>
+          </DesktopSidebarItem>
+        </DesktopSidebarList>
       </ScrollView>
-      <View class="flex-row items-center shrink-0 h-[50px]">
+      <DesktopSidebarFooter>
         <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')" />
         <Text :if="commandHeld()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
         <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
@@ -1276,15 +1275,15 @@ onMount(() => {
           <Icon symbol="globe" class="h-[16px] w-[16px]" :style="theme().sidebarText" />
           <Icon symbol="plus.circle.fill" class="absolute bottom-[6px] left-[6px] h-[8px] w-[8px]" :style="theme().sidebarText" />
         </Pressable>
-      </View>
-    </View>
+      </DesktopSidebarFooter>
+    </DesktopSidebar>
 
-    <View testID="workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 rounded-[10px]" :style="theme().pane">
-      <View testID="workspace-toolbar" class="flex-row gap-[4px] items-center shrink-0 pl-[10px] pr-[6px] h-[34px]">
+    <DesktopPane testID="workspace" :style="theme().pane">
+      <DesktopToolbar testID="workspace-toolbar">
         <View :if="!sidebarVisible()" class="w-[80px]" />
         <Button :if="!sidebarVisible()" testID="show-sidebar" variant="toolbar" iconOnly title="Show sidebar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="sidebarVisible.set(true)" />
-        <Icon :symbol="currentPage().icon" class="h-[16px] w-[16px]" :style="theme().text" />
-        <Text testID="page-title" class="flex-1 text-[13px]" :style="theme().text" :text="currentPage().label" />
+        <DesktopToolbarIcon :symbol="currentPage().icon" :style="theme().text" />
+        <DesktopToolbarTitle testID="page-title" :style="theme().text" :text="currentPage().label" />
         <Text :if="profile() && loading()" class="text-[11px]" :style="theme().secondary" :text="'Syncing…'" />
         <Pressable :if="activeSection() === 'issues' || activeSection() === 'hotspots'" testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center px-[6px] h-[24px] rounded-[6px]" @click="cycleHeaderEditor()">
           <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[12px] w-[12px]" :style="theme().secondary" />
@@ -1300,9 +1299,9 @@ onMount(() => {
         <Button :if="activeSection() === 'quotas'" variant="toolbar" iconOnly testID="configure-sync" title="Configure sync" symbol="clock" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="openSettings('general')" />
         <Button :if="profile()" variant="toolbar" iconOnly :title="fetchedAt() ? 'Refresh · Synced ' + fetchedAt() : 'Refresh'" symbol="arrow.clockwise" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="refresh()" />
         <Button variant="toolbar" iconOnly title="Open in browser" symbol="safari" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="openExternalUrl((activeSection() === 'issues' && selectedIssueUrl()) || profileDashboardUrl())" />
-      </View>
+      </DesktopToolbar>
 
-      <ScrollView :if="activeSection() === 'overview'" testID="page-overview" class="flex-1 min-h-0">
+      <DesktopPage :if="activeSection() === 'overview'" testID="page-overview">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View :if="errorText()" class="flex-row items-center justify-between p-[12px] border rounded-[8px]" :style="theme().card">
             <Text class="flex-1 text-[12px]" :style="theme().text" :text="errorText()" />
@@ -1473,10 +1472,10 @@ onMount(() => {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </DesktopPage>
 
       <!-- Keep the native split, scroll position and inspector mounted across tab switches. -->
-      <View :show="activeSection() === 'issues'" testID="page-issues" class="flex-1 flex-col min-h-0">
+      <DesktopPage :show="activeSection() === 'issues'" testID="page-issues" scroll="false">
         <View :if="!profile()" class="flex-1 items-center justify-center p-[32px]">
           <View class="flex-col gap-[12px] items-center max-w-[400px]">
             <Icon symbol="ladybug.fill" class="h-[36px] w-[36px]" :style="theme().link" />
@@ -1803,9 +1802,9 @@ onMount(() => {
             </ScrollView>
           </View>
         </SplitView>
-      </View>
+      </DesktopPage>
 
-      <ScrollView :if="activeSection() === 'hotspots'" testID="page-hotspots" class="flex-1 min-h-0">
+      <DesktopPage :if="activeSection() === 'hotspots'" testID="page-hotspots">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[10px] items-center px-[6px]">
             <Text class="flex-1 text-[13px]" :style="theme().text" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
@@ -1947,9 +1946,9 @@ onMount(() => {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </DesktopPage>
 
-      <ScrollView :if="activeSection() === 'observability'" testID="page-observability" class="flex-1 min-h-0">
+      <DesktopPage :if="activeSection() === 'observability'" testID="page-observability">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[12px] items-center px-[6px] py-[4px]">
             <Text class="font-medium text-[13px]" :style="theme().text" :text="obsP95Text()" />
@@ -2115,9 +2114,9 @@ onMount(() => {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </DesktopPage>
 
-      <ScrollView :if="activeSection() === 'quotas'" testID="page-quotas" class="flex-1 min-h-0">
+      <DesktopPage :if="activeSection() === 'quotas'" testID="page-quotas">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
             <Text class="flex-1 font-medium text-[13px]" :style="theme().text" :text="primaryQuota().summary" />
@@ -2206,9 +2205,9 @@ onMount(() => {
             </View>
           </View>
         </View>
-      </ScrollView>
+      </DesktopPage>
 
-      <ScrollView :if="activeSection() === 'settings'" testID="page-settings" class="flex-1 min-h-0">
+      <DesktopPage :if="activeSection() === 'settings'" testID="page-settings">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row items-center justify-between p-[12px] border rounded-[8px]" :style="theme().card">
             <View class="flex-1 flex-col gap-[3px] pr-[16px]">
@@ -2274,7 +2273,7 @@ onMount(() => {
             </View>
           </View>
         </View>
-      </ScrollView>
-    </View>
-  </View>
-</View>
+      </DesktopPage>
+    </DesktopPane>
+  </DesktopLayout>
+</DesktopWindow>

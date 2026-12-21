@@ -484,7 +484,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
           const lightShadows = app.node('workspace')?.style?.boxShadow
           expect(lightShadows).toMatchObject([
-            { spreadDistance: 1 },
+            { spreadDistance: 1, blendMode: 'normal' },
             { blurRadius: 20 },
             { inset: true, spreadDistance: 1 },
             { inset: true, offsetX: -0.5, offsetY: -1 },
@@ -658,7 +658,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           app.assertAppearance('dark')
           await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor !== lightBackground, 'dark pane')
           expect(app.node('workspace')?.style?.backgroundColor).toContain('color(display-p3 0.02654 0.061685 0.10516')
-          expect(app.node('workspace')?.style?.boxShadow).not.toEqual(lightShadows)
+          expect(app.node('workspace')?.style?.boxShadow?.[0]).toMatchObject({ spreadDistance: 1, blendMode: 'plusDarker' })
           expect(app.node('ai-copy-prompt')?.style?.backgroundColor).toBe('color(display-p3 0.339323 0.905046 0.757475)')
           const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
           expect(statSync(shotPath).size).toBeGreaterThan(10_000)
