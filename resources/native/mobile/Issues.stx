@@ -1,4 +1,5 @@
 <script client>
+import { playLaunch, takeLaunch } from '../launch-intro'
 import type { BugIssue, BugIssueEvent, BugProfile, IssueSortMode } from '../bug-client'
 import {
   activeProfile,
@@ -251,12 +252,19 @@ function chooseProject(id: string): void {
   void refresh()
 }
 
+const launchPhase = state(takeLaunch() ? 'start' : 'done')
+onMount(() => {
+  if (launchPhase() !== 'done')
+    return playLaunch(phase => launchPhase.set(phase))
+})
+
 onMount(() => {
   if (profile())
     void refresh()
 })
 </script>
 
+<View class="flex-1">
 <scroll-view class="flex-1 bg-stone-100 dark:bg-neutral-950">
   <view class="pb-5 pt-5 px-4 bg-gradient-to-br from-[#0C0B0C] to-[#D7585E] via-[#7A2621]">
     <view class="flex-row items-center justify-between">
@@ -461,3 +469,16 @@ onMount(() => {
     @endif
   </view>
 </scroll-view>
+  <View
+    :if="launchPhase() !== 'done'"
+    testID="launch-intro"
+    :accessibilityHidden="true"
+    class="absolute inset-0 items-center justify-center bg-[#fff8f7] dark:bg-[#1e0e13]"
+    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
+  >
+    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
+      <Text class="font-bold text-[#151921] text-[39px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Bug'"></Text>
+      <Text class="font-bold text-[#be353e] text-[39px] tracking-[-1.3px] dark:text-[#ff888e]" :text="'HQ'"></Text>
+    </View>
+  </View>
+</View>
