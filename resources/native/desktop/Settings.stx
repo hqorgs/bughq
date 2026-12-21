@@ -40,11 +40,11 @@ import {
   onDesktopScheme,
   getAppVersionLabel,
   getDesktopUpdateStatus,
+  getInitialWindowParam,
   getLaunchAtLogin,
   getRefreshIntervalSec,
   installDesktopUpdate,
   notifyOtherWindows,
-  onDesktopCommand,
   onDesktopMessage,
   onDesktopUpdateChange,
   relaunchDesktopForUpdate,
@@ -53,8 +53,6 @@ import {
   sourceLabel,
 } from '../desktop-sync'
 
-import type { SettingsTreeState } from '@stacksjs/components/settings'
-import { mountSettings, settingsPages } from './settings-navigation'
 import { desktopTheme, selectedTheme, selectTheme, themeOptions } from './appearance'
 
 const lightThemes = themeOptions('light')
@@ -64,10 +62,8 @@ const darkId = state(selectedTheme('dark'))
 const scheme = state(desktopScheme())
 const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
 
-const settingsRoot = useRef('settings')
-const pages = settingsPages
-const navigation = state<SettingsTreeState | null>(null)
-let settings: ReturnType<typeof mountSettings>
+const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
+const currentPane = state(initialPaneParam)
 
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
@@ -134,7 +130,7 @@ const connectPoller = useInterval(async () => {
     profile.set(res.profile)
     profiles.set(loadProfiles().profiles)
     connectNotice.set(`Connected to ${res.profile.name}.`)
-    settings.showPane('workspaces')
+    currentPane.set('workspaces')
   }
   else if (res.status === 'expired') {
     stopPolling()
@@ -401,7 +397,7 @@ async function saveManualKey(): Promise<void> {
     profiles.set(loadProfiles().profiles)
     formKey.set('')
     connectNotice.set(`Connected to ${res.profile.name} (${res.profile.project}).`)
-    settings.showPane('workspaces')
+    currentPane.set('workspaces')
   }
   catch (err) {
     connectNotice.set(err instanceof Error ? err.message : 'Could not verify BugHQ project.')
@@ -428,13 +424,6 @@ async function beginBrowserSignIn(): Promise<void> {
 }
 
 onMount(() => {
-  settings = mountSettings(settingsRoot(), () => theme().accentContainer, (next) => {
-    navigation.set(next)
-  })
-  const stopCommands = onDesktopCommand((id) => {
-    if (id === 'escape')
-      settings.search('')
-  })
   void refreshDiscovery(false)
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
@@ -446,7 +435,11 @@ onMount(() => {
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
-      settings.showPane(msg.pane)
+      currentPane.set(msg.pane)
+    if (msg.type === 'bughq:theme' && typeof msg.id === 'string') {
+      if (msg.scheme === 'light') lightId.set(msg.id)
+      else if (msg.scheme === 'dark') darkId.set(msg.id)
+    }
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
         preferredEditor.set(getPreferredEditor())
@@ -465,8 +458,6 @@ onMount(() => {
   })
   return () => {
     stopPolling()
-    settings.destroy()
-    stopCommands()
     stopScheme()
     stopUpdates()
     stopMessages()
@@ -474,49 +465,27 @@ onMount(() => {
 })
 </script>
 
-<DesktopWindow ref="settings" data-stx-settings accessibilityLabel="BugHQ Settings">
-  <DesktopLayout :style="theme().canvas">
-    <DesktopSidebar testID="settings-sidebar">
-      <DesktopSidebarHeader class="justify-end">
-        <Button variant="toolbar" iconOnly title="Back" symbol="chevron.left" :disabled="!navigation()?.canGoBack" class="h-[26px] w-[26px] text-[14px]" :style="theme().sidebarText" @click="settings.back()" />
-        <Button variant="toolbar" iconOnly title="Forward" symbol="chevron.right" :disabled="!navigation()?.canGoForward" class="h-[26px] w-[26px] text-[14px]" :style="theme().sidebarText" @click="settings.forward()" />
-      </DesktopSidebarHeader>
-      <TextInput testID="settings-search" type="search" class="mb-[8px] h-[28px] text-[13px]" accessibilityLabel="Search settings" placeholder="Search settings" :value="navigation()?.query || ''" @input="settings.search(readEventText($event))" />
-      <DesktopSidebarList testID="settings-navigation" class="overflow-visible">
-        <DesktopSidebarItem
-          :for="item in pages"
-          :key="item.id"
-          :testID="'settings-item-' + item.id"
-          :data-settings-item="item.id"
-          :data-label="item.label"
-          :data-keywords="item.keywords"
-          :accessibilityLabel="item.label"
-          :accessibilityState="{ selected: navigation()?.pane === item.id }"
-          :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
-        >
-          <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
-          <DesktopSidebarLabel :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" :text="item.label" />
-          <Text class="text-[11px]" :style="theme().link" :text="item.id === 'general' ? updateBadge() : ''" />
-        </DesktopSidebarItem>
-      </DesktopSidebarList>
-      <ScrollView class="flex-1 min-h-0">
-        <DesktopSidebarList>
-          <Pressable :for="hit in navigation()?.results || []" :key="hit.position" class="flex-col gap-[2px] px-[10px] py-[6px] rounded-[8px]" :style="theme().plain" @click="settings.chooseResult(hit.position)">
-            <Text class="text-[12px]" :style="theme().text" :numberOfLines="1" :text="hit.label" />
-            <Text class="text-[11px]" :style="theme().secondary" :text="hit.pane" />
-          </Pressable>
-          <Text :if="navigation()?.empty" class="p-[10px] text-[12px]" :style="theme().secondary" :text="'No results'" />
-        </DesktopSidebarList>
-      </ScrollView>
-    </DesktopSidebar>
-    <DesktopPane testID="settings-workspace" :style="theme().pane">
-      <DesktopToolbar>
-        <DesktopToolbarIcon symbol="gearshape" :style="theme().text" />
-        <DesktopToolbarTitle :style="theme().text" :text="navigation()?.title || 'Settings'" />
-      </DesktopToolbar>
+<SettingsWindow title="BugHQ Settings" :pane="currentPane()" initialPane="workspaces" storageKey="bughq-settings" :theme="theme()">
+  <template #sidebar>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" tone="red" keywords="projects switch local env stacks" />
+      <SettingsSidebarItem id="connect" label="Connect" symbol="key.fill" tone="orange" keywords="sign in browser token api key host" />
+      <SettingsSidebarItem id="discovery" label="Local Projects" symbol="magnifyingglass.circle.fill" tone="yellow" keywords="dotenv folders auto scan stacks" />
+      <SettingsSidebarItem id="editor-ai" label="Editor & AI" symbol="sparkles" tone="purple" keywords="zed cursor vscode antigravity neon gemini model ide custom" />
+    </SettingsSidebarGroup>
+    <SettingsSidebarGroup>
+      <SettingsSidebarItem id="general" label="General" symbol="gearshape.fill" tone="grey" :badge="updateBadge()" keywords="appearance themes refresh interval login startup about update software" />
+    </SettingsSidebarGroup>
+  </template>
 
-      <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
-        <SettingsGroup header="Active Workspace">
+  <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
+    <SettingsPaneHeader
+      symbol="ladybug.fill"
+      tone="red"
+      title="BugHQ Workspaces"
+      description="Switch between auto-discovered local Stacks projects or manually connected BugHQ workspaces."
+    />
+    <SettingsGroup header="Active Workspace">
           <SettingsRow
             :label="activeWorkspaceLabel()"
             :description="activeWorkspaceDesc()"
@@ -619,7 +588,7 @@ onMount(() => {
             setting="empty-workspaces"
             multiline
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="settings.showPane('connect')">
+            <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="currentPane.set('connect')">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Connect'" />
             </Pressable>
           </SettingsRow>
@@ -657,6 +626,12 @@ onMount(() => {
       </SettingsPane>
 
       <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host">
+        <SettingsPaneHeader
+          symbol="key.fill"
+          tone="orange"
+          title="Connect to BugHQ"
+          description="Approve this Mac in your browser or paste a project read key directly."
+        />
         <SettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
           <SettingsRow
             label="Browser Sign-In"
@@ -718,6 +693,12 @@ onMount(() => {
       </SettingsPane>
 
       <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
+        <SettingsPaneHeader
+          symbol="magnifyingglass.circle.fill"
+          tone="yellow"
+          title="Local Project Discovery"
+          description="Automatically detect local Stacks repositories configured for BugHQ."
+        />
         <SettingsGroup header="Automatic Discovery" footer="Reads BUGHQ_READ_KEY and BUGHQ_PROJECT_ID from .env, .env.local, and decrypted .env.production files.">
           <SettingsRow
             label="Auto-discover local Stacks projects"
@@ -775,6 +756,12 @@ onMount(() => {
       </SettingsPane>
 
       <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
+        <SettingsPaneHeader
+          symbol="sparkles"
+          tone="purple"
+          title="Editor & AI"
+          description="Choose your default code editor for jump-to-line and the Antigravity model for AI fixes."
+        />
         <SettingsGroup header="Code Editor">
           <SettingsRow label="Preferred Code Editor" description="Zed uses the zed CLI directly for exact line jumps. You can also cycle IDEs from the Issues top bar." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
             <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
@@ -826,7 +813,13 @@ onMount(() => {
         </SettingsGroup>
       </SettingsPane>
 
-      <SettingsPane id="general" title="General" keywords="refresh interval login startup version">
+      <SettingsPane id="general" title="General" keywords="refresh interval login startup version appearance theme">
+        <SettingsPaneHeader
+          symbol="gearshape.fill"
+          tone="grey"
+          title="General"
+          description="Customize BugHQ appearance themes, sync interval, startup behavior, and updates."
+        />
         <SettingsGroup header="Appearance" footer="BugHQ follows the macOS appearance and remembers a theme for each mode.">
           <SettingsRow label="Light theme" symbol="sun.max" setting="light-theme" keywords="appearance colors">
             <Picker testID="light-theme" accessibilityLabel="Light theme" class="h-[26px] w-[180px]" :options="lightThemes" :value="lightId()" @change="lightId.set(selectTheme('light', readEventText($event)))" />
@@ -869,7 +862,7 @@ onMount(() => {
             </View>
           </SettingsRow>
           <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="settings.showPane('editor-ai')">
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="currentPane.set('editor-ai')">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Configure'" />
             </Pressable>
           </SettingsRow>
@@ -898,6 +891,4 @@ onMount(() => {
           </SettingsRow>
         </SettingsGroup>
       </SettingsPane>
-    </DesktopPane>
-  </DesktopLayout>
-</DesktopWindow>
+</SettingsWindow>

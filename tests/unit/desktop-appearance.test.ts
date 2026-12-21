@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test'
-import { desktopTheme, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
+import { defaultThemes, desktopTheme, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
 
 describe('native desktop appearance', () => {
-  it('provides the installed Rex catalog as distinct, scheme-specific choices', () => {
+  it('provides the full 41-theme Rex catalog as distinct, scheme-specific choices', () => {
     const light = themeOptions('light')
     const dark = themeOptions('dark')
     expect(light).toHaveLength(14)
@@ -39,10 +39,11 @@ describe('native desktop appearance', () => {
     }
   })
 
-  it('restores the correct default for missing, removed or incompatible themes', () => {
-    expect(paletteFor('light', null).id).toBe('merino-light')
-    expect(paletteFor('dark', 'missing').id).toBe('abyssal-trench')
-    expect(paletteFor('light', 'abyssal-trench').id).toBe('merino-light')
-    expect(paletteFor('dark', 'merino-light').id).toBe('abyssal-trench')
+  it('defaults BugHQ to its distinct red-ish Rex theme pair and handles invalid IDs cleanly', () => {
+    expect(defaultThemes).toEqual({ light: 'terracotta-noon', dark: 'oxblood-library' })
+    expect(paletteFor('light', null).id).toBe('terracotta-noon')
+    expect(paletteFor('dark', 'missing').id).toBe('oxblood-library')
+    expect(paletteFor('light', 'oxblood-library').id).toBe('terracotta-noon')
+    expect(paletteFor('dark', 'terracotta-noon').id).toBe('oxblood-library')
   })
 })
