@@ -919,6 +919,7 @@ fetch('/api/me', { credentials: 'same-origin' })
     @endif
 
     @if (user && !needsOnboarding)
+    <script type="module" src="/launch-intro.js" data-dashboard-launch async></script>
 
     @if (pendingInvites.length)
       {{-- Each row's token is interpolated into its own directives, so there is
