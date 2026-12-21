@@ -342,7 +342,7 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     }
 
     expect(macMain).not.toContain('\'+ Add Monitor\'')
-    expect(macMain).toContain("primaryQuota().pct + '% used")
+    expect(macMain).toContain('primaryQuota().summary')
     expectSymbolBindings(settingsCompiled.document.root)
   })
 

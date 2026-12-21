@@ -73,6 +73,7 @@ import {
   sourceLabel,
 } from '../desktop-sync'
 import { desktopTheme, selectedTheme } from './appearance'
+import { quotaSummary } from './quota'
 
 const destinations = [
   { id: 'overview', label: 'Overview', icon: 'square.grid.2x2', key: '1' },
@@ -412,6 +413,14 @@ const sortByLabel = derived(() => {
   return 'Sort: Recent'
 })
 
+function countLabel(count: number, unit: string): string {
+  return formatCount(count) + ' ' + unit + (count === 1 ? '' : 's')
+}
+
+function statusTab(label: string, count: number): string {
+  return count > 0 ? label + ' ' + formatCount(count) : label
+}
+
 const healthScore = derived(() => computeHealthScore(counts().unresolved, counts().total))
 const healthColor = derived(() => {
   const s = healthScore()
@@ -546,14 +555,7 @@ const spikingIssues = derived(() => issues().filter(item => Boolean(detectIssueV
 
 const recentIssues = derived(() => issues().slice(0, 5))
 
-const primaryQuota = derived(() => {
-  const m = usage()[0]
-  if (!m)
-    return { label: 'Project health', value: `${healthScore()}%`, pct: healthScore() }
-  const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 25
-  const val = m.limit ? `${formatCount(m.used)} / ${formatCount(m.limit)}` : formatCount(m.used)
-  return { label: m.label, value: val, pct }
-})
+const primaryQuota = derived(() => quotaSummary(usage()[0]))
 
 const topStackTrace = derived(() => {
   const active = latestSelectedEvent()
@@ -1064,7 +1066,7 @@ onMount(() => {
   })
   setNativeAppMenus([
     {
-      title: 'Go',
+      label: 'Go',
       items: [
         ...destinations.map(item => ({ id: 'nav-' + item.id, label: item.label, shortcut: 'cmd+' + item.key, icon: item.icon })),
         { separator: true },
@@ -1184,18 +1186,18 @@ onMount(() => {
   <View class="flex-1 flex-row" :style="theme().canvas">
     <View :if="sidebarVisible()" testID="sidebar" class="flex-col shrink-0 px-[10px] w-[240px]">
       <View class="flex-row items-center shrink-0 pl-[80px] pt-[4px] h-[46px]">
-        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[15px]" :style="theme().sidebarText" @click="sidebarVisible.set(false)" />
+        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="sidebarVisible.set(false)" />
         <View class="flex-1" />
-        <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
-        <Button variant="toolbar" iconOnly title="Switch project" symbol="rectangle.stack" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
-        <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings('connect')" />
+        <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
+        <Button variant="toolbar" iconOnly title="Switch project" :symbol="commandHeld() ? 'command' : 'rectangle.stack'" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
+        <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openSettings('connect')" />
       </View>
       <ScrollView class="flex-1 min-h-0">
         <View class="flex-col gap-[2px]">
-          <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center px-[10px] h-[28px]" @click="toggleSwitcher()">
-            <Text class="flex-1 font-semibold text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
+          <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
+            <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
             <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
-            <Icon :symbol="switcherOpen() ? 'chevron.up' : 'chevron.down'" class="h-[9px] w-[9px]" :style="theme().caption" />
+            <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
           </Pressable>
           <!-- Searchable Switcher Popover Panel -->
           <View :if="switcherOpen()" testID="project-switcher-panel" class="flex-col mt-[6px] p-[8px] border rounded-[8px]" :style="theme().card">
@@ -1253,7 +1255,7 @@ onMount(() => {
             :testID="'nav-' + item.id"
             :accessibilityLabel="item.label"
             :accessibilityState="{ selected: activeSection() === item.id }"
-            class="flex-row gap-[7px] items-center px-[9px] h-[30px] border rounded-[15px]"
+            class="flex-row gap-[6px] items-center px-[9px] h-[30px] border rounded-[15px]"
             :style="activeSection() === item.id ? theme().selection : theme().plain"
             @click="navigate(item.id)"
           >
@@ -1265,29 +1267,38 @@ onMount(() => {
         </View>
       </ScrollView>
       <View class="flex-row items-center shrink-0 h-[50px]">
-        <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')" />
+        <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')" />
         <Text :if="commandHeld()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
         <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
         <View class="flex-1" />
-        <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
-        <Button variant="toolbar" iconOnly title="Connect with browser" symbol="globe" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings('connect')" />
+        <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
+        <Pressable testID="connect-browser" accessibilityLabel="Connect with browser" class="items-center justify-center h-[30px] w-[30px] rounded-[7px]" :style="theme().plain" @click="openSettings('connect')">
+          <Icon symbol="globe" class="h-[16px] w-[16px]" :style="theme().sidebarText" />
+          <Icon symbol="plus.circle.fill" class="absolute bottom-[6px] left-[6px] h-[8px] w-[8px]" :style="theme().sidebarText" />
+        </Pressable>
       </View>
     </View>
 
     <View testID="workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 border rounded-[10px]" :style="theme().pane">
-      <View testID="workspace-toolbar" class="flex-row gap-[6px] items-center shrink-0 px-[10px] h-[34px]">
+      <View testID="workspace-toolbar" class="flex-row gap-[4px] items-center shrink-0 pl-[10px] pr-[6px] h-[34px]">
         <View :if="!sidebarVisible()" class="w-[80px]" />
         <Button :if="!sidebarVisible()" testID="show-sidebar" variant="toolbar" iconOnly title="Show sidebar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="sidebarVisible.set(true)" />
-        <Icon :symbol="currentPage().icon" class="h-[14px] w-[14px]" :style="theme().text" />
+        <Icon :symbol="currentPage().icon" class="h-[16px] w-[16px]" :style="theme().text" />
         <Text testID="page-title" class="flex-1 text-[13px]" :style="theme().text" :text="currentPage().label" />
-        <Text :if="profile() && (loading() || fetchedAt())" class="text-[11px]" :style="theme().secondary" :text="loading() ? 'Syncing…' : 'Synced ' + fetchedAt()" />
+        <Text :if="profile() && loading()" class="text-[11px]" :style="theme().secondary" :text="'Syncing…'" />
         <Pressable :if="activeSection() === 'issues' || activeSection() === 'hotspots'" testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center px-[6px] h-[24px] rounded-[6px]" @click="cycleHeaderEditor()">
           <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[12px] w-[12px]" :style="theme().secondary" />
           <Text class="text-[11px]" :style="theme().secondary" :text="'IDE: ' + activeEditorLabel()" />
         </Pressable>
+        <Text :if="activeSection() === 'issues' && digestCopied()" class="text-[11px]" :style="theme().good" :text="'Digest Copied'" />
+        <Button :if="activeSection() === 'issues' && filteredIssues().length > 0" testID="copy-digest" variant="toolbar" iconOnly title="Copy filtered issue digest" :symbol="digestCopied() ? 'checkmark' : 'doc.on.clipboard'" class="h-[24px] w-[24px] text-[14px]" :style="digestCopied() ? theme().good : theme().secondary" @click="copyFilteredDigest()" />
+        <Pressable :if="activeSection() === 'issues' && unresolvedVisibleCount() > 0" testID="resolve-visible" class="flex-row gap-[4px] items-center justify-center px-[6px] h-[24px] rounded-[6px]" :style="bulkConfirm() ? theme().primary : theme().plain" @click="resolveAllVisible()">
+          <Icon symbol="checkmark.circle" class="h-[14px] w-[14px]" :style="bulkConfirm() ? theme().onPrimary : theme().secondary" />
+          <Text class="text-[11px]" :style="bulkConfirm() ? theme().onPrimary : theme().secondary" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
+        </Pressable>
         <Button :if="activeSection() === 'observability'" testID="toggle-add-monitor" variant="toolbar" iconOnly :symbol="addMonitorOpen() ? 'xmark' : 'plus'" :title="addMonitorOpen() ? 'Cancel' : 'Add monitor'" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="addMonitorOpen.set(!addMonitorOpen())" />
         <Button :if="activeSection() === 'quotas'" variant="toolbar" iconOnly testID="configure-sync" title="Configure sync" symbol="clock" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="openSettings('general')" />
-        <Button :if="profile()" variant="toolbar" iconOnly title="Refresh" symbol="arrow.clockwise" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="refresh()" />
+        <Button :if="profile()" variant="toolbar" iconOnly :title="fetchedAt() ? 'Refresh · Synced ' + fetchedAt() : 'Refresh'" symbol="arrow.clockwise" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="refresh()" />
         <Button variant="toolbar" iconOnly title="Open in browser" symbol="safari" class="h-[24px] w-[24px] text-[14px]" :style="theme().secondary" @click="openExternalUrl((activeSection() === 'issues' && selectedIssueUrl()) || profileDashboardUrl())" />
       </View>
 
@@ -1352,7 +1363,7 @@ onMount(() => {
             <View class="flex-row gap-[12px] items-center px-[8px] py-[6px]">
               <View class="flex-1 flex-col gap-[4px]">
                 <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profileProject()" />
-                <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="profileHost() + ' · ' + formatCount(counts().total) + ' issues · ' + formatCount(counts().events) + ' events'" />
+                <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="profileHost() + ' · ' + countLabel(counts().total, 'issue') + ' · ' + countLabel(counts().events, 'event')" />
               </View>
               <Text class="font-medium text-[12px]" :style="{ color: healthColor() }" :text="healthLabel() + ' · ' + healthScore() + '% health'" />
             </View>
@@ -1375,7 +1386,7 @@ onMount(() => {
               </Pressable>
               <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="navigate('quotas')">
                 <Text class="text-[12px]" :style="theme().secondary" :text="'Quota'" />
-                <Text class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="primaryQuota().value" />
+                <Text testID="overview-quota" class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="primaryQuota().value" />
               </Pressable>
             </View>
             <!-- Active Spikes / New Issues Alert Strip -->
@@ -1499,60 +1510,44 @@ onMount(() => {
 
               <!-- Row 2: Horizontal Trackpad-Scrollable Status Tabs -->
               <ScrollView horizontal testID="issues-status-scroll" :showsHorizontalScrollIndicator="false" class="h-[26px]">
-                <View class="flex-row gap-[5px] items-center pr-[6px]">
-                  <Pressable testID="filter-unresolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'unresolved' ? theme().primary : theme().card" @click="statusFilter.set('unresolved')">
-                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? theme().onPrimary : theme().text" :text="'Open (' + formatCount(counts().unresolved) + ')'" />
+                <View class="flex-row gap-[4px] items-center pr-[6px]">
+                  <Pressable testID="filter-unresolved" class="items-center justify-center shrink-0 px-[6px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'unresolved' ? theme().primary : theme().card" @click="statusFilter.set('unresolved')">
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'unresolved' ? theme().onPrimary : theme().text" :text="statusTab('Open', counts().unresolved)" />
                   </Pressable>
-                  <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'snoozed' ? theme().primary : theme().card" @click="statusFilter.set('snoozed')">
-                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? theme().onPrimary : theme().text" :text="'Snoozed (' + formatCount(counts().snoozed) + ')'" />
+                  <Pressable testID="filter-snoozed" :if="counts().snoozed > 0 || statusFilter() === 'snoozed'" class="items-center justify-center shrink-0 px-[6px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'snoozed' ? theme().primary : theme().card" @click="statusFilter.set('snoozed')">
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'snoozed' ? theme().onPrimary : theme().text" :text="statusTab('Snoozed', counts().snoozed)" />
                   </Pressable>
-                  <Pressable testID="filter-resolved" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'resolved' ? theme().primary : theme().card" @click="statusFilter.set('resolved')">
-                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? theme().onPrimary : theme().text" :text="'Resolved (' + formatCount(counts().resolved) + ')'" />
+                  <Pressable testID="filter-resolved" class="items-center justify-center shrink-0 px-[6px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'resolved' ? theme().primary : theme().card" @click="statusFilter.set('resolved')">
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'resolved' ? theme().onPrimary : theme().text" :text="statusTab('Resolved', counts().resolved)" />
                   </Pressable>
-                  <Pressable testID="filter-ignored" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'ignored' ? theme().primary : theme().card" @click="statusFilter.set('ignored')">
-                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? theme().onPrimary : theme().text" :text="'Ignored (' + formatCount(counts().ignored) + ')'" />
+                  <Pressable testID="filter-ignored" class="items-center justify-center shrink-0 px-[6px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'ignored' ? theme().primary : theme().card" @click="statusFilter.set('ignored')">
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'ignored' ? theme().onPrimary : theme().text" :text="statusTab('Ignored', counts().ignored)" />
                   </Pressable>
-                  <Pressable testID="filter-all" class="items-center justify-center shrink-0 px-[9px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'all' ? theme().primary : theme().card" @click="statusFilter.set('all')">
-                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? theme().onPrimary : theme().text" :text="'All (' + formatCount(counts().total) + ')'" />
+                  <Pressable testID="filter-all" class="items-center justify-center shrink-0 px-[6px] h-[24px] border rounded-[7px]" :style="statusFilter() === 'all' ? theme().primary : theme().card" @click="statusFilter.set('all')">
+                    <Text class="h-[14px] font-semibold text-[11px] text-center" :style="statusFilter() === 'all' ? theme().onPrimary : theme().text" :text="statusTab('All', counts().total)" />
                   </Pressable>
                 </View>
               </ScrollView>
 
-              <!-- Row 3: Horizontal Trackpad-Scrollable Severity + Sort + Digest + Resolve -->
-              <ScrollView horizontal testID="issues-tools-scroll" :showsHorizontalScrollIndicator="false" class="h-[24px]">
-                <View class="flex-row gap-[6px] items-center pr-[6px]">
-                  <View class="flex-row gap-[4px] items-center shrink-0">
-                    <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
-                      <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? theme().alert : theme().secondary" :text="'Fatal'" />
-                    </Pressable>
-                    <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
-                      <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? theme().link : theme().secondary" :text="'Error'" />
-                    </Pressable>
-                    <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
-                      <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? theme().caution : theme().secondary" :text="'Warn'" />
-                    </Pressable>
-                  </View>
-                  <View class="shrink-0 h-[14px] w-[1px]" :style="theme().track" />
-                  <View class="flex-row gap-[4px] items-center shrink-0">
-                    <Pressable testID="sort-toggle" class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="theme().field" @click="cycleSortMode()">
-                      <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().text" :text="sortByLabel()" />
-                    </Pressable>
-                    <Pressable testID="copy-digest" :if="filteredIssues().length > 0" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="theme().field" @click="copyFilteredDigest()">
-                      <Icon :if="digestCopied()" symbol="checkmark" class="h-[9px] w-[9px]" :style="theme().good" />
-                      <Icon :if="!digestCopied()" symbol="doc.on.clipboard" class="h-[9px] w-[9px]" :style="theme().secondary" />
-                      <Text class="h-[13px] font-medium text-[10px] text-center" :style="digestCopied() ? theme().good : theme().text" :text="digestCopied() ? 'Digest Copied' : 'Digest'" />
-                    </Pressable>
-                    <Pressable
-                      :if="unresolvedVisibleCount() > 0"
-                      class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]"
-                      :style="bulkConfirm() ? theme().primary : theme().field"
-                      @click="resolveAllVisible()"
-                    >
-                      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="bulkConfirm() ? theme().onPrimary : theme().text" :text="bulkConfirm() ? ('Confirm (' + unresolvedVisibleCount() + ')') : 'Resolve All'" />
-                    </Pressable>
-                  </View>
+              <!-- Severity and sorting stay with the list at the minimum split width. -->
+              <View testID="issues-tools" class="flex-row gap-[6px] items-center justify-between h-[24px]">
+                <View class="flex-row gap-[4px] items-center shrink-0">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'fatal' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'fatal' ? 'all' : 'fatal')">
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'fatal' ? theme().alert : theme().secondary" :text="'Fatal'" />
+                  </Pressable>
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'error' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'error' ? 'all' : 'error')">
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'error' ? theme().link : theme().secondary" :text="'Error'" />
+                  </Pressable>
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="levelFilter() === 'warning' ? theme().selected : theme().line" @click="levelFilter.set(levelFilter() === 'warning' ? 'all' : 'warning')">
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="levelFilter() === 'warning' ? theme().caution : theme().secondary" :text="'Warn'" />
+                  </Pressable>
                 </View>
-              </ScrollView>
+                <View class="flex-row gap-[4px] items-center shrink-0">
+                  <Pressable testID="sort-toggle" class="items-center justify-center shrink-0 px-[7px] h-[22px] border rounded-[6px]" :style="theme().field" @click="cycleSortMode()">
+                    <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().text" :text="sortByLabel()" />
+                  </Pressable>
+                </View>
+              </View>
             </View>
 
             <ScrollView class="flex-1">
@@ -1595,7 +1590,7 @@ onMount(() => {
                       />
                     </View>
                     <View class="flex-col gap-[2px] items-end">
-                      <Text class="font-bold text-[12px]" :style="theme().link" :text="formatCount(issue.count) + ' events'" />
+                      <Text class="font-bold text-[12px]" :style="theme().link" :text="countLabel(issue.count, 'event')" />
                       <Text class="text-[10px]" :style="theme().secondary" :text="formatRelativeTime(issue.lastSeen)" />
                     </View>
                   </View>
@@ -1813,7 +1808,7 @@ onMount(() => {
       <ScrollView :if="activeSection() === 'hotspots'" testID="page-hotspots" class="flex-1 min-h-0">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[10px] items-center px-[6px]">
-            <Text class="flex-1 text-[13px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().events) + ' events · ' + topErrorTypes().length + ' error types · ' + topCrashingFiles().length + ' crashing files · ' + velocityLeaders().length + ' burning'" />
+            <Text class="flex-1 text-[13px]" :style="theme().text" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
             <View class="flex-row gap-[10px] items-center pt-[4px]">
               <Pressable class="flex-row gap-[5px] items-center justify-center px-[16px] h-[34px] rounded-[7px]" :style="theme().primary" @click="activeSection.set('issues')">
                 <Icon symbol="ladybug.fill" class="h-[13px] w-[13px]" :style="theme().onPrimary" />
@@ -2125,8 +2120,8 @@ onMount(() => {
       <ScrollView :if="activeSection() === 'quotas'" testID="page-quotas" class="flex-1 min-h-0">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
-            <Text class="flex-1 font-medium text-[13px]" :style="theme().text" :text="primaryQuota().pct + '% used · ' + primaryQuota().value" />
-            <Text class="text-[12px]" :style="theme().secondary" :text="formatCount(counts().events) + ' events · ' + healthScore() + '% health · ' + refreshIntervalLabel()" />
+            <Text class="flex-1 font-medium text-[13px]" :style="theme().text" :text="primaryQuota().summary" />
+            <Text class="text-[12px]" :style="theme().secondary" :text="countLabel(counts().events, 'event') + ' · ' + healthScore() + '% health · ' + refreshIntervalLabel()" />
           </View>
           <!-- Project Quotas & Ingestion Card -->
           <View class="flex-col gap-[12px] p-[12px] border rounded-[8px]" :style="theme().card">
@@ -2139,14 +2134,14 @@ onMount(() => {
               </View>
               <Text class="text-[11px]" :style="theme().secondary" :text="profileHost()" />
             </View>
-            <Text :if="usage().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="profile() ? 'No plan quota limits reported for this workspace yet. All ' + formatCount(counts().events) + ' captured events are within allowance.' : 'Connect a BugHQ project to view plan usage meters.'" />
+            <Text :if="usage().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="profile() ? 'This workspace has no reported plan limits.' : 'Connect a BugHQ project to view plan usage meters.'" />
             <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] px-[12px] py-[10px] rounded-[8px]" :style="theme().track">
               <View class="flex-row items-center justify-between">
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="m.label" />
-                <Text class="font-semibold text-[12px]" :style="theme().good" :text="m.limit !== null ? (formatCount(m.used) + ' / ' + formatCount(m.limit)) : formatCount(m.used)" />
+                <Text class="font-semibold text-[12px]" :style="theme().good" :text="quotaSummary(m).value" />
               </View>
-              <View class="overflow-hidden h-[7px] rounded-full" :style="theme().track">
-                <View class="h-[7px] rounded-full" :style="'background-color: ' + theme().success + '; width: ' + (m.limit ? Math.min(100, Math.max(4, Math.round((m.used / m.limit) * 100))) : 20) + '%'" />
+              <View :if="quotaSummary(m).pct !== null" class="overflow-hidden h-[7px] rounded-full" :style="theme().track">
+                <View class="h-[7px] rounded-full" :style="'background-color: ' + theme().success + '; width: ' + Math.min(100, Math.max(0, quotaSummary(m).pct || 0)) + '%'" />
               </View>
             </View>
           </View>

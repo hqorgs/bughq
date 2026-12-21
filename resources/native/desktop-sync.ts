@@ -1,3 +1,5 @@
+import type { NativeDesktop } from '@stacksjs/stx/native'
+
 export interface LocalDiscoveryProfile {
   id: string
   name: string
@@ -340,28 +342,9 @@ export async function saveDesktopDiscoverySettings(input: {
   }
 }
 
-export interface NativeMenuItem {
-  id?: string
-  label?: string
-  shortcut?: string
-  icon?: string
-  separator?: boolean
-  disabled?: boolean
-  checked?: boolean
-}
-
-export interface NativeMenuDefinition {
-  title: string
-  items: NativeMenuItem[]
-}
-
-export function setNativeAppMenus(menus: NativeMenuDefinition[]): void {
-  try {
-    const fn = craftHandle()?.desktop?.setMenus
-    if (typeof fn === 'function')
-      void fn(menus)
-  }
-  catch {}
+export function setNativeAppMenus(menus: Parameters<NativeDesktop['setMenus']>[0]): void {
+  const desktop: NativeDesktop | undefined = craftHandle()?.desktop
+  void desktop?.setMenus(menus)
 }
 
 export async function copyToClipboard(text: string): Promise<boolean> {
