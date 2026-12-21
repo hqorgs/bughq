@@ -492,6 +492,7 @@ onMount(() => {
             :data-label="item.label"
             :data-keywords="item.keywords"
             :accessibilityLabel="item.label"
+            :accessibilityState="{ selected: navigation()?.pane === item.id }"
             :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
           >
             <DesktopSidebarIcon :symbol="item.icon" :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" />

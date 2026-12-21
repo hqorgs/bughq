@@ -498,9 +498,38 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(app.nodes().filter(node => node.value?.includes('⌘'))).toHaveLength(0)
           const lightBackground = app.node('workspace')?.style?.backgroundColor
 
+          // A floating project picker leaves the navigation and pane at their original coordinates.
+          const sidebarFrames = () => ['project-switcher', 'nav-overview', 'nav-issues', 'nav-quotas', 'workspace'].map(frame)
+          const resting = sidebarFrames()
+          await app.press('project-switcher')
+          await app.waitForNode('project-switcher-input')
+          expect(frame('project-switcher-panel')?.slice(0, 3)).toEqual([10, 78, 220])
+          expect(frame('project-switcher-dismiss')).toEqual([0, 0, 1180, 760])
+          expect(sidebarFrames()).toEqual(resting)
+          await app.fill('project-switcher-input', 'not-a-project')
+          await app.waitForText('No matching projects')
+          expect(sidebarFrames()).toEqual(resting)
+          await app.sendAction({ action: 'escape', window: 'main' })
+          await app.waitUntil(() => !app.node('project-switcher-panel'), 'Escape closes project picker')
+          await app.sendAction({ action: 'command', id: 'switcher', window: 'main' })
+          await app.waitForNode('project-switcher-input')
+          expect(app.node('project-switcher-input')?.value ?? '').toBe('')
+          await app.press('project-switcher-dismiss')
+          await app.waitUntil(() => !app.node('project-switcher-panel'), 'outside click closes project picker')
+          expect(sidebarFrames()).toEqual(resting)
+
           // Every section uses the same chrome, even at the minimum window size.
           await app.resize(920, 580)
           await app.waitUntil(() => frame('workspace')?.[2] === 672, 'minimum workspace width')
+          const narrow = sidebarFrames()
+          await app.press('project-switcher')
+          await app.waitForNode('project-switcher-input')
+          expect(sidebarFrames()).toEqual(narrow)
+          await app.fill('project-switcher-input', 'BugHQ E2E')
+          await app.waitForNode('switch-project-e2e-bughq')
+          await app.press('switch-project-e2e-bughq')
+          await app.waitUntil(() => !app.node('project-switcher-panel'), 'project selection dismisses picker')
+          expect(sidebarFrames()).toEqual(narrow)
           for (const section of ['issues', 'hotspots', 'observability', 'quotas', 'overview']) {
             await app.press('nav-' + section)
             await app.waitForNode('page-' + section)

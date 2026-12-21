@@ -578,7 +578,7 @@ const selectedCount = derived(() => formatCount(selectedIssue()?.count || 0))
 const selectedLastSeen = derived(() => formatRelativeTime(selectedIssue()?.lastSeen))
 
 function navigate(section: Section): void {
-  switcherOpen.set(false)
+  closeSwitcher()
   activeSection.set(section)
   if (section === 'observability')
     void refreshObservability()
@@ -836,6 +836,7 @@ async function beginConnect(): Promise<void> {
 }
 
 function openSettings(pane = 'workspaces'): void {
+  closeSwitcher()
   if (!openBugSettings(pane))
     activeSection.set('settings')
 }
@@ -863,16 +864,20 @@ async function syncAndRefresh(forceRescan = false): Promise<void> {
     issues.set([])
 }
 
+function closeSwitcher(): void {
+  switcherOpen.set(false)
+  projectSearch.set('')
+}
+
 function toggleSwitcher(): void {
+  if (switcherOpen())
+    return closeSwitcher()
   sidebarVisible.set(true)
   if (profiles().length === 0) {
     openSettings('workspaces')
     return
   }
-  const next = !switcherOpen()
-  switcherOpen.set(next)
-  if (!next)
-    projectSearch.set('')
+  switcherOpen.set(true)
 }
 
 async function copySelectedAiPrompt(): Promise<void> {
@@ -1042,8 +1047,7 @@ function chooseProfile(id: string): void {
   profile.set(picked)
   profiles.set(loadProfiles().profiles)
   selectedIssue.set(null)
-  switcherOpen.set(false)
-  projectSearch.set('')
+  closeSwitcher()
   void refresh()
 }
 
@@ -1095,7 +1099,9 @@ onMount(() => {
     hasPendingUpdate.set(Boolean(st.selfUpdating && (st.state === 'available' || st.state === 'installed')))
   })
   const stopCommands = onDesktopCommand((id) => {
-    if (id === 'settings')
+    if (id === 'escape' && switcherOpen())
+      closeSwitcher()
+    else if (id === 'settings')
       openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
     else if (id === 'refresh')
       void refresh()
@@ -1186,69 +1192,19 @@ onMount(() => {
   <DesktopLayout :style="theme().canvas">
     <DesktopSidebar :if="sidebarVisible()" testID="sidebar">
       <DesktopSidebarHeader>
-        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="sidebarVisible.set(false)" />
+        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="closeSwitcher(); sidebarVisible.set(false)" />
         <View class="flex-1" />
         <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
         <Button variant="toolbar" iconOnly title="Switch project" :symbol="commandHeld() ? 'command' : 'rectangle.stack'" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
         <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openSettings('connect')" />
       </DesktopSidebarHeader>
+      <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center shrink-0 mb-[2px] pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
+        <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
+        <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
+        <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
+      </Pressable>
       <ScrollView class="flex-1 min-h-0">
         <DesktopSidebarList>
-          <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
-            <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
-            <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
-            <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
-          </Pressable>
-          <!-- Searchable Switcher Popover Panel -->
-          <View :if="switcherOpen()" testID="project-switcher-panel" class="flex-col mt-[6px] p-[8px] border rounded-[8px]" :style="theme().card">
-            <View class="flex-row gap-[6px] items-center px-[8px] h-[30px] border rounded-[8px]" :style="theme().card">
-              <Icon symbol="magnifyingglass" class="h-[11px] w-[11px]" :style="theme().secondary" />
-              <TextInput
-                testID="project-switcher-input"
-                class="flex-1 h-[18px] text-[12px]"
-                :style="theme().text"
-                :bordered="false"
-                :autoFocus="true"
-                placeholder="Switch project..."
-                :value="projectSearch()"
-                @input="projectSearch.set(readEventText($event))"
-              />
-              <Pressable :if="projectSearch().length > 0" class="items-center justify-center h-[16px] w-[16px] rounded-[7px]" :style="theme().button" @click="projectSearch.set('')">
-                <Icon symbol="xmark" class="h-[8px] w-[8px]" :style="theme().text" />
-              </Pressable>
-            </View>
-
-            <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
-              <View class="flex-col gap-[2px]">
-                <Pressable
-                  :for="item in filteredProfiles()"
-                  :key="item.id"
-                  class="flex-row gap-[8px] items-center px-[8px] h-[30px] rounded-[7px]"
-                  :style="profile()?.id === item.id ? theme().track : theme().plain"
-                  @click="chooseProfile(item.id)"
-                >
-                  <Icon :if="profile()?.id === item.id" symbol="checkmark" class="h-[10px] w-[10px]" :style="theme().text" />
-                  <View :if="profile()?.id !== item.id" class="items-center justify-center w-[10px]">
-                    <View class="h-[5px] w-[5px] rounded-full" :style="theme().track" />
-                  </View>
-                  <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="item.name" />
-                  <Text class="font-semibold text-[9px]" :style="theme().secondary" :text="sourceLabel(item.source)" />
-                </Pressable>
-                <View :if="filteredProfiles().length === 0" class="items-center justify-center h-[34px]">
-                  <Text class="text-[11px]" :style="theme().secondary" :text="'No matching projects'" />
-                </View>
-              </View>
-            </ScrollView>
-
-            <View class="my-[6px] h-[1px]" :style="theme().track" />
-            <Pressable
-              class="flex-row gap-[6px] items-center px-[8px] h-[28px] rounded-[7px]"
-              @click="switcherOpen.set(false); projectSearch.set(''); openSettings('workspaces')"
-            >
-              <Icon symbol="gearshape" class="h-[11px] w-[11px]" :style="theme().secondary" />
-              <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Projects…'" />
-            </Pressable>
-          </View>
           <DesktopSidebarItem
             :for="item in destinations"
             :key="item.id"
@@ -2275,5 +2231,59 @@ onMount(() => {
         </View>
       </DesktopPage>
     </DesktopPane>
+    <DesktopDismissLayer :if="switcherOpen()" testID="project-switcher-dismiss" @click="closeSwitcher()" />
+    <DesktopSidebarPopover :if="switcherOpen()" testID="project-switcher-panel" :style="theme().popover">
+      <View class="flex-row gap-[6px] items-center px-[8px] h-[30px] border rounded-[8px]" :style="theme().card">
+        <Icon symbol="magnifyingglass" class="h-[11px] w-[11px]" :style="theme().secondary" />
+        <TextInput
+          testID="project-switcher-input"
+          class="flex-1 h-[18px] text-[12px]"
+          :style="theme().text"
+          :bordered="false"
+          :autoFocus="true"
+          placeholder="Switch project…"
+          :value="projectSearch()"
+          @input="projectSearch.set(readEventText($event))"
+        />
+        <Pressable :if="projectSearch().length > 0" class="items-center justify-center h-[16px] w-[16px] rounded-[7px]" :style="theme().button" @click="projectSearch.set('')">
+          <Icon symbol="xmark" class="h-[8px] w-[8px]" :style="theme().text" />
+        </Pressable>
+      </View>
+
+      <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
+        <View class="flex-col gap-[2px]">
+          <Pressable
+            :for="item in filteredProfiles()"
+            :key="item.id"
+            :testID="'switch-project-' + item.id"
+            :accessibilityLabel="item.name"
+            :accessibilityState="{ selected: profile()?.id === item.id }"
+            class="flex-row gap-[8px] items-center px-[8px] h-[30px] rounded-[7px]"
+            :style="profile()?.id === item.id ? theme().track : theme().plain"
+            @click="chooseProfile(item.id)"
+          >
+            <Icon :if="profile()?.id === item.id" symbol="checkmark" class="h-[10px] w-[10px]" :style="theme().text" />
+            <View :if="profile()?.id !== item.id" class="items-center justify-center w-[10px]">
+              <View class="h-[5px] w-[5px] rounded-full" :style="theme().track" />
+            </View>
+            <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="item.name" />
+            <Text class="font-semibold text-[9px]" :style="theme().secondary" :text="sourceLabel(item.source)" />
+          </Pressable>
+          <View :if="filteredProfiles().length === 0" class="items-center justify-center h-[34px]">
+            <Text class="text-[11px]" :style="theme().secondary" :text="'No matching projects'" />
+          </View>
+        </View>
+      </ScrollView>
+
+      <View class="my-[6px] h-[1px]" :style="theme().track" />
+      <Pressable
+        class="flex-row gap-[6px] items-center px-[8px] h-[28px] rounded-[7px]"
+        accessibilityLabel="Manage Projects"
+        @click="openSettings('workspaces')"
+      >
+        <Icon symbol="gearshape" class="h-[11px] w-[11px]" :style="theme().secondary" />
+        <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Projects…'" />
+      </Pressable>
+    </DesktopSidebarPopover>
   </DesktopLayout>
 </DesktopWindow>
