@@ -507,6 +507,7 @@ onMount(() => {
         </View>
       </ScrollView>
     </View>
+    <View testID="settings-workspace-frame" class="absolute bottom-[7px] right-[7px] top-[7px] rounded-[11px]" :style="theme().paneFrame" />
     <View testID="settings-workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 rounded-[10px]" :style="theme().pane">
       <View class="flex-row gap-[6px] items-center shrink-0 px-[10px] h-[34px]">
         <Icon symbol="gearshape" class="h-[14px] w-[14px]" :style="theme().text" />

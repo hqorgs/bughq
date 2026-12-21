@@ -34,16 +34,20 @@ function blend(color: string, opacity: number): string {
 export function desktopTheme(scheme: Scheme, id: string) {
   const p = paletteFor(scheme, id)
   const dark = scheme === 'dark'
+  const outline = { borderWidth: 1, borderColor: blend(p.content, dark ? 0.1 : 0.05) }
   return {
     ...p,
     canvas: { backgroundColor: dark ? blend(p.surfaceSubtle, 0.62) : blend(p.terminalBackground, 0.62) },
+    // Draw the outside stroke in the gutter without moving the pane's content.
+    paneFrame: { ...outline, left: 239 },
+    paneFrameFull: { ...outline, left: 0 },
     pane: {
-      borderWidth: 0.5,
+      borderWidth: 1,
       backgroundColor: blend(p.terminalBackground, dark ? 0.83 : 0.9),
       borderColor: blend(p.surfaceRaised, 0.9),
-      shadowOpacity: 0.1,
+      shadowOpacity: 0.095,
       shadowRadius: 10,
-      shadowOffset: { width: 0, height: 2 },
+      shadowOffset: { width: 0, height: -2 },
     },
     selection: {
       borderWidth: 0.5,

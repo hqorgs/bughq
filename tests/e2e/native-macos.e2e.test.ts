@@ -482,6 +482,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
           expect(frame('sidebar')).toEqual([0, 0, 240, 760])
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
+          expect(frame('workspace-frame')).toEqual([239, 7, 934, 746])
           expect(frame('workspace')).toEqual([240, 8, 932, 744])
           expect(frame('workspace-toolbar')).toEqual([240, 8, 932, 34])
           expect(app.node('issue-count')?.value).toBe('2')

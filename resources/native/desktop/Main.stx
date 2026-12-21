@@ -1279,6 +1279,7 @@ onMount(() => {
       </View>
     </View>
 
+    <View testID="workspace-frame" class="absolute bottom-[7px] right-[7px] top-[7px] rounded-[11px]" :style="sidebarVisible() ? theme().paneFrame : theme().paneFrameFull" />
     <View testID="workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 border rounded-[10px]" :style="theme().pane">
       <View testID="workspace-toolbar" class="flex-row gap-[4px] items-center shrink-0 pl-[10px] pr-[6px] h-[34px]">
         <View :if="!sidebarVisible()" class="w-[80px]" />
