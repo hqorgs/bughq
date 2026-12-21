@@ -32,6 +32,7 @@ export function desktopTheme(scheme: Scheme, id: string) {
   return {
     ...p,
     ...createDesktopTheme(scheme, p),
+    sidebarIcon: { backgroundColor: scheme === 'dark' ? '#101214' : '#ffffff' },
     card: { backgroundColor: p.controlHover, borderColor: p.strokeSubtle },
     field: { backgroundColor: p.surfaceRaised, borderColor: p.stroke, color: p.content },
     button: { backgroundColor: p.controlPressed, borderColor: p.strokeSubtle },

@@ -7,11 +7,10 @@
     </linearGradient>
     <linearGradient id="bevel" x2="0" y2="1">
       <stop stop-color="#fff" stop-opacity=".25"/>
-      <stop offset=".65" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".65" stop-color="#fff" stop-opacity=".08"/>
     </linearGradient>
   </defs>
-  <rect x=".5" y=".5" width="39" height="33" rx="10" fill="#17191b" stroke="#fff" stroke-opacity=".33"/>
-  <rect x="2" y="2" width="36" height="30" rx="8.5" fill="url(#glass)" stroke="#111315"/>
+  <rect x="2" y="2" width="36" height="30" rx="8.5" fill="url(#glass)" stroke="#000" stroke-opacity=".24"/>
   <rect x="2.5" y="2.5" width="35" height="29" rx="8" fill="none" stroke="url(#bevel)"/>
   <path d="M17 13a3 3 0 0 1 6 0 M15 15a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v4a5 5 0 0 1-10 0z M20 17v7 M12 12l3 3 M11 18h4 M12 24l3-3 M28 12l-3 3 M29 18h-4 M28 24l-3-3" fill="none" stroke="#7bea84" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

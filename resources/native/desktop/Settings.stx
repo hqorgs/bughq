@@ -494,7 +494,7 @@ onMount(() => {
           :accessibilityState="{ selected: navigation()?.pane === item.id }"
           :style="navigation()?.pane === item.id ? theme().selection : theme().plain"
         >
-          <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px]" :accessibilityHidden="true" />
+          <Image :testID="'sidebar-icon-' + item.id" :source="'bundle://sidebar/' + item.id + '.svg'" class="shrink-0 h-[17px] w-[20px] rounded-[5px]" :style="theme().sidebarIcon" :accessibilityHidden="true" />
           <DesktopSidebarLabel :style="navigation()?.pane === item.id ? theme().text : theme().sidebarText" :text="item.label" />
           <Text class="text-[11px]" :style="theme().link" :text="item.id === 'general' ? updateBadge() : ''" />
         </DesktopSidebarItem>
