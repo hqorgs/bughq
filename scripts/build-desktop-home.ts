@@ -377,6 +377,7 @@ async function main(): Promise<void> {
     runtime: launcherRuntime,
     ...(launcherRuntime === 'home-app' ? { homeAppVersion: HOME_APP_VERSION } : {}),
     webkit: false,
+    assets: assembled.bundledAssets,
     host: {
       key,
       sha256: createHash('sha256').update(readFileSync(hostBinary)).digest('hex'),

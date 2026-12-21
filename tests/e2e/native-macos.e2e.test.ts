@@ -105,6 +105,9 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
   it('produces a tiny pure-Craft + Home BugHQ.app bundle (< 15 MB, zero Bun, zero WebKit)', () => {
     expect(existsSync(E2E_APP_PATH)).toBe(true)
+    const sidebar = join(E2E_APP_PATH, 'Contents/Resources/sidebar')
+    const icons = ['overview', 'issues', 'hotspots', 'observability', 'quotas', 'workspaces', 'connect', 'discovery', 'editor-ai', 'general']
+    expect(readdirSync(sidebar).sort()).toEqual(icons.map(id => id + '.svg').sort())
     const totalMb = totalDirBytes(E2E_APP_PATH) / (1024 * 1024)
     const agentMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/BugHQ')).size / (1024 * 1024)
     const hostMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime')).size / (1024 * 1024)
@@ -482,6 +485,8 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
           expect(frame('sidebar')).toEqual([0, 0, 240, 760])
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
+          for (const id of ['overview', 'issues', 'hotspots', 'observability', 'quotas'])
+            expect(frame('sidebar-icon-' + id)?.slice(2)).toEqual([20, 17])
           const lightShadows = app.node('workspace')?.style?.boxShadow
           expect(lightShadows).toMatchObject([
             { spreadDistance: 1, blendMode: 'normal' },
@@ -730,6 +735,8 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForWindow('settings')
           await app.waitForNode('light-theme', { windowName: 'settings' })
           expect(JSON.stringify(app.nodes('settings'))).not.toContain('questionmark.square.dashed')
+          for (const id of ['workspaces', 'connect', 'discovery', 'editor-ai', 'general'])
+            expect(app.node('sidebar-icon-' + id, 'settings')?.windowFrame?.slice(2).map(Math.round)).toEqual([20, 17])
           expect(app.node('light-theme', 'settings')?.value).toBe('merino-light')
           expect(app.node('dark-theme', 'settings')?.value).toBe('abyssal-trench')
           await app.pick('light-theme', 'alpine-milk', 'settings')

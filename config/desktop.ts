@@ -44,6 +44,7 @@ const config: DesktopConfig = {
     },
     window: { width: 1180, height: 760, minWidth: 920, minHeight: 580, titlebarStyle: 'transparent', trafficLights: [18, 18] },
     icon: 'resources/desktop/icon.png',
+    assets: { sidebar: 'resources/desktop/sidebar' },
     sandbox: true,
     privacy: {
       tracking: false,
