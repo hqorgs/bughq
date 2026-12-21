@@ -30,7 +30,6 @@ import {
 import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
-import { pathToFileURL } from 'node:url'
 import {
   agentHostArguments,
   assembleMacosApp,
@@ -71,12 +70,6 @@ function formatKB(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)} KB`
 }
 
-function resolveCraftMacosEntry(): string {
-  if (process.env.CRAFT_MACOS_SRC)
-    return pathToFileURL(resolve(root, process.env.CRAFT_MACOS_SRC)).href
-  return pathToFileURL(Bun.resolveSync('craft-native/macos', root)).href
-}
-
 function resolveSlimZigJs(minimumSystemVersion: string): { source: string, library: string } | undefined {
   const arch = process.arch === 'arm64' ? 'aarch64' : 'x86_64'
   const defaultLib = join(
@@ -95,7 +88,7 @@ function resolveSlimZigJs(minimumSystemVersion: string): { source: string, libra
   return undefined
 }
 
-function hostCacheKey(entry: string, minimumSystemVersion: string, updater: boolean, testDriver: boolean, slimLib?: string): string {
+function hostCacheKey(minimumSystemVersion: string, updater: boolean, testDriver: boolean, slimLib?: string): string {
   const hash = createHash('sha256')
   hash.update(`minimumSystemVersion:${minimumSystemVersion}`)
   if (updater)
@@ -107,8 +100,10 @@ function hostCacheKey(entry: string, minimumSystemVersion: string, updater: bool
     hash.update(String(statSync(slimLib).size))
     hash.update(String(Math.floor(statSync(slimLib).mtimeMs)))
   }
-  const entryPath = entry.startsWith('file:') ? new URL(entry).pathname : entry
-  hash.update(entryPath)
+  // Include the published builder as well as the Swift templates. Upgrading
+  // Craft can change its compiler flags without changing the install path.
+  const entryPath = Bun.resolveSync('craft-native/macos', root)
+  hash.update(readFileSync(entryPath))
   const templates = join(dirname(entryPath), '../templates')
   if (existsSync(templates)) {
     for (const file of readdirSync(templates).sort())
@@ -174,11 +169,7 @@ async function main(): Promise<void> {
     if (!existsSync(file))
       throw new Error(`macos.nativeScreens: screen "${name}" is ${file}, which does not exist`)
   }
-  const { compileNativeBundle } = await (
-    process.env.STX_NATIVE_SRC
-      ? import(pathToFileURL(process.env.STX_NATIVE_SRC).href)
-      : import('@stacksjs/stx/native')
-  )
+  const { compileNativeBundle } = await import('@stacksjs/stx/native')
   const nativeBundlePath = join(work, 'native-screen.js')
   console.log('[home-desktop] Compiling STX native screens (Main, Settings)...')
   const compiled = await compileNativeBundle({
@@ -198,9 +189,8 @@ async function main(): Promise<void> {
 
   // 2. Build or reuse pure Craft AppKit host (ZERO WebKit / WebView)
   const updater = macosSelfUpdates(config, distribution)
-  const craftEntry = resolveCraftMacosEntry()
   const slimZigJs = resolveSlimZigJs(config.minimumSystemVersion)
-  const key = hostCacheKey(craftEntry, config.minimumSystemVersion, updater, testDriver, slimZigJs?.library)
+  const key = hostCacheKey(config.minimumSystemVersion, updater, testDriver, slimZigJs?.library)
   const hostDirectory = join(root, 'storage/framework/desktop/host', key)
   const hostBinary = join(hostDirectory, 'craft-native-macos')
 
@@ -208,18 +198,15 @@ async function main(): Promise<void> {
     console.log(
       `[home-desktop] Building pure Craft AppKit host (${slimZigJs ? 'slim ReleaseSmall zig-js' : 'pinned zig-js'}${updater ? ' + updater' : ''}${testDriver ? ' + testDriver' : ''})...`,
     )
-    const builder = await import(craftEntry)
+    const { buildMacOSNative, resolveZig } = await import('craft-native/macos')
     mkdirSync(hostDirectory, { recursive: true })
-    const resolvedZig = slimZigJs
-      ? (process.env.CRAFT_ZIG || (typeof builder.resolveZig === 'function' ? await builder.resolveZig() : undefined))
-      : undefined
-    await builder.buildMacOSNative({
+    await buildMacOSNative({
       outdir: hostDirectory,
       nativeBundle,
       minimumSystemVersion: config.minimumSystemVersion,
       ...(updater ? { updater: true } : {}),
       ...(testDriver ? { testDriver: true } : {}),
-      ...(slimZigJs ? { zigJS: slimZigJs, ...(resolvedZig ? { zig: resolvedZig } : {}) } : {}),
+      ...(slimZigJs ? { zigJS: slimZigJs, zig: process.env.CRAFT_ZIG || await resolveZig() } : {}),
     })
   }
   else {

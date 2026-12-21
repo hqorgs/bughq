@@ -144,7 +144,7 @@ jobs:
         if: steps.slim_zigjs_cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
-          zig_bin=$(bun -e "const m = await import('./node_modules/craft-native/dist/macos/src/index.js'); console.log(await m.resolveZig())")
+          zig_bin=$(bun -e "const m = await import('craft-native/macos'); console.log(await m.resolveZig())")
           cd "$RUNNER_TEMP/zig-js-slim"
           "$zig_bin" build home-tool-bootstrap -j2 \
             -Dtarget=aarch64-macos.13.0 \
@@ -159,7 +159,6 @@ jobs:
           APPLE_BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
           DESKTOP_DISTRIBUTION: ${{ steps.flags.outputs.has_dev_id == 'true' && 'developer-id' || 'development' }}
           DESKTOP_SIGNING_IDENTITY: ${{ steps.pantry_dev.outputs.apple-signing-identity || '' }}
-          CRAFT_MACOS_SRC: ${{ github.workspace }}/node_modules/craft-native/dist/macos/src/index.js
           CRAFT_ZIG_JS_SOURCE: ${{ runner.temp }}/zig-js-slim
         run: bun scripts/build-desktop-home.ts
 
@@ -244,7 +243,6 @@ jobs:
         if: steps.flags.outputs.has_store_signing == 'true'
         env:
           DESKTOP_DISTRIBUTION: app-store
-          CRAFT_MACOS_SRC: ${{ github.workspace }}/node_modules/craft-native/dist/macos/src/index.js
           VERSION: ${{ needs.meta.outputs.version }}
           BUILD_NUM: ${{ needs.meta.outputs.build_number }}
           APP_SIGN_ID: ${{ steps.pantry_mas.outputs.apple-signing-identity }}
@@ -336,7 +334,6 @@ jobs:
 
       - name: Build Craft native iOS project
         env:
-          CRAFT_IOS_SRC: ${{ github.workspace }}/node_modules/craft-native/dist/ios/src/index.js
           IOS_APP_VERSION: ${{ needs.meta.outputs.version }}
           IOS_BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
         run: ./buddy build:ios
