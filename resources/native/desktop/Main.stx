@@ -1182,7 +1182,7 @@ onMount(() => {
 })
 </script>
 
-<View class="flex-1 flex-row" material="sidebar" testID="bughq-main">
+<View class="flex-1 flex-row" material="header" testID="bughq-main">
   <View class="flex-1 flex-row" :style="theme().canvas">
     <View :if="sidebarVisible()" testID="sidebar" class="flex-col shrink-0 px-[10px] w-[240px]">
       <View class="flex-row items-center shrink-0 pl-[80px] pt-[4px] h-[46px]">
@@ -1279,8 +1279,7 @@ onMount(() => {
       </View>
     </View>
 
-    <View testID="workspace-frame" class="absolute bottom-[7px] right-[7px] top-[7px] rounded-[11px]" :style="sidebarVisible() ? theme().paneFrame : theme().paneFrameFull" />
-    <View testID="workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 border rounded-[10px]" :style="theme().pane">
+    <View testID="workspace" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 rounded-[10px]" :style="theme().pane">
       <View testID="workspace-toolbar" class="flex-row gap-[4px] items-center shrink-0 pl-[10px] pr-[6px] h-[34px]">
         <View :if="!sidebarVisible()" class="w-[80px]" />
         <Button :if="!sidebarVisible()" testID="show-sidebar" variant="toolbar" iconOnly title="Show sidebar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="sidebarVisible.set(true)" />

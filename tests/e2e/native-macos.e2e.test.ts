@@ -482,7 +482,16 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
           expect(frame('sidebar')).toEqual([0, 0, 240, 760])
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
-          expect(frame('workspace-frame')).toEqual([239, 7, 934, 746])
+          const lightShadows = app.node('workspace')?.style?.boxShadow
+          expect(lightShadows).toMatchObject([
+            { spreadDistance: 1 },
+            { blurRadius: 20 },
+            { inset: true, spreadDistance: 1 },
+            { inset: true, offsetX: -0.5, offsetY: -1 },
+            { inset: true, offsetX: 0.5, offsetY: 1 },
+            { inset: true },
+            { inset: true },
+          ])
           expect(frame('workspace')).toEqual([240, 8, 932, 744])
           expect(frame('workspace-toolbar')).toEqual([240, 8, 932, 34])
           expect(app.node('issue-count')?.value).toBe('2')
@@ -649,6 +658,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           app.assertAppearance('dark')
           await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor !== lightBackground, 'dark pane')
           expect(app.node('workspace')?.style?.backgroundColor).toContain('color(display-p3 0.02654 0.061685 0.10516')
+          expect(app.node('workspace')?.style?.boxShadow).not.toEqual(lightShadows)
           expect(app.node('ai-copy-prompt')?.style?.backgroundColor).toBe('color(display-p3 0.339323 0.905046 0.757475)')
           const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
           expect(statSync(shotPath).size).toBeGreaterThan(10_000)
@@ -686,6 +696,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           // Settings must open the requested pane, and changes must reach the live window.
           await app.setAppearance('light')
           await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor === lightBackground, 'restored light pane')
+          expect(app.node('workspace')?.style?.boxShadow).toEqual(lightShadows)
           await app.press('configure-sync')
           await app.waitForWindow('settings')
           await app.waitForNode('light-theme', { windowName: 'settings' })

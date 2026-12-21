@@ -21,6 +21,23 @@ describe('native desktop appearance', () => {
     }
   })
 
+  it('uses the active palette for translucent panes and clears the shadow on deselection', () => {
+    for (const scheme of ['light', 'dark'] as const) {
+      for (const { value } of themeOptions(scheme)) {
+        const theme = desktopTheme(scheme, value)
+        const fill = theme.terminalBackground.slice(0, -1)
+        expect(theme.canvas.backgroundColor.startsWith(fill)).toBe(true)
+        expect(theme.pane.backgroundColor.startsWith(fill)).toBe(true)
+        for (const { boxShadow } of [theme.pane, theme.selection]) {
+          expect(boxShadow[0]).toHaveProperty('spreadDistance')
+          expect(boxShadow.slice(-2)).toMatchObject([{ inset: true }, { inset: true }])
+          expect(boxShadow.at(-1)?.offsetY).toBe(-boxShadow.at(-2)!.offsetY)
+        }
+        expect(theme.plain.boxShadow).toEqual([])
+      }
+    }
+  })
+
   it('restores the correct default for missing, removed or incompatible themes', () => {
     expect(paletteFor('light', null).id).toBe('merino-light')
     expect(paletteFor('dark', 'missing').id).toBe('abyssal-trench')
