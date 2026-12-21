@@ -63,15 +63,28 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
   it('shows sidebar shortcuts only while Command is held', async () => {
     const source = await Bun.file(join(E2E_APP_PATH, 'Contents/Resources/native-screen.js')).text()
+    let menus: unknown
     const screen = mountNativeScreen(source, 'Main', {
       platform: 'macos',
       capabilities: ['desktop'],
-      native: () => ({}),
+      native: (module, method, args) => {
+        if (module === 'Desktop' && method === 'setMenus')
+          menus = args[0]
+        return {}
+      },
       api: () => ({}),
     })
     try {
       const hints = () => screen.texts().filter(text => text.includes('⌘')).sort()
       await screen.waitFor(() => !!screen.byTestID('nav-overview'), 'sidebar')
+      expect(menus).toMatchObject([{
+        label: 'Go',
+        items: expect.arrayContaining([
+          ...['overview', 'issues', 'hotspots', 'observability', 'quotas'].map((page, i) =>
+            expect.objectContaining({ id: 'nav-' + page, shortcut: 'cmd+' + (i + 1) })),
+          expect.objectContaining({ id: 'switcher', shortcut: 'cmd+k' }),
+        ]),
+      }])
       expect(hints()).toEqual([])
       screen.craftEvent('craftModifierKeys', { shift: true })
       await screen.settle()
@@ -503,12 +516,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(afterNarrow.length).toBe(2)
           expect(Math.abs(afterNarrow[0]! - 320)).toBeLessThan(20)
 
-          // Verify native AppKit horizontal trackpad ScrollView works when left pane is narrow
-          const toolsScroll = await app.sendAction({ action: 'scroll', target: 'issues-tools-scroll', x: 240 }) as { ok: boolean, x: number, contentWidth: number, viewportWidth: number }
-          expect(toolsScroll.ok).toBe(true)
-          expect(toolsScroll.contentWidth).toBeGreaterThan(toolsScroll.viewportWidth)
-          expect(toolsScroll.x).toBeGreaterThan(0)
-          expect((await app.sendAction({ action: 'scroll', target: 'issues-tools-scroll', x: 0 })).ok).toBe(true)
+          // All status filters and sort controls fit the narrow list. Bulk actions stay in the toolbar.
+          const statusScroll = await app.sendAction({ action: 'scroll', target: 'issues-status-scroll', x: 240 }) as { ok: boolean, x: number }
+          expect(statusScroll.ok).toBe(true)
+          expect(statusScroll.x).toBe(0)
+          const tools = frame('issues-tools')!
+          const sort = frame('sort-toggle')!
+          expect(sort[0]! + sort[2]!).toBeLessThanOrEqual(tools[0]! + tools[2]!)
+          expect(frame('copy-digest')?.[1]).toBeLessThan(42)
+          expect(frame('resolve-visible')?.[1]).toBeLessThan(42)
 
           const afterWide = await app.dragSplit('issues-split', 520)
           expect(afterWide.length).toBe(2)
