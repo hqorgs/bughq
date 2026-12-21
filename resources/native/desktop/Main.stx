@@ -1,4 +1,5 @@
 <script client>
+import { playLaunch, takeLaunch } from '../launch-intro'
 import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
 import {
   abbreviateLocalPath,
@@ -1061,6 +1062,12 @@ function disconnectProfile(id: string): void {
   else
     issues.set([])
 }
+
+const launchPhase = state(takeLaunch() ? 'start' : 'done')
+onMount(() => {
+  if (launchPhase() !== 'done')
+    return playLaunch(phase => launchPhase.set(phase))
+})
 
 onMount(() => {
   const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
@@ -2284,4 +2291,19 @@ onMount(() => {
       </Pressable>
     </DesktopSidebarPopover>
   </DesktopLayout>
+  <View
+    :if="launchPhase() !== 'done'"
+    testID="launch-intro"
+    :accessibilityHidden="true"
+    class="absolute inset-0 items-center justify-center bg-[#fff8f7] dark:bg-[#1e0e13]"
+    :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
+  >
+    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
+      <View class="items-center justify-center mr-[14px] h-[52px] w-[52px] bg-[#be353e] rounded-[14px]">
+        <Icon symbol="ladybug.fill" class="h-[29px] w-[29px] text-white" />
+      </View>
+      <Text class="font-bold text-[#151921] text-[39px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Bug'"></Text>
+      <Text class="font-bold text-[#be353e] text-[39px] tracking-[-1.3px] dark:text-[#ff888e]" :text="'HQ'"></Text>
+    </View>
+  </View>
 </DesktopWindow>

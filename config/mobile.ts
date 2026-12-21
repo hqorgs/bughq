@@ -16,6 +16,14 @@ const tabs = [
   { id: '/settings', title: 'Settings', symbol: 'gearshape.fill' },
 ]
 
+// The system launches on the same backdrop as the native wordmark.
+const launchSplash = {
+  logo: 'public/brand-mark.svg',
+  accent: '#be353e',
+  size: 82,
+  shape: 'none',
+} as const
+
 export default {
   ios: {
     appName: 'BugHQ',
@@ -32,15 +40,11 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#fcfbfb',
-    backgroundColorDark: '#0C0B0C',
+    backgroundColor: '#fff8f7',
+    backgroundColorDark: '#1e0e13',
     tintColor: '#D7585E',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#D7585E',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     orientations: ['portrait', 'portrait-upside-down', 'landscape-left', 'landscape-right'],
     urlSchemes: ['bughq'],
     privacy: {
@@ -75,14 +79,10 @@ export default {
     url: mobileUrl,
     appearance: 'system',
     darkMode: true,
-    backgroundColor: '#fcfbfb',
-    backgroundColorDark: '#0C0B0C',
+    backgroundColor: '#fff8f7',
+    backgroundColorDark: '#1e0e13',
     appIcon: 'resources/desktop/icon.png',
-    splash: {
-      accent: '#D7585E',
-      size: 96,
-      shape: 'rounded',
-    },
+    splash: launchSplash,
     urlSchemes: ['bughq'],
     capabilities: {
       haptics: true,

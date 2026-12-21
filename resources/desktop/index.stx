@@ -1,4 +1,5 @@
 <script client>
+import { showLaunchIntro } from '../../public/launch-intro.js'
 import type { BugIssue } from '../native/bug-client'
 import type { DesktopConnectFlow, DesktopProfile, DesktopUsageMeter } from './types'
 import type { DesktopUpdateStatus } from '../native/desktop-sync'
@@ -48,7 +49,7 @@ const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, last24h
 const byLevel = state<Array<{ level: string, count: number }>>([])
 const byErrorType = state<Array<{ errorType: string, count: number, events: number }>>([])
 const topCulprits = state<Array<{ culprit: string, count: number, events: number }>>([])
-const activityBuckets = state<Array<{ bucket: string, count: number }>>([])
+const activityBuckets = state<Array<{ day: string, label: string, count: number }>>([])
 const issues = state<BugIssue[]>([])
 const usage = state<DesktopUsageMeter[]>([])
 
@@ -647,6 +648,7 @@ let stopSettingsSync: (() => void) | null = null
 let stopSystemAppearance: (() => void) | null = null
 onMount(() => {
   theme.set(applyAppearance(readAppearance()))
+  showLaunchIntro(true)
   dragWindowFrom('[data-window-drag]')
   void installDesktopMenus({
     appName: 'BugHQ',

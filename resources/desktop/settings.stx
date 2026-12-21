@@ -558,7 +558,7 @@ onDestroy(() => {
             </div>
           </SettingsRow>
           <SettingsRow label="Verify & Save" description="Validate against the BugHQ API and persist locally.">
-            <Button appearance="mac" variant="primary" :loading="saving()" :loading="saving()" :disabled="saving() || !formProject().trim() || !formKey().trim()" @click="saveCredentials()">
+            <Button appearance="mac" variant="primary" :loading="saving()" :disabled="saving() || !formProject().trim() || !formKey().trim()" @click="saveCredentials()">
               {{ saving() ? 'Saving...' : 'Save Key' }}
             </Button>
           </SettingsRow>
