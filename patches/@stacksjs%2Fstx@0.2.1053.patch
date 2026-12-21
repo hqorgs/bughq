@@ -1,5 +1,5 @@
 diff --git a/dist/native/compiler/inline-style.js b/dist/native/compiler/inline-style.js
-index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f417451defd 100644
+index fe404a0e2675aa79581e3bcd2b3e1115925985cc..52b6d06e02d9c3cf771a366fc54f396737a2c209 100644
 --- a/dist/native/compiler/inline-style.js
 +++ b/dist/native/compiler/inline-style.js
 @@ -91,6 +91,7 @@ const STYLE_KEYS = new Set([
@@ -10,7 +10,7 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
    "shadowColor",
    "shadowOffset",
    "shadowOpacity",
-@@ -204,6 +205,27 @@ function finite(value) {
+@@ -204,6 +205,29 @@ function finite(value) {
    return typeof value === "number" && Number.isFinite(value);
  }
  function structuredStyle(property, value) {
@@ -19,14 +19,16 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
 +    for (const layer of value) {
 +      if (!layer || typeof layer !== "object" || Array.isArray(layer))
 +        return;
-+      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset } = layer;
-+      if (!finite(offsetX) || !finite(offsetY) || blurRadius !== void 0 && (!finite(blurRadius) || blurRadius < 0) || spreadDistance !== void 0 && !finite(spreadDistance) || color !== void 0 && (typeof color !== "string" || !color.trim()) || inset !== void 0 && typeof inset !== "boolean")
++      const { offsetX, offsetY, blurRadius, spreadDistance, color, inset, blendMode } = layer;
++      if (!finite(offsetX) || !finite(offsetY) || blurRadius !== void 0 && (!finite(blurRadius) || blurRadius < 0) || spreadDistance !== void 0 && !finite(spreadDistance) || color !== void 0 && (typeof color !== "string" || !color.trim()) || blendMode !== void 0 && blendMode !== "normal" && blendMode !== "plusDarker" && blendMode !== "plusLighter" || inset !== void 0 && typeof inset !== "boolean")
 +        return;
 +      const shadow = { offsetX, offsetY };
 +      if (blurRadius !== void 0)
 +        shadow.blurRadius = blurRadius;
 +      if (spreadDistance !== void 0)
 +        shadow.spreadDistance = spreadDistance;
++      if (blendMode !== void 0)
++        shadow.blendMode = blendMode;
 +      if (color !== void 0)
 +        shadow.color = color;
 +      if (inset !== void 0)
@@ -38,7 +40,7 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
    if (property === "shadowOffset" && value && typeof value === "object" && !Array.isArray(value)) {
      const { width, height } = value;
      return finite(width) && finite(height) ? { width, height } : void 0;
-@@ -410,7 +432,7 @@ function snapshotStructuredEntries(entries) {
+@@ -410,7 +434,7 @@ function snapshotStructuredEntries(entries) {
      if (!raw || typeof raw !== "object")
        continue;
      const property = normalizedProperty(name);
@@ -47,7 +49,7 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
        continue;
      snapshots ??= entries.slice();
      snapshots[i] = [name, structuredStyle(property, raw) ?? INVALID_STRUCTURED_STYLE];
-@@ -425,8 +447,8 @@ function cacheableValue(name, value) {
+@@ -425,8 +449,8 @@ function cacheableValue(name, value) {
    const property = normalizedProperty(name);
    if (property === "shadowOffset" && value && typeof value === "object" && !Array.isArray(value))
      return Object.values(value).every((part) => finite(part) && !Object.is(part, -0));
@@ -58,7 +60,7 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
    if ((property === "hoverStyle" || property === "pressStyle") && value && typeof value === "object" && !Array.isArray(value))
      return Object.values(value).every((part) => part == null || typeof part === "string" || typeof part === "boolean" || typeof part === "number" && finite(part) && !Object.is(part, -0));
    return !1;
-@@ -496,7 +518,7 @@ function parseEntries(entries, variables, report) {
+@@ -496,7 +520,7 @@ function parseEntries(entries, variables, report) {
          translated = void 0;
      } else if (property === "display" && value === "inline-flex")
        translated = "flex";
@@ -68,10 +70,10 @@ index fe404a0e2675aa79581e3bcd2b3e1115925985cc..1b56ec840f77e36dcf6fce0fabeb6f41
      else if (property === "gridColumn" || property === "gridRow") {
        const axis = property === "gridColumn" ? "Column" : "Row", text = typeof value === "string" ? value.trim() : String(value), spanOnly = GRID_SPAN_RE.exec(text);
 diff --git a/dist/native/compiler/ir.d.ts b/dist/native/compiler/ir.d.ts
-index b6c2b913dfe4f58f10471300b95bde212706b77e..55f68261b0381db06b085f14ad939f9bc546d798 100644
+index b6c2b913dfe4f58f10471300b95bde212706b77e..dc15108499d05cf678db8f6299320ba7bd9bb6fd 100644
 --- a/dist/native/compiler/ir.d.ts
 +++ b/dist/native/compiler/ir.d.ts
-@@ -81,6 +81,15 @@ export declare interface STXSvgGradient {
+@@ -81,6 +81,17 @@ export declare interface STXSvgGradient {
    r?: number
    stops: Array<{ offset: number; color: string; opacity: number }>
  }
@@ -80,6 +82,8 @@ index b6c2b913dfe4f58f10471300b95bde212706b77e..55f68261b0381db06b085f14ad939f9b
 +  offsetY: number
 +  blurRadius?: number
 +  spreadDistance?: number
++  /** Native macOS compositing operation, applied after clipping each shadow. */
++  blendMode?: 'normal' | 'plusDarker' | 'plusLighter'
 +  color?: string
 +  inset?: boolean
 +}
@@ -87,7 +91,7 @@ index b6c2b913dfe4f58f10471300b95bde212706b77e..55f68261b0381db06b085f14ad939f9b
  export declare interface STXStyle {
    display?: 'flex' | 'none' | 'grid'
    gridColumns?: number
-@@ -173,6 +182,7 @@ export declare interface STXStyle {
+@@ -173,6 +184,7 @@ export declare interface STXStyle {
    gradientVia?: string
    gradientTo?: string
    opacity?: number
@@ -95,3 +99,306 @@ index b6c2b913dfe4f58f10471300b95bde212706b77e..55f68261b0381db06b085f14ad939f9b
    shadowColor?: string
    shadowOffset?: { width: number; height: number }
    shadowOpacity?: number
+diff --git a/dist/native/desktop.d.ts b/dist/native/desktop.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..07981c5106cce18f3a44fe0af9a84357b1bab0b3
+--- /dev/null
++++ b/dist/native/desktop.d.ts
+@@ -0,0 +1,98 @@
++/** Opaque Display P3 or six-digit hex colors for surfaces and text. */
++export interface DesktopPalette {
++    terminalBackground: string;
++    surfaceRaised: string;
++    content: string;
++    contentSecondary: string;
++    controlHover: string;
++    controlPressed: string;
++}
++/** Shared desktop chrome. Apps own their palette storage and navigation state. */
++export declare function createDesktopTheme(scheme: 'light' | 'dark', p: DesktopPalette): {
++    canvas: {
++        backgroundColor: string;
++    };
++    pane: {
++        backgroundColor: string;
++        boxShadow: ({
++            inset: boolean;
++            offsetX: number;
++            offsetY: number;
++            spreadDistance: number;
++            blurRadius: number;
++            color: string;
++        } | {
++            offsetX: number;
++            offsetY: number;
++            spreadDistance: number;
++            color: string;
++            blendMode: "normal" | "plusDarker";
++            blurRadius?: undefined;
++            inset?: undefined;
++        } | {
++            blendMode?: undefined;
++            offsetX: number;
++            offsetY: number;
++            blurRadius: number;
++            color: string;
++            inset?: undefined;
++            spreadDistance?: undefined;
++        } | {
++            blendMode?: undefined;
++            blurRadius?: undefined;
++            inset: boolean;
++            offsetX: number;
++            offsetY: number;
++            spreadDistance: number;
++            color: string;
++        })[];
++    };
++    selection: {
++        borderWidth: number;
++        backgroundColor: string;
++        borderColor: string;
++        boxShadow: ({
++            inset: boolean;
++            offsetX: number;
++            offsetY: number;
++            spreadDistance: number;
++            blurRadius: number;
++            color: string;
++        } | {
++            blurRadius?: undefined;
++            offsetX: number;
++            offsetY: number;
++            spreadDistance: number;
++            color: string;
++        } | {
++            spreadDistance?: undefined;
++            offsetX: number;
++            offsetY: number;
++            blurRadius: number;
++            color: string;
++        })[];
++    };
++    plain: {
++        hoverStyle: {
++            backgroundColor: string;
++        };
++        pressStyle: {
++            backgroundColor: string;
++        };
++        backgroundColor: string;
++        borderColor: string;
++        boxShadow: never[];
++    };
++    text: {
++        color: string;
++    };
++    secondary: {
++        color: string;
++    };
++    sidebarText: {
++        color: string;
++    };
++    caption: {
++        color: string;
++    };
++};
+diff --git a/dist/native/desktop.js b/dist/native/desktop.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d42d1fabf5ac6ae0485c08bf571669f2d8b9abd
+--- /dev/null
++++ b/dist/native/desktop.js
+@@ -0,0 +1,50 @@
++// Keep the source gamut when blending the pane and selection over AppKit's backdrop.
++function blend(color, opacity) {
++    if (/^#[0-9a-f]{6}$/i.test(color))
++        return color + Math.round(opacity * 255).toString(16).padStart(2, '0');
++    return color.replace(/\)$/, ` / ${opacity})`);
++}
++/** Shared desktop chrome. Apps own their palette storage and navigation state. */
++export function createDesktopTheme(scheme, p) {
++    const dark = scheme === 'dark';
++    const black = (opacity) => blend('color(display-p3 0 0 0)', opacity);
++    const white = (opacity) => blend('color(display-p3 1 1 1)', opacity);
++    // Horizontal highlights extend farther into the pane than the side rim.
++    const highlights = (blurRadius, opacity, depth = 0, side = 0) => [-1, 1].map(direction => ({
++        inset: true,
++        offsetX: side ? direction * side : 0,
++        offsetY: direction * (blurRadius + depth),
++        spreadDistance: blurRadius ? -blurRadius : 0,
++        blurRadius,
++        color: white(opacity),
++    }));
++    return {
++        canvas: { backgroundColor: blend(p.terminalBackground, dark ? 0.44 : 0.14) },
++        pane: {
++            backgroundColor: blend(p.terminalBackground, dark ? 0.775 : 0.6),
++            boxShadow: [
++                { offsetX: 0, offsetY: 0, spreadDistance: 1, color: black(dark ? 0.055 : 0.045), blendMode: dark ? 'plusDarker' : 'normal' },
++                { offsetX: 0, offsetY: dark ? 4 : 2, blurRadius: dark ? 7 : 20, color: black(dark ? 0.27 : 0.105) },
++                { inset: true, offsetX: 0, offsetY: 0, spreadDistance: 1, color: white(dark ? 0.04 : 0.55) },
++                ...highlights(0, dark ? 0.04 : 0.88, 1, 0.5),
++                ...highlights(5.5, dark ? 0.215 : 1, dark ? 0 : 2.5),
++            ],
++        },
++        selection: {
++            borderWidth: 0.5,
++            backgroundColor: dark ? blend(p.content, 0.16) : blend(p.surfaceRaised, 0.54),
++            borderColor: white(dark ? 0.16 : 0.96),
++            boxShadow: [
++                { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: black(dark ? 0.01 : 0.06) },
++                { offsetX: 0, offsetY: 1, blurRadius: 9, color: black(dark ? 0.015 : 0.085) },
++                ...highlights(0, dark ? 0.12 : 0.96, 1),
++                ...highlights(5.5, dark ? 0.2 : 1, dark ? 0 : 1.5),
++            ],
++        },
++        plain: { hoverStyle: { backgroundColor: p.controlHover }, pressStyle: { backgroundColor: p.controlPressed }, backgroundColor: 'transparent', borderColor: 'transparent', boxShadow: [] },
++        text: { color: p.content },
++        secondary: { color: p.contentSecondary },
++        sidebarText: { color: blend(p.content, 0.72) },
++        caption: { color: blend(p.content, 0.54) },
++    };
++}
+diff --git a/dist/native/primitives/DesktopLayout.stx b/dist/native/primitives/DesktopLayout.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..041ac920c29f5927179590a62d4544a7288b640c
+--- /dev/null
++++ b/dist/native/primitives/DesktopLayout.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-1 flex-row {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopPage.stx b/dist/native/primitives/DesktopPage.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5b1ecb998c22007decfbf49a9741e94047c42eb
+--- /dev/null
++++ b/dist/native/primitives/DesktopPage.stx
+@@ -0,0 +1,5 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++const kind = String($props.scroll) === 'false' ? 'View' : 'ScrollView'
++</script>
++<div data-native="{{ kind }}" class="flex-1 flex-col min-h-0 {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopPane.stx b/dist/native/primitives/DesktopPane.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..dd1be5cd3161d99613e1c7805fcdcd1448685ae7
+--- /dev/null
++++ b/dist/native/primitives/DesktopPane.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="overflow-hidden flex-1 flex-col mr-[8px] my-[8px] min-w-0 rounded-[10px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopSidebar.stx b/dist/native/primitives/DesktopSidebar.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..5625d3f5bea15c1869d265a32ad416ffea6b79e1
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebar.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-col shrink-0 px-[10px] w-[240px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopSidebarFooter.stx b/dist/native/primitives/DesktopSidebarFooter.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..df836f0edd35d96f8dcd1badeacce8550fcbf563
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarFooter.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-row items-center shrink-0 h-[50px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopSidebarHeader.stx b/dist/native/primitives/DesktopSidebarHeader.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..332e5be40a0329e7ad438d3713f630db2804e8e5
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarHeader.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-row items-center shrink-0 pl-[80px] pt-[4px] h-[46px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopSidebarIcon.stx b/dist/native/primitives/DesktopSidebarIcon.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b1dbf31cd8919e8e49c4d2dba9ecf50e283ed27
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarIcon.stx
+@@ -0,0 +1,5 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++const symbol = $props.symbol ?? ''
++</script>
++<span data-native="Icon" symbol="{{ symbol }}" class="h-[17px] w-[20px] {{ classes }}"></span>
+diff --git a/dist/native/primitives/DesktopSidebarItem.stx b/dist/native/primitives/DesktopSidebarItem.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6528e54172a6c9fb3e2d362a0abcb38ce952ba0
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarItem.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="Pressable" class="flex-row gap-[6px] items-center px-[9px] h-[30px] rounded-[15px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopSidebarLabel.stx b/dist/native/primitives/DesktopSidebarLabel.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1737ecccd2c87888b8c0179ec3ddbde2124e109
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarLabel.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<span data-native="Text" class="flex-1 text-[13px] {{ classes }}"><slot /></span>
+diff --git a/dist/native/primitives/DesktopSidebarList.stx b/dist/native/primitives/DesktopSidebarList.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..f61cd590784302f3b8686132c82c0ca6564ae60a
+--- /dev/null
++++ b/dist/native/primitives/DesktopSidebarList.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-col gap-[2px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopToolbar.stx b/dist/native/primitives/DesktopToolbar.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc94dc961d4f1111e1bb6cc86bcc52748aa6c923
+--- /dev/null
++++ b/dist/native/primitives/DesktopToolbar.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" class="flex-row gap-[4px] items-center shrink-0 pl-[10px] pr-[6px] h-[34px] {{ classes }}"><slot /></div>
+diff --git a/dist/native/primitives/DesktopToolbarIcon.stx b/dist/native/primitives/DesktopToolbarIcon.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d360561ade60e3e1ad9ce4ffb742066df4b6ac0
+--- /dev/null
++++ b/dist/native/primitives/DesktopToolbarIcon.stx
+@@ -0,0 +1,5 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++const symbol = $props.symbol ?? ''
++</script>
++<span data-native="Icon" symbol="{{ symbol }}" class="h-[16px] w-[16px] {{ classes }}"></span>
+diff --git a/dist/native/primitives/DesktopToolbarTitle.stx b/dist/native/primitives/DesktopToolbarTitle.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1737ecccd2c87888b8c0179ec3ddbde2124e109
+--- /dev/null
++++ b/dist/native/primitives/DesktopToolbarTitle.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<span data-native="Text" class="flex-1 text-[13px] {{ classes }}"><slot /></span>
+diff --git a/dist/native/primitives/DesktopWindow.stx b/dist/native/primitives/DesktopWindow.stx
+new file mode 100644
+index 0000000000000000000000000000000000000000..66ec21947c03012d12cbc32d7755a88daeb5d92b
+--- /dev/null
++++ b/dist/native/primitives/DesktopWindow.stx
+@@ -0,0 +1,4 @@
++<script server>
++const classes = $props.class ?? $props.className ?? ''
++</script>
++<div data-native="View" material="header" class="flex-1 flex-row {{ classes }}"><slot /></div>
