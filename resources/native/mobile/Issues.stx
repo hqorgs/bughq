@@ -384,9 +384,14 @@ onMount(() => {
                       <BugStatusBadge kind="level" :value="issue.level" />
                       <BugStatusBadge kind="status" :value="issue.status" />
                     </view>
-                    <a class="px-2.5 py-1 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="openExternalUrl(selectedIssueUrl())">
-                      <text class="font-medium text-neutral-800 text-xs dark:text-neutral-200">Open Web</text>
-                    </a>
+                    <view class="flex-row gap-1.5 items-center">
+                      <a class="px-2.5 py-1 bg-amber-500/15 rounded-lg" @click="openExternalUrl('infrahq://deploy/' + encodeURIComponent(issue.id) + '?action=rollback')">
+                        <text class="font-semibold text-amber-700 text-xs dark:text-amber-300">Rollback in InfraHQ</text>
+                      </a>
+                      <a class="px-2.5 py-1 bg-stone-100 dark:bg-neutral-800 rounded-lg" @click="openExternalUrl(selectedIssueUrl())">
+                        <text class="font-medium text-neutral-800 text-xs dark:text-neutral-200">Open Web</text>
+                      </a>
+                    </view>
                   </view>
 
                   <view class="flex-row gap-2">
