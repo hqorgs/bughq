@@ -89,7 +89,7 @@
     "@stacksjs/stx": "0.2.1053",
     "@ts-analytics/tracking": "^0.1.17",
     "bun-plugin-stx": "0.2.1053",
-    "craft-native": "0.0.597",
+    "craft-native": "0.0.598",
     "stacks": "^0.75.883",
     "stripe": "^23.0.0"
   },
@@ -111,7 +111,6 @@
     "commit-msg": "bun x gitlint --edit .git/COMMIT_EDITMSG"
   },
   "patchedDependencies": {
-    "craft-native@0.0.597": "patches/craft-native@0.0.597.patch",
     "@stacksjs/stx@0.2.1053": "patches/@stacksjs%2Fstx@0.2.1053.patch"
   }
 }

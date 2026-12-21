@@ -10,7 +10,7 @@
         "@stacksjs/stx": "0.2.1053",
         "@ts-analytics/tracking": "^0.1.17",
         "bun-plugin-stx": "0.2.1053",
-        "craft-native": "0.0.597",
+        "craft-native": "0.0.598",
         "stacks": "^0.75.883",
         "stripe": "^23.0.0",
       },
@@ -21,7 +21,6 @@
     },
   },
   "patchedDependencies": {
-    "craft-native@0.0.597": "patches/craft-native@0.0.597.patch",
     "@stacksjs/stx@0.2.1053": "patches/@stacksjs%2Fstx@0.2.1053.patch",
   },
   "overrides": {
@@ -414,7 +413,7 @@
 
     "clone": ["clone@2.1.2", "", {}, "sha512-3Pe/CF1Nn94hyhIYpjtiLhdCoEoz0DqQ+988E9gmeEdQZlojxnOb74wctFyuwWQHzqyf9X7C7MG8juUpqBJT8w=="],
 
-    "craft-native": ["craft-native@0.0.597", "", { "bin": { "craft-sdk": "dist/cli.js" } }, "sha512-u18kse/aF7tTYcz7OvE6oMoNePD829BRmSi9/WneGHXRiCQRXoHMYCUvK5gRPebBeVH5Dt8Pxyt50cL2XGUi8A=="],
+    "craft-native": ["craft-native@0.0.598", "", { "bin": { "craft-sdk": "dist/cli.js" } }, "sha512-71QL7MJMgW936nzBvW/AgvY+h0NqcmqKXWNmKqF4QqJx/dKVJvNl0mmfY3OvnAf09QqT2j/S4KoppWQJIN6eRg=="],
 
     "cz-git": ["cz-git@1.14.0", "", {}, "sha512-QjwlXZrGWsXQkyregBHhA2qNNGB2TCuf0ovkW1Q5OLgdJDs9Tq1yahfKpSMLyqOBjVRuv1iHBTDP83zJDBlJdg=="],
 
