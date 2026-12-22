@@ -73,7 +73,19 @@ import {
   setNativeAppMenus,
   sourceLabel,
 } from '../desktop-sync'
-import { desktopTheme, selectedSidebarIconMode, selectedTheme, sidebarIconPath, sidebarIconStroke, sidebarIconTile } from './appearance'
+import {
+  desktopTheme,
+  selectedAppearanceMode,
+  selectedCompactSidebar,
+  selectedShortcutHintMode,
+  selectedSidebarIconMode,
+  selectedSidebarPosition,
+  selectedTheme,
+  selectedTintWindow,
+  sidebarIconPath,
+  sidebarIconStroke,
+  sidebarIconTile,
+} from './appearance'
 import { quotaSummary } from './quota'
 
 const destinations = [
@@ -90,10 +102,20 @@ const currentPage = derived(() => destinations.find(item => item.id === activeSe
   ?? { label: 'Settings', icon: 'gearshape' })
 const sidebarVisible = state(true)
 const commandHeld = state(false)
-const scheme = state(desktopScheme())
-const themeId = state(selectedTheme(scheme()))
+const systemScheme = state(desktopScheme())
+const appearanceMode = state(selectedAppearanceMode())
+const scheme = derived(() => (appearanceMode() === 'system' ? systemScheme() : appearanceMode()))
+const lightThemeId = state(selectedTheme('light'))
+const darkThemeId = state(selectedTheme('dark'))
+const themeId = derived(() => (scheme() === 'dark' ? darkThemeId() : lightThemeId()))
 const iconMode = state(selectedSidebarIconMode())
+const shortcutHintMode = state(selectedShortcutHintMode())
+const compactSidebar = state(selectedCompactSidebar())
+const tintWindow = state(selectedTintWindow())
+const sidebarPosition = state(selectedSidebarPosition())
+const showShortcutHints = derived(() => shortcutHintMode() === 'always' || (shortcutHintMode() === 'command' && commandHeld()))
 const theme = derived(() => desktopTheme(scheme(), themeId()))
+const canvasStyle = derived(() => (tintWindow() ? theme().canvas : { backgroundColor: scheme() === 'dark' ? '#1c1c1e' : '#f2f2f7' }))
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
 const loading = state(false)
@@ -1073,8 +1095,7 @@ onMount(() => {
 onMount(() => {
   const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
   const stopScheme = onDesktopScheme((next) => {
-    scheme.set(next)
-    themeId.set(selectedTheme(next))
+    systemScheme.set(next)
   })
   setNativeAppMenus([
     {
@@ -1158,10 +1179,22 @@ onMount(() => {
   })
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
-      if (msg.scheme === scheme() && typeof msg.id === 'string')
-        themeId.set(msg.id)
+      if (msg.scheme === 'light' && typeof msg.id === 'string')
+        lightThemeId.set(msg.id)
+      if (msg.scheme === 'dark' && typeof msg.id === 'string')
+        darkThemeId.set(msg.id)
       if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
         iconMode.set(msg.iconMode)
+      if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
+        appearanceMode.set(msg.appearanceMode)
+      if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
+        shortcutHintMode.set(msg.shortcutHintMode)
+      if (typeof msg.compactSidebar === 'boolean')
+        compactSidebar.set(msg.compactSidebar)
+      if (typeof msg.tintWindow === 'boolean')
+        tintWindow.set(msg.tintWindow)
+      if (msg.sidebarPosition === 'left' || msg.sidebarPosition === 'right')
+        sidebarPosition.set(msg.sidebarPosition)
     }
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
@@ -1201,18 +1234,18 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="bughq-main">
-  <DesktopLayout :style="theme().canvas">
+  <DesktopLayout :class="sidebarPosition() === 'right' ? 'flex-row-reverse' : ''" :style="canvasStyle()">
     <DesktopSidebar :if="sidebarVisible()" testID="sidebar">
       <DesktopSidebarHeader>
         <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="closeSwitcher(); sidebarVisible.set(false)" />
         <View class="flex-1" />
         <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
-        <Button variant="toolbar" iconOnly title="Switch project" :symbol="commandHeld() ? 'command' : 'rectangle.stack'" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
+        <Button variant="toolbar" iconOnly title="Switch project" :symbol="showShortcutHints() ? 'command' : 'rectangle.stack'" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
         <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[14px]" :style="theme().sidebarText" @click="openSettings('connect')" />
       </DesktopSidebarHeader>
       <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center shrink-0 mb-[2px] pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
         <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
-        <Text :if="commandHeld()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
+        <Text :if="showShortcutHints()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
         <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
       </Pressable>
       <DesktopSidebarList testID="sidebar-navigation" class="overflow-visible flex-1">
@@ -1220,25 +1253,26 @@ onMount(() => {
           :for="item in destinations"
           :key="item.id"
           :testID="'nav-' + item.id"
+          :class="compactSidebar() ? 'h-[26px]' : 'h-[32px]'"
           :accessibilityLabel="item.label"
           :accessibilityState="{ selected: activeSection() === item.id }"
           :style="activeSection() === item.id ? theme().selection : theme().plain"
           @click="navigate(item.id)"
         >
           <svg :testID="'sidebar-icon-' + item.id" viewBox="0 0 40 34" class="shrink-0 h-[17px] w-[20px]">
-            <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.6" stroke-width="0.9" />
-            <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme())" :fill-opacity="scheme() === 'dark' ? 0.82 : 0.9" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.45 : 0.24" stroke-width="0.85" />
-            <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.22 : 0.38" stroke-width="0.85" />
-            <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === item.id ? 1 : 0.92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <rect :if="scheme() === 'light'" x="1.25" y="1.25" width="37.5" height="31.5" rx="9.25" fill="none" stroke="#ffffff" stroke-opacity="0.72" stroke-width="0.9" />
+            <rect x="2" y="2" width="36" height="30" rx="8.5" :fill="sidebarIconTile(scheme(), themeId())" :fill-opacity="scheme() === 'dark' ? 0.86 : 0.94" stroke="#000000" :stroke-opacity="scheme() === 'dark' ? 0.5 : 0.3" stroke-width="0.85" />
+            <rect x="2.7" y="2.7" width="34.6" height="28.6" rx="7.9" fill="none" stroke="#ffffff" :stroke-opacity="scheme() === 'dark' ? 0.24 : 0.42" stroke-width="0.85" />
+            <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-opacity="activeSection() === item.id ? 1 : 0.94" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
           </svg>
           <DesktopSidebarLabel :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
-          <Text :if="commandHeld()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
-          <Text :if="!commandHeld() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
+          <Text :if="showShortcutHints()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
+          <Text :if="!showShortcutHints() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
         </DesktopSidebarItem>
       </DesktopSidebarList>
       <DesktopSidebarFooter>
-        <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'workspaces')" />
-        <Text :if="commandHeld()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
+        <Button testID="nav-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'themes')" />
+        <Text :if="showShortcutHints()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
         <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
         <View class="flex-1" />
         <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
@@ -1334,31 +1368,34 @@ onMount(() => {
           <View :if="profile()" class="flex-col gap-[12px]">
             <View class="flex-row gap-[12px] items-center px-[8px] py-[6px]">
               <View class="flex-1 flex-col gap-[4px]">
-                <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profileProject()" />
+                <Text class="font-bold text-[18px]" :style="theme().text" :numberOfLines="1" :text="profileProject()" />
                 <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="profileHost() + ' · ' + countLabel(counts().total, 'issue') + ' · ' + countLabel(counts().events, 'event')" />
               </View>
-              <Text class="font-medium text-[12px]" :style="{ color: healthColor() }" :text="healthLabel() + ' · ' + healthScore() + '% health'" />
+              <View class="flex-row items-center gap-[6px] px-[10px] h-[26px] border rounded-full" :style="theme().successTint">
+                <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: healthColor() }" />
+                <Text class="font-semibold text-[11px]" :style="{ color: healthColor() }" :text="healthLabel() + ' · ' + healthScore() + '% health'" />
+              </View>
             </View>
             <View class="flex-row gap-[8px]">
-              <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="statusFilter.set('unresolved'); navigate('issues')">
-                <Text class="text-[12px]" :style="theme().secondary" :text="'Unresolved'" />
-                <Text class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().unresolved)" />
+              <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('unresolved'); navigate('issues')">
+                <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Unresolved'" />
+                <Text class="font-bold text-[20px]" :style="counts().unresolved > 0 ? theme().alert : theme().text" :numberOfLines="1" :text="formatCount(counts().unresolved)" />
               </Pressable>
-              <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="statusFilter.set('snoozed'); navigate('issues')">
-                <Text class="text-[12px]" :style="theme().secondary" :text="'Snoozed'" />
-                <Text class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().snoozed)" />
+              <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('snoozed'); navigate('issues')">
+                <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Snoozed'" />
+                <Text class="font-bold text-[20px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().snoozed)" />
               </Pressable>
-              <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="statusFilter.set('resolved'); navigate('issues')">
-                <Text class="text-[12px]" :style="theme().secondary" :text="'Resolved'" />
-                <Text class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().resolved)" />
+              <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('resolved'); navigate('issues')">
+                <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Resolved'" />
+                <Text class="font-bold text-[20px]" :style="counts().resolved > 0 ? theme().good : theme().text" :numberOfLines="1" :text="formatCount(counts().resolved)" />
               </Pressable>
-              <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="statusFilter.set('ignored'); navigate('issues')">
-                <Text class="text-[12px]" :style="theme().secondary" :text="'Ignored'" />
-                <Text class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().ignored)" />
+              <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('ignored'); navigate('issues')">
+                <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Ignored'" />
+                <Text class="font-bold text-[20px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().ignored)" />
               </Pressable>
-              <Pressable class="flex-1 flex-col gap-[4px] p-[10px] rounded-[8px]" :style="theme().card" @click="navigate('quotas')">
-                <Text class="text-[12px]" :style="theme().secondary" :text="'Quota'" />
-                <Text testID="overview-quota" class="font-medium text-[15px]" :style="theme().text" :numberOfLines="1" :text="primaryQuota().value" />
+              <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="navigate('quotas')">
+                <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Quota'" />
+                <Text testID="overview-quota" class="font-semibold text-[16px]" :style="theme().text" :numberOfLines="1" :text="primaryQuota().value" />
               </Pressable>
             </View>
             <!-- Active Spikes / New Issues Alert Strip -->
@@ -1394,29 +1431,29 @@ onMount(() => {
             </View>
 
             <!-- Severity Breakdown Strip -->
-            <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[8px]" :style="theme().card">
+            <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[10px]" :style="theme().card">
               <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'Open by Severity'" />
               <View class="flex-row gap-[8px] items-center">
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-[7px]" :style="theme().tint" @click="filterByLevelFromOverview('fatal')">
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().dangerTint" @click="filterByLevelFromOverview('fatal')">
                   <View class="h-[6px] w-[6px] rounded-full" :style="theme().dotDanger" />
-                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().text" :text="severityBreakdown().fatal + ' Fatal'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().alert" :text="severityBreakdown().fatal + ' Fatal'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-[7px]" :style="theme().tint" @click="filterByLevelFromOverview('error')">
-                  <View class="h-[6px] w-[6px] rounded-full" :style="theme().dotWarning" />
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().dangerTint" @click="filterByLevelFromOverview('error')">
+                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: scheme() === 'dark' ? '#fb7185' : '#e11d48' }" />
                   <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().text" :text="severityBreakdown().error + ' Error'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] rounded-[7px]" :style="theme().tint" @click="filterByLevelFromOverview('warning')">
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().warningTint" @click="filterByLevelFromOverview('warning')">
                   <View class="h-[6px] w-[6px] rounded-full" :style="theme().dotWarning" />
-                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().text" :text="severityBreakdown().warning + ' Warning'" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().caution" :text="severityBreakdown().warning + ' Warning'" />
                 </Pressable>
               </View>
             </View>
 
             <!-- Recent Issues Panel -->
-            <View class="flex-col gap-[8px] p-[12px] border rounded-[8px]" :style="theme().card">
+            <View class="flex-col gap-[8px] p-[14px] border rounded-[10px]" :style="theme().card">
               <View class="flex-row items-center justify-between pb-[4px]">
                 <Text class="font-semibold text-[14px]" :style="theme().text" :text="'Recent Issues'" />
-                <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-[7px]" :style="theme().button" @click="activeSection.set('issues')">
+                <Pressable class="items-center justify-center px-[12px] h-[26px] border rounded-[7px]" :style="theme().button" @click="activeSection.set('issues')">
                   <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().text" :text="'View All'" />
                 </Pressable>
               </View>

@@ -1,12 +1,18 @@
-import type { DesktopScheme, DesktopSidebarIconMode } from '@stacksjs/stx/native/desktop'
-import { createDesktopAppearance, sidebarIconColor } from '@stacksjs/stx/native/desktop'
+import type {
+  DesktopAppearanceMode,
+  DesktopScheme,
+  DesktopShortcutHintMode,
+  DesktopSidebarIconMode,
+  DesktopSidebarPosition,
+} from '@stacksjs/stx/native/desktop'
+import { createDesktopAppearance, sidebarIconColor, sidebarIconTile as stxSidebarIconTile } from '@stacksjs/stx/native/desktop'
 import { notifyOtherWindows, readCraftStorage, writeCraftStorage } from '../desktop-sync'
 
 export type Scheme = DesktopScheme
 
 const appearance = createDesktopAppearance({
   storagePrefix: 'bughq',
-  defaults: { light: 'terracotta-noon', dark: 'oxblood-library' },
+  defaults: { light: 'ivory-gallery', dark: 'oxblood-library' },
   readStorage: readCraftStorage,
   writeStorage: writeCraftStorage,
   notifyOtherWindows,
@@ -15,15 +21,36 @@ const appearance = createDesktopAppearance({
 export const defaultThemes = appearance.defaults
 export const paletteFor = appearance.paletteFor
 export const themeOptions = appearance.themeOptions
+export const themeSwatches = appearance.themeSwatches
 export const selectedTheme = appearance.selectedTheme
 export const selectTheme = appearance.selectTheme
 export const desktopTheme = appearance.desktopTheme
 export const desktopThemeCss = appearance.cssVariables
 
+export const interfaceOptions = appearance.interfaceOptions
 export const sidebarIconModeOptions = appearance.sidebarIconModeOptions
 export const selectedSidebarIconMode = appearance.selectedSidebarIconMode
 export const selectSidebarIconMode = appearance.selectSidebarIconMode
+export const selectedAppearanceMode = appearance.selectedAppearanceMode
+export const selectAppearanceMode = appearance.selectAppearanceMode
+export const selectedExtendedPalette = appearance.selectedExtendedPalette
+export const selectExtendedPalette = appearance.selectExtendedPalette
+export const selectedShortcutHintMode = appearance.selectedShortcutHintMode
+export const selectShortcutHintMode = appearance.selectShortcutHintMode
+export const selectedTintWindow = appearance.selectedTintWindow
+export const selectTintWindow = appearance.selectTintWindow
+export const selectedCompactSidebar = appearance.selectedCompactSidebar
+export const selectCompactSidebar = appearance.selectCompactSidebar
+export const selectedSidebarPosition = appearance.selectedSidebarPosition
+export const selectSidebarPosition = appearance.selectSidebarPosition
 export const sidebarIconUri = appearance.sidebarIconUri
+
+export type {
+  DesktopAppearanceMode,
+  DesktopShortcutHintMode,
+  DesktopSidebarIconMode,
+  DesktopSidebarPosition,
+}
 
 export const SIDEBAR_ICON_PATHS: Readonly<Record<string, string>> = {
   "connect": "M21 17a5 5 0 1 1 3 2l-6 6h-5v-4l4-4z M25 13h.1",
@@ -63,6 +90,6 @@ export function sidebarIconStroke(
   return sidebarIconColor(appearance.paletteFor(scheme, themeId), mode ?? appearance.selectedSidebarIconMode())
 }
 
-export function sidebarIconTile(scheme: DesktopScheme): string {
-  return scheme === 'dark' ? '#282b30' : '#656970'
+export function sidebarIconTile(scheme: DesktopScheme, themeId?: string): string {
+  return stxSidebarIconTile(scheme, themeId ? appearance.paletteFor(scheme, themeId) : undefined)
 }
