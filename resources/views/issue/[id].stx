@@ -789,7 +789,7 @@ function copyStack() {
 
       <!-- Header -->
       <header class="mb-6">
-        <div class="card" style="border-left: 3px solid {{ levelColor(issue.level) }}; box-shadow: -7px 0 28px -16px color-mix(in srgb, {{ levelColor(issue.level) }} 70%, transparent); padding: 1.15rem 1.35rem 1.25rem">
+        <div class="p-5 card">
           <div class="flex flex-wrap gap-2 items-center mb-3">
             <span class="pill lvl lvl-{{ issue.level || 'error' }}">{{ issue.level || 'error' }}</span>
             <span class="pill st-{{ status }}">{{ status }}</span>

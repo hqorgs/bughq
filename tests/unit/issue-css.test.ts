@@ -58,15 +58,17 @@ describe('the second palette is gone', () => {
     expect(offenders).toEqual([])
   })
 
-  test('the six tokens only this page declared are in the shared palette', async () => {
+  test('the tokens only this page declared are in the shared palette', async () => {
     /*
      * Two of them were already being read by the Autofix rules in pageCss()
      * and worked only because that panel renders on the one page that happened
      * to declare them.
      */
     const css = await generate()
-    for (const token of ['--panel-2', '--border-2', '--code', '--code-bg', '--app-tint', '--app-bar'])
+    for (const token of ['--panel-2', '--border-2', '--code', '--code-bg', '--app-tint'])
       expect({ token, declared: css.includes(`${token}:`) }).toEqual({ token, declared: true })
+    expect(css).not.toContain('--app-bar')
+    expect(css).not.toMatch(/\.frame\.is-(app|crash)\s*\{[^}]*box-shadow:\s*inset/)
     expect(has(css, '--panel-2: #f6f4f5')).toBe(true)
     expect(has(css, '--panel-2: #1b1619')).toBe(true)
     expect(PREFLIGHT).toContain('var(--border-2)')

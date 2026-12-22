@@ -615,7 +615,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         :for="ln in highlightedSnippetLines()"
         :key="ln.key"
         class="flex items-start px-2 hover:bg-zinc-200/40 dark:hover:bg-zinc-800/40 cursor-pointer"
-        :class="ln.isError ? 'bg-rose-500/15 border-l-2 border-rose-500' : 'border-l-2 border-transparent'"
+        :class="ln.isError ? 'bg-rose-500/15' : ''"
         @click="openSnippetLine(ln.number)"
       >
         <span class="shrink-0 pr-3 w-10 text-[10.5px] text-right select-none" :class="ln.isError ? 'text-rose-500 font-bold' : 'text-zinc-400 dark:text-zinc-600'" :text="ln.number"></span>
