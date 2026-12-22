@@ -33,7 +33,7 @@ import { symbolicate, symbolicateJs } from '../Symbols/store'
 import { extractSentryKey, normalizeSentryEvent, normalizeSentrySession, parseSentryEnvelope } from '../Errors/sentry-envelope'
 import { bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
 import { recordIssueActivity, resolveAutoAssignee, shouldReopenForRelease } from '../Errors/workflow'
-import { ingestUrl } from '../Support/urls'
+import { appUrl, ingestUrl } from '../Support/urls'
 import {
   buildAiCliCommand,
   buildAiFixPrompt,
@@ -953,11 +953,11 @@ async function showIssuePrompt(request: any): Promise<Response> {
   const latest = latestRows?.[0] ?? null
   const projectName = projectRows?.[0]?.name ? String(projectRows[0].name) : String(issue.project_id)
 
-  let origin = ''
+  // The proxy forwards the internal API URL. Link to the public dashboard instead.
+  const origin = appUrl()
   let format = ''
   try {
     const parsed = new URL(String(request.url ?? 'https://bughq.org'))
-    origin = parsed.origin
     format = (parsed.searchParams.get('format') || '').toLowerCase()
   }
   catch {}

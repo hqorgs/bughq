@@ -1,7 +1,7 @@
 import { Action } from '@stacksjs/actions/runtime'
 import { db } from '@stacksjs/database'
-import process from 'node:process'
 import aiConfig from '../../../config/ai'
+import { approvedTarget, autofixUnavailable } from '../../Autofix/policy'
 import RunAutofix from '../../Jobs/RunAutofix'
 import { currentUser } from '../../Support/access'
 import { sameOrigin } from '../../Support/origin'
@@ -19,15 +19,11 @@ export default new Action({
     if (!user) return json({ error: 'unauthorized' }, 401)
     const access = await issueAccess(user, String(request.params?.issueId ?? ''))
     if (!access || !access.is_owner) return json({ error: 'not found' }, 404)
-    if (!aiConfig.autofix.enabled) return json({ error: 'AI Autofix is disabled.' }, 503)
+    const unavailable = autofixUnavailable(access.project_id)
+    if (unavailable) return json({ error: unavailable }, 503)
     if (!access.repository) return json({ error: 'Connect a GitHub repository in project settings first.' }, 409)
-    if (!process.env.GITHUB_TOKEN) return json({ error: 'GitHub access is not configured on the server.' }, 503)
-    if (aiConfig.default === 'openai' && !aiConfig.drivers.openai.apiKey)
-      return json({ error: 'OPENAI_API_KEY is not configured on the server.' }, 503)
-    if (aiConfig.default === 'anthropic' && !aiConfig.drivers.anthropic.apiKey)
-      return json({ error: 'ANTHROPIC_API_KEY is not configured on the server.' }, 503)
-    if ((aiConfig.default === 'gemini' || aiConfig.default === 'antigravity') && !aiConfig.drivers[aiConfig.default].apiKey)
-      return json({ error: 'GEMINI_API_KEY / ANTIGRAVITY_API_KEY is not configured on the server.' }, 503)
+    if (!approvedTarget(access.project_id, access.repository, access.repository_branch))
+      return json({ error: 'Repository or base branch is not approved for this project.' }, 403)
 
     const active = (await db.unsafe(
       `SELECT id FROM autofix_runs WHERE issue_id = $1

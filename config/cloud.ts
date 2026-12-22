@@ -30,6 +30,13 @@ const productionSmtpEnv: Record<string, string> = env.APP_ENV === 'production'
     }
   : {}
 
+// The worker and API share an explicit, default-off production switch.
+const autofixEnabled = env.APP_ENV === 'production'
+  && process.env.BUGHQ_AUTOFIX_ENABLED === 'true'
+  && !!process.env.BUGHQ_AUTOFIX_TARGET
+  && !!process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN
+  && !!process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY
+
 // ts-cloud configuration for deployment
 export const tsCloud: TsCloudConfig = {
   /**
@@ -783,8 +790,21 @@ export const tsCloud: TsCloudConfig = {
       memoryHigh: '384M',
       memoryMax: '768M',
       preStart: ['bun install'],
+      // Run long AI jobs separately from password resets. Only this site
+      // and its worker receive the deployment's Autofix credentials.
+      queues: autofixEnabled ? [
+        { connection: 'database', queue: 'autofix', processes: 1, timeout: 600, tries: 1, memory: 512, stopWaitSecs: 630 },
+      ] : [],
       env: {
         HOST: '127.0.0.1',
+        BUGHQ_AUTOFIX_ENABLED: String(autofixEnabled),
+        BUGHQ_AUTOFIX_GITHUB_TOKEN: autofixEnabled ? process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN! : '',
+        BUGHQ_AUTOFIX_OPENAI_API_KEY: autofixEnabled ? process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY! : '',
+        BUGHQ_AUTOFIX_TARGET: autofixEnabled ? process.env.BUGHQ_AUTOFIX_TARGET! : '',
+        ...(autofixEnabled && {
+          STACKS_QUEUE_RESERVATION_TTL_SEC: '720',
+          STACKS_QUEUE_SHUTDOWN_GRACE_MS: '610000',
+        }),
         ...productionSmtpEnv,
       },
     },

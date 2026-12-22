@@ -36,7 +36,7 @@ export default {
       maxTokens: Number(env.ANTHROPIC_MAX_TOKENS || 8192),
     },
     openai: {
-      apiKey: String(env.OPENAI_API_KEY || ''),
+      apiKey: String(process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY || env.OPENAI_API_KEY || ''),
       model: String(env.OPENAI_MODEL || 'gpt-4o'),
       maxTokens: Number(env.OPENAI_MAX_TOKENS || 8192),
       baseUrl: String(env.OPENAI_BASE_URL || 'https://api.openai.com/v1'),
