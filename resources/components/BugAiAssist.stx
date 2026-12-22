@@ -243,70 +243,53 @@ function markdownButtonLabel(): string {
 </script>
 
 @if($native)
-<View :if="propIssue()" class="flex-col gap-[8px] p-[12px] border rounded-[12px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
+<View :if="propIssue()" class="flex-col gap-[8px] p-[11px] border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
   <View class="flex-row gap-[8px] items-center justify-between">
     <View class="flex-row gap-[6px] items-center">
-      <Icon symbol="sparkles" class="h-[12px] w-[12px]" :style="colors()?.link ?? 'color: #7c3aed'" />
-      <Text class="font-bold text-[11px]" :style="colors()?.text ?? 'color: label'" :text="'AI ISSUE RESOLUTION'" />
+      <Icon symbol="sparkles" class="h-[12px] w-[12px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Text class="font-semibold text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'AI FIX'" />
     </View>
-    <View class="flex-row gap-[4px] items-center">
-      <Pressable class="flex-row gap-[4px] items-center justify-center px-[7px] h-[22px] border rounded-full" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="copyReport()">
-        <Icon :if="copiedKind() === 'report'" symbol="checkmark" class="h-[9px] w-[9px]" :style="colors()?.good ?? 'color: #059669'" />
-        <Icon :if="copiedKind() !== 'report'" symbol="doc.text" class="h-[9px] w-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
-        <Text class="h-[13px] font-medium text-[10px] text-center" :style="copiedKind() === 'report' ? (colors()?.good ?? 'color: #059669') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="markdownButtonLabel()" />
+    <View class="flex-row gap-[6px] items-center">
+      <Pressable testID="neon-model-cycle" class="flex-row gap-[3px] items-center justify-center px-[7px] h-[21px] rounded-full" :style="colors()?.tint ?? 'background-color: #dc262614'" @click="nextNeonModel()">
+        <Text class="h-[12px] font-semibold text-[10px] text-center" :style="colors()?.link ?? 'color: #dc2626'" :text="neonShortLabel()" />
+        <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="colors()?.link ?? 'color: #dc2626'" />
       </Pressable>
-      <Pressable :if="propIssueUrl()" class="flex-row gap-[4px] items-center justify-center px-[8px] h-[22px] rounded-full" :style="colors()?.tint ?? 'background-color: #7c3aed1a'" @click="openWebAutofix()">
-        <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #7c3aed'" />
-        <Text class="h-[13px] font-semibold text-[10px] text-center" :style="colors()?.link ?? 'color: #7c3aed'" :text="'PR Autofix'" />
+      <Pressable accessibilityLabel="Copy Markdown bug report" tooltip="Copy Markdown" class="flex-row gap-[3px] items-center justify-center px-[6px] h-[21px] rounded-[5px]" @click="copyReport()">
+        <Icon :if="copiedKind() === 'report'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
+        <Icon :if="copiedKind() !== 'report'" symbol="doc.text" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+        <Text class="h-[12px] font-medium text-[10px]" :style="copiedKind() === 'report' ? (colors()?.good ?? 'color: #059669') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="markdownButtonLabel()" />
+      </Pressable>
+      <Pressable :if="propIssueUrl()" accessibilityLabel="Open PR Autofix on web" tooltip="PR Autofix" class="flex-row gap-[3px] items-center justify-center px-[6px] h-[21px] rounded-[5px]" @click="openWebAutofix()">
+        <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #dc2626'" />
+        <Text class="h-[12px] font-semibold text-[10px]" :style="colors()?.link ?? 'color: #dc2626'" :text="'PR Autofix'" />
       </Pressable>
     </View>
   </View>
 
-  <!-- Primary AI Row: Copy Prompt + Antigravity Neon -->
-  <View class="flex-row gap-[6px]">
-    <Pressable testID="ai-copy-prompt" class="flex-1 flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" :style="colors()?.primary ?? 'background-color: #7c3aed'" @click="copyPrompt()">
-      <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
-      <Icon :if="copiedKind() !== 'prompt'" symbol="doc.on.clipboard" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
-      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="promptButtonLabel()" />
-    </Pressable>
-    <Pressable testID="ai-run-neon" class="flex-1 flex-row gap-[4px] items-center justify-center px-[10px] h-[30px] rounded-[8px]" :style="colors()?.primary ?? 'background-color: #4f46e5'" @click="runOrCopyCli('agy')">
+  <!-- Single calm action row (1 primary CTA + compact secondary tools, no duplicate IDE bar) -->
+  <View class="flex-row gap-[6px] items-center">
+    <Pressable testID="ai-run-neon" class="flex-row gap-[5px] items-center justify-center px-[12px] h-[29px] rounded-[7px]" :style="colors()?.primary ?? 'background-color: #dc2626'" @click="runOrCopyCli('agy')">
       <Icon :if="copiedKind().startsWith('agy')" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
       <Icon :if="!copiedKind().startsWith('agy')" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
       <Text class="h-[14px] font-semibold text-[11px] text-center" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="neonButtonLabel()" />
     </Pressable>
-  </View>
-
-  <!-- Secondary CLI + Neon Model Row -->
-  <View class="flex-row gap-[6px]">
-    <Pressable testID="ai-run-claude" class="flex-1 flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('claude')">
+    <Pressable testID="ai-copy-prompt" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="copyPrompt()">
+      <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
+      <Icon :if="copiedKind() !== 'prompt'" symbol="doc.on.clipboard" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind() === 'prompt' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'prompt' ? 'Copied' : 'Copy Prompt'" />
+    </Pressable>
+    <View class="flex-1" />
+    <Pressable testID="ai-run-claude" class="flex-row gap-[3px] items-center justify-center px-[9px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('claude')">
       <Icon :if="copiedKind().startsWith('claude')" symbol="checkmark" class="h-[9px] w-[9px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Icon :if="!copiedKind().startsWith('claude')" symbol="play.fill" class="h-[9px] w-[9px]" :style="colors()?.link ?? 'color: #7c3aed'" />
-      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="claudeButtonLabel()" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind().startsWith('claude') ? 'Started' : 'Claude'" />
     </Pressable>
-    <Pressable testID="ai-run-codex" class="flex-1 flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('codex')">
+    <Pressable testID="ai-run-codex" class="flex-row gap-[3px] items-center justify-center px-[9px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('codex')">
       <Icon :if="copiedKind().startsWith('codex')" symbol="checkmark" class="h-[9px] w-[9px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Icon :if="!copiedKind().startsWith('codex')" symbol="play.fill" class="h-[9px] w-[9px]" :style="colors()?.link ?? 'color: #7c3aed'" />
-      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="codexButtonLabel()" />
-    </Pressable>
-    <Pressable testID="neon-model-cycle" class="flex-row gap-[4px] items-center justify-center px-[8px] h-[27px] border rounded-[7px]" :style="colors()?.selected ?? 'border-color: #6366f155; background-color: #6366f120'" @click="nextNeonModel()">
-      <Icon symbol="cpu" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #6366f1'" />
-      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="colors()?.link ?? 'color: #6366f1'" :text="neonShortLabel()" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind().startsWith('codex') ? 'Started' : 'Codex'" />
     </Pressable>
   </View>
 
   <Text :if="launchNotice()" class="font-medium text-[10px]" :style="colors()?.good ?? 'color: #059669'" :text="launchNotice()" />
-
-  <!-- Crashing File + Quick IDE Switcher -->
-  <View :if="hasCrashingFile()" class="flex-row gap-[6px] items-center">
-    <Pressable testID="open-crashing-file" class="flex-1 flex-row gap-[6px] items-center px-[10px] h-[28px] min-w-0 border rounded-[8px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="openCrashFrame()">
-      <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #ea580c'" />
-      <Text class="flex-1 font-mono text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="'Open ' + crashingFileLabel()" />
-    </Pressable>
-    <Pressable testID="ai-editor-cycle" class="flex-row gap-[4px] items-center justify-center px-[9px] h-[28px] border rounded-[8px]" :style="colors()?.selected ?? 'border-color: #ea580c44; background-color: #ea580c14'" @click="nextEditor()">
-      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="colors()?.link ?? 'color: #ea580c'" :text="editorBadgeLabel()" />
-      <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="colors()?.link ?? 'color: #ea580c'" />
-    </Pressable>
-  </View>
 </View>
 @else
 <div :if="propIssue()" class="p-3 space-y-2.5 bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200 rounded-xl dark:border-zinc-800">
