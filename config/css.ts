@@ -58,7 +58,7 @@ interface Palette {
   discord: string
 
   /*
-   * The six /issue/:id declared for itself, in its own `:root`. They are not
+   * The tokens /issue/:id declared for itself, in its own `:root`. They are not
    * page-specific values, they were a page-specific DECLARATION SITE -- which
    * is the thing §11.2 forbids. pageCss() already reads --panel-2 and
    * --border-2 for the Autofix panel's surfaces and step dividers, and that
@@ -71,9 +71,8 @@ interface Palette {
   /** Code text and the strip it sits on, in the stack trace. */
   code: string
   codeBg: string
-  /** Application frames in a stack trace: the wash and its left bar. */
+  /** Background tint for application frames in a stack trace. */
   appTint: string
-  appBar: string
 }
 
 const light: Palette = {
@@ -94,7 +93,6 @@ const light: Palette = {
   code: '#181416',
   codeBg: '#f7f5f6',
   appTint: 'rgba(215,88,94,0.08)',
-  appBar: '#D7585E',
 }
 
 const dark: Palette = {
@@ -115,7 +113,6 @@ const dark: Palette = {
   code: '#e8e9ee',
   codeBg: '#090809',
   appTint: 'rgba(215,88,94,0.12)',
-  appBar: '#D7585E',
 }
 
 /**
@@ -181,7 +178,6 @@ function declarations(p: Palette): string {
     `--code: ${p.code}`,
     `--code-bg: ${p.codeBg}`,
     `--app-tint: ${p.appTint}`,
-    `--app-bar: ${p.appBar}`,
   ].join('; ')
 }
 
@@ -834,6 +830,10 @@ function pageCss(): string {
 .row-wrap { display: flex; padding-inline: 20px; gap: 16px; align-items: center; transition: background-color .15s ease; }
 .row-wrap:hover, .row-wrap:focus-within { background: color-mix(in srgb, var(--accent) 4%, transparent); }
 .row-link { text-decoration: none; color: inherit; }
+.issue-level { flex: none; }
+.issue-level[data-level="fatal"] { color: var(--warn); }
+.issue-level[data-level="error"] { color: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+.issue-level[data-level="warning"] { color: color-mix(in srgb, #f59e0b 58%, var(--text)); }
 .event-count { width: 64px; justify-content: flex-end; }
 .row-actions, .issue-columns .page-count { flex: none; width: 188px; }
 .row-actions {
@@ -957,9 +957,9 @@ summary::-webkit-details-marker { display: none; }
   .row-actions, .issue-columns .page-count { width: 218px; }
 }
 @media (min-width: 640px) and (max-width: 839px) {
-  .row-wrap { display: grid; grid-template-columns: 4px minmax(0, 1fr) 64px 56px 80px; row-gap: 10px; }
-  .row-actions { grid-column: 2 / -1; justify-self: end; }
-  .issue-columns > :nth-child(-n+2) { order: -2; }
+  .row-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 64px 56px 80px; row-gap: 10px; }
+  .row-actions { grid-column: 1 / -1; justify-self: end; }
+  .issue-columns > :first-child { order: -2; }
   .issue-columns .page-count { order: -1; width: auto; }
 }
 @media (max-width: 639px) {
@@ -996,15 +996,14 @@ summary::-webkit-details-marker { display: none; }
      the full content width and every action remains easy to tap. */
   .row-wrap {
     display: grid;
-    grid-template-columns: 4px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     padding-inline: 12px;
     gap: 10px;
     align-items: start;
   }
-  .issue-rail { grid-column: 1; grid-row: 1 / 3; height: 100%; min-height: 44px; }
-  .row-link { grid-column: 2 / -1; grid-row: 1; }
+  .row-link { grid-column: 1 / -1; grid-row: 1; }
   .event-count {
-    grid-column: 2;
+    grid-column: 1;
     grid-row: 2;
     align-self: center;
     justify-content: flex-start;
@@ -1012,13 +1011,13 @@ summary::-webkit-details-marker { display: none; }
     font-size: 13px;
     overflow-wrap: anywhere;
   }
-  .row-actions { grid-column: 3; grid-row: 2; }
+  .row-actions { grid-column: 2; grid-row: 2; }
   .issue-columns .events-heading { display: none; }
   .issue-columns .page-count { width: auto; }
 }
 @media (max-width: 389px) {
-  .event-count { grid-column: 2 / -1; }
-  .row-actions { grid-column: 2 / -1; grid-row: 3; justify-self: end; }
+  .event-count { grid-column: 1 / -1; }
+  .row-actions { grid-column: 1 / -1; grid-row: 3; justify-self: end; }
 }
 
 
@@ -1217,7 +1216,7 @@ html:has(.tabnav) { scroll-behavior: smooth; }
      * The page's own `:root` is gone with it. Its seven overlapping tokens
      * were the defect §11.2 names using this app as the example -- /issue/:id's
      * "same" background being a different colour from /dashboard's -- and they
-     * are the shared palette's values now. The six it alone defined moved into
+     * are the shared palette's values now. The tokens it alone defined moved into
      * that palette; two of them, --panel-2 and --border-2, were already read
      * by the Autofix rules above and worked only because the panel renders on
      * the one page that happened to declare them.
@@ -1249,12 +1248,10 @@ html:has(.tabnav) { scroll-behavior: smooth; }
 .frames { padding:.35rem; }
 .frame { display:flex; align-items:baseline; gap:.75rem; padding:.5rem .65rem; border-radius:8px; font-family: var(--mono); font-size:.8rem; line-height:1.45; }
 .frame + .frame { margin-top:1px; }
-.frame.is-app { background: var(--app-tint); box-shadow: inset 2px 0 0 var(--app-bar); }
+.frame.is-app { background: var(--app-tint); }
 .frame.is-sys { opacity:.62; }
-/* The crash frame is where the error actually happened — it gets the
-   strongest treatment on the page: warmer wash, thicker bar, accent
-   filename + location chip. */
-.frame.is-crash { background: color-mix(in srgb, var(--accent) 11%, transparent); box-shadow: inset 3px 0 0 var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 12%, transparent); }
+/* Distinguish the crash frame with a stronger tint and the location chip. */
+.frame.is-crash { background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .frame.is-crash .fr-base { color: var(--accent); }
 .frame.is-crash .fr-loc { background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-weight:600; }
 .fr-main { min-width:0; flex:1; display:flex; align-items:baseline; gap:.4rem; flex-wrap:wrap; }
@@ -1894,7 +1891,7 @@ export default {
     'tag-new': 'text-accent border-accent',
     // A row that is done. Green rather than grey because this is the one chip
     // that contradicts the row it sits on — everything else about a resolved
-    // issue (level rail, error type, event count) still reads as a live problem.
+    // issue (severity, error type, event count) still reads as a live problem.
     'tag-resolved': 'text-ok border-ok',
 
     // Square icon button — theme toggle, copy, row actions. dashboard.stx,

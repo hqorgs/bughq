@@ -35,7 +35,8 @@ describe('mobile layout contracts', () => {
     expect(dashboard).toContain('dashboard-appbar')
     expect(dashboard).toContain('dashboard-project-switcher')
     expect(dashboard).toContain('dashboard-stats')
-    expect(dashboard).toContain('issue-rail')
+    expect(dashboard).not.toContain('issue-rail')
+    expect(dashboard).toContain('levelLabel(issue.level)')
     expect(dashboard).toContain('event-count')
   })
 
@@ -43,7 +44,8 @@ describe('mobile layout contracts', () => {
     const css = await dashboardCss()
     expect(css).toMatch(/@media\s*\(max-width:\s*639px\)/)
     expect(css).toMatch(/grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto/)
-    expect(css).toMatch(/grid-template-columns:\s*4px\s+minmax\(0,\s*1fr\)\s+auto/)
+    expect(css).toMatch(/\.row-wrap\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/)
+    expect(css).toMatch(/\.row-actions\s*\{\s*grid-column:\s*2;\s*grid-row:\s*2/)
     // 44px is the touch target, and it only applies inside the phone query.
     expect(css).toMatch(/\.act\s*\{\s*width:\s*44px;\s*height:\s*44px;?\s*\}/)
   })
