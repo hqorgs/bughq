@@ -562,9 +562,6 @@ onMount(() => {
               <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyActiveKey()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
               </Pressable>
-              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="refreshDiscovery(true)">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="scanning() ? 'Scanning...' : 'Rescan'" />
-              </Pressable>
             </View>
           </SettingsRow>
           <SettingsRow
@@ -634,6 +631,16 @@ onMount(() => {
         </SettingsGroup>
 
         <SettingsGroup header="Available Projects" :footer="statusNotice() || discoveredCountLabel()">
+          <SettingsRow
+            label="Rescan Local Folders"
+            :description="statusNotice() || discoveredCountLabel()"
+            setting="rescan-projects"
+            keywords="rescan refresh scan local folders"
+          >
+            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="refreshDiscovery(true)">
+              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+            </Pressable>
+          </SettingsRow>
           <SettingsRow
             :if="profiles().length === 0"
             label="No BugHQ projects found yet"

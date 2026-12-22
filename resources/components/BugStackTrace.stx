@@ -11,6 +11,7 @@ defineClientPayload({ palette, errorType, loading, localPath, message, stack })
 <script client>
 import type { LocalCommitDiffResult, LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
 import {
+  abbreviateLocalPath,
   cyclePreferredEditor,
   fetchLocalCapabilities,
   fetchLocalCommitDiff,
@@ -107,6 +108,7 @@ const allFrames = derived(() => {
       const locSuffix = fr.line ? `:${fr.line}${fr.col ? `:${fr.col}` : ''}` : ''
       out.push({
         ...fr,
+        dir: fr.dir ? abbreviateLocalPath(fr.dir) : '',
         locSuffix,
         causeHeader: firstInGroup ? causeText : '',
         key: `${idx++}-${fr.file}-${fr.line ?? ''}`,
@@ -356,7 +358,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
   <View class="flex-row gap-[6px] items-center justify-between">
     <View class="flex-row gap-[6px] items-center">
       <Text class="font-semibold text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'STACK TRACE'" />
-      <Text :if="allFrames().length > 0" class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="appFrameCount() + ' app · ' + allFrames().length + ' total'" />
+      <Text :if="allFrames().length > 0" class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="systemFrameCount() > 0 ? (appFrameCount() + ' app · ' + allFrames().length + ' total') : (allFrames().length + (allFrames().length === 1 ? ' frame' : ' frames'))" />
     </View>
     <View class="flex-row gap-[2px] items-center">
       <Pressable :if="systemFrameCount() > 0 && !showRaw()" class="items-center justify-center px-[7px] h-[22px] rounded-[5px]" @click="showAllFrames.set(!showAllFrames())">
@@ -492,10 +494,10 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         >
           <Pressable class="flex-1 flex-col gap-[2px] min-w-0" @click="selectOrOpenFrame(fr)">
             <View class="flex-row gap-[6px] items-center">
-              <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? (colors()?.dotDanger ?? 'background-color: #D7585E') : (fr.isApp ? (colors()?.primary ?? 'background-color: #ea580c') : (colors()?.dotMuted ?? 'background-color: #71717a'))" />
-              <Text class="flex-1 font-mono font-semibold text-[11px]" :style="fr.isApp ? (colors()?.link ?? 'color: #60a5fa') : (colors()?.secondary ?? 'color: secondaryLabel')" :numberOfLines="1" :text="fr.func" />
+              <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? (colors()?.dotDanger ?? 'background-color: #D7585E') : (activeFrame()?.key === fr.key ? (colors()?.primary ?? 'background-color: #dc2626') : (colors()?.dotMuted ?? 'background-color: #71717a'))" />
+              <Text class="flex-1 font-mono font-semibold text-[11px]" :style="(fr.isCrash || activeFrame()?.key === fr.key) ? (colors()?.link ?? 'color: #dc2626') : (fr.isApp ? (colors()?.text ?? 'color: label') : (colors()?.secondary ?? 'color: secondaryLabel'))" :numberOfLines="1" :text="fr.func" />
             </View>
-            <View class="flex-row items-center min-w-0">
+            <View class="flex-row gap-[0px] items-center min-w-0">
               <Text :if="fr.dir" class="flex-1 min-w-0 font-mono text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="fr.dir" />
               <Text class="font-medium font-mono text-[10px]" :style="fr.isApp ? (colors()?.good ?? 'color: #34d399') : (colors()?.secondary ?? 'color: secondaryLabel')" :numberOfLines="1" :text="fr.base || fr.file" />
               <Text :if="fr.locSuffix" class="shrink-0 font-mono font-semibold text-[10px]" :style="colors()?.caution ?? 'color: #fb923c'" :text="fr.locSuffix" />

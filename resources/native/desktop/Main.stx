@@ -476,9 +476,9 @@ const priorityDistribution = derived(() => {
   }
   const total = Math.max(1, critical + high + medium + low)
   return [
-    { id: 'critical', label: 'Critical', count: critical, color: theme().danger, pct: Math.max(critical ? 8 : 0, Math.round((critical / total) * 100)) },
-    { id: 'high', label: 'High', count: high, color: theme().warning, pct: Math.max(high ? 8 : 0, Math.round((high / total) * 100)) },
-    { id: 'medium', label: 'Medium', count: medium, color: theme().accent, pct: Math.max(medium ? 8 : 0, Math.round((medium / total) * 100)) },
+    { id: 'critical', label: 'Critical', count: critical, color: critical > 0 ? theme().danger : theme().contentSecondary, pct: Math.max(critical ? 8 : 0, Math.round((critical / total) * 100)) },
+    { id: 'high', label: 'High', count: high, color: high > 0 ? theme().warning : theme().contentSecondary, pct: Math.max(high ? 8 : 0, Math.round((high / total) * 100)) },
+    { id: 'medium', label: 'Medium', count: medium, color: theme().contentSecondary, pct: Math.max(medium ? 8 : 0, Math.round((medium / total) * 100)) },
     { id: 'low', label: 'Low', count: low, color: theme().contentSecondary, pct: Math.max(low ? 8 : 0, Math.round((low / total) * 100)) },
   ]
 })
@@ -1276,13 +1276,8 @@ onMount(() => {
         <Text :if="showShortcutHints()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
         <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
         <View class="flex-1" />
-        <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
-        <Pressable testID="connect-browser" accessibilityLabel="Connect with browser" class="items-center justify-center h-[30px] w-[30px] rounded-[7px]" :style="theme().plain" @click="openSettings('connect')">
-          <Icon symbol="globe" class="h-[16px] w-[16px]" :style="theme().sidebarText" />
-          <View class="absolute bottom-[5px] left-[5px] items-center justify-center h-[10px] w-[10px] rounded-full" :style="theme().canvas">
-            <Icon symbol="plus.circle.fill" class="h-[8px] w-[8px]" :style="theme().sidebarText" />
-          </View>
-        </Pressable>
+        <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
+        <Button testID="connect-browser" variant="toolbar" iconOnly title="Connect with browser" symbol="globe" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings('connect')" />
       </DesktopSidebarFooter>
     </DesktopSidebar>
 
@@ -1377,23 +1372,23 @@ onMount(() => {
             <View class="flex-row gap-[8px]">
               <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('unresolved'); navigate('issues')">
                 <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Unresolved'" />
-                <Text class="font-bold text-[20px]" :style="counts().unresolved > 0 ? theme().alert : theme().text" :numberOfLines="1" :text="formatCount(counts().unresolved)" />
+                <Text class="font-bold text-[20px]" :style="counts().unresolved > 0 ? theme().alert : theme().secondary" :numberOfLines="1" :text="formatCount(counts().unresolved)" />
               </Pressable>
               <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('snoozed'); navigate('issues')">
                 <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Snoozed'" />
-                <Text class="font-bold text-[20px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().snoozed)" />
+                <Text class="font-bold text-[20px]" :style="counts().snoozed > 0 ? theme().text : theme().secondary" :numberOfLines="1" :text="formatCount(counts().snoozed)" />
               </Pressable>
               <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('resolved'); navigate('issues')">
                 <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Resolved'" />
-                <Text class="font-bold text-[20px]" :style="counts().resolved > 0 ? theme().good : theme().text" :numberOfLines="1" :text="formatCount(counts().resolved)" />
+                <Text class="font-bold text-[20px]" :style="counts().resolved > 0 ? theme().good : theme().secondary" :numberOfLines="1" :text="formatCount(counts().resolved)" />
               </Pressable>
               <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="statusFilter.set('ignored'); navigate('issues')">
                 <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Ignored'" />
-                <Text class="font-bold text-[20px]" :style="theme().text" :numberOfLines="1" :text="formatCount(counts().ignored)" />
+                <Text class="font-bold text-[20px]" :style="counts().ignored > 0 ? theme().text : theme().secondary" :numberOfLines="1" :text="formatCount(counts().ignored)" />
               </Pressable>
               <Pressable class="flex-1 flex-col gap-[4px] p-[12px] border rounded-[10px]" :style="theme().card" @click="navigate('quotas')">
                 <Text class="text-[11px] font-medium" :style="theme().secondary" :text="'Quota'" />
-                <Text testID="overview-quota" class="font-semibold text-[16px]" :style="theme().text" :numberOfLines="1" :text="primaryQuota().value" />
+                <Text testID="overview-quota" :class="primaryQuota().value === 'Unavailable' ? 'font-medium text-[15px] pt-[3px]' : 'font-semibold text-[16px] pt-[2px]'" :style="primaryQuota().value === 'Unavailable' ? theme().secondary : theme().text" :numberOfLines="1" :text="primaryQuota().value" />
               </Pressable>
             </View>
             <!-- Active Spikes / New Issues Alert Strip -->
@@ -1428,21 +1423,21 @@ onMount(() => {
               </Pressable>
             </View>
 
-            <!-- Severity Breakdown Strip -->
+            <!-- Severity Breakdown Strip (mute zero counts so real issues pop) -->
             <View :if="severityBreakdown().total > 0" class="flex-row gap-[10px] items-center justify-between px-[16px] py-[12px] border rounded-[10px]" :style="theme().card">
               <Text class="font-semibold text-[12px]" :style="theme().secondary" :text="'Open by Severity'" />
               <View class="flex-row gap-[8px] items-center">
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().dangerTint" @click="filterByLevelFromOverview('fatal')">
-                  <View class="h-[6px] w-[6px] rounded-full" :style="theme().dotDanger" />
-                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().alert" :text="severityBreakdown().fatal + ' Fatal'" />
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="severityBreakdown().fatal > 0 ? theme().dangerTint : theme().button" @click="filterByLevelFromOverview('fatal')">
+                  <View class="h-[6px] w-[6px] rounded-full" :style="severityBreakdown().fatal > 0 ? theme().dotDanger : theme().dotMuted" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="severityBreakdown().fatal > 0 ? theme().alert : theme().secondary" :text="severityBreakdown().fatal + ' Fatal'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().dangerTint" @click="filterByLevelFromOverview('error')">
-                  <View class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: scheme() === 'dark' ? '#fb7185' : '#e11d48' }" />
-                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().text" :text="severityBreakdown().error + ' Error'" />
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="severityBreakdown().error > 0 ? theme().dangerTint : theme().button" @click="filterByLevelFromOverview('error')">
+                  <View class="h-[6px] w-[6px] rounded-full" :style="severityBreakdown().error > 0 ? { backgroundColor: scheme() === 'dark' ? '#fb7185' : '#dc2626' } : theme().dotMuted" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="severityBreakdown().error > 0 ? theme().text : theme().secondary" :text="severityBreakdown().error + ' Error'" />
                 </Pressable>
-                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="theme().warningTint" @click="filterByLevelFromOverview('warning')">
-                  <View class="h-[6px] w-[6px] rounded-full" :style="theme().dotWarning" />
-                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().caution" :text="severityBreakdown().warning + ' Warning'" />
+                <Pressable class="flex-row gap-[5px] items-center justify-center px-[10px] h-[24px] border rounded-full" :style="severityBreakdown().warning > 0 ? theme().warningTint : theme().button" @click="filterByLevelFromOverview('warning')">
+                  <View class="h-[6px] w-[6px] rounded-full" :style="severityBreakdown().warning > 0 ? theme().dotWarning : theme().dotMuted" />
+                  <Text class="h-[14px] font-semibold text-[11px] text-center" :style="severityBreakdown().warning > 0 ? theme().caution : theme().secondary" :text="severityBreakdown().warning + ' Warning'" />
                 </Pressable>
               </View>
             </View>
@@ -1808,15 +1803,13 @@ onMount(() => {
       <DesktopPage :if="activeSection() === 'hotspots'" testID="page-hotspots">
         <View class="flex-col gap-[12px] pb-[18px] pt-[6px] px-[12px]">
           <View class="flex-row gap-[10px] items-center px-[6px]">
-            <Text class="flex-1 text-[13px]" :style="theme().text" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
-            <View class="flex-row gap-[10px] items-center pt-[4px]">
-              <Pressable class="flex-row gap-[5px] items-center justify-center px-[16px] h-[34px] rounded-[7px]" :style="theme().primary" @click="activeSection.set('issues')">
-                <Icon symbol="ladybug.fill" class="h-[13px] w-[13px]" :style="theme().onPrimary" />
-                <Text class="h-[15px] font-bold text-[12px] text-center" :style="theme().onPrimary" :text="'Triage Issues'" />
+            <Text class="flex-1 text-[13px]" :style="theme().secondary" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
+            <View class="flex-row gap-[6px] items-center">
+              <Pressable :if="topErrorTypes()[0]" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[26px] border rounded-[7px]" :style="theme().button" @click="filterByQuery(topErrorTypes()[0].name)">
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="theme().text" :text="'Filter Top Type'" />
               </Pressable>
-              <Pressable :if="topErrorTypes()[0]" class="flex-row gap-[5px] items-center justify-center px-[14px] h-[34px] border rounded-[7px]" :style="theme().card" @click="filterByQuery(topErrorTypes()[0].name)">
-                <Icon symbol="line.3.horizontal.decrease.circle" class="h-[13px] w-[13px]" :style="theme().text" />
-                <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().text" :text="'Filter Top Type'" />
+              <Pressable class="flex-row gap-[4px] items-center justify-center px-[11px] h-[26px] rounded-[7px]" :style="theme().primary" @click="activeSection.set('issues')">
+                <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().onPrimary" :text="'View Issues'" />
               </Pressable>
             </View>
           </View>
@@ -2021,7 +2014,7 @@ onMount(() => {
                   <Icon symbol="checkmark.shield.fill" class="h-[13px] w-[13px]" :style="theme().text" />
                 </View>
               </View>
-              <Text class="font-bold text-[22px]" :style="theme().good" :text="(observability().cronMonitors.length + observability().uptimeMonitors.length) + ' active'" />
+              <Text class="font-bold text-[22px]" :style="(observability().cronMonitors.length + observability().uptimeMonitors.length) > 0 ? theme().good : theme().secondary" :text="(observability().cronMonitors.length + observability().uptimeMonitors.length) + ' active'" />
               <Text class="text-[11px]" :style="theme().secondary" :text="observability().cronMonitors.length + ' cron · ' + observability().uptimeMonitors.length + ' uptime'" />
             </View>
             <View class="flex-1 flex-col gap-[6px] p-[16px] border rounded-[8px]" :style="theme().card">
@@ -2040,7 +2033,7 @@ onMount(() => {
           <View class="flex-row gap-[14px]">
             <View class="flex-1 flex-col gap-[10px] p-[12px] border rounded-[8px]" :style="theme().card">
               <Text class="font-semibold text-[14px]" :style="theme().text" :text="'Performance Transactions & N+1 SQL'" />
-              <Text :if="observability().transactions.length === 0" class="py-[10px] text-[12px]" :style="theme().secondary" :text="'No transactions captured yet. Instrument with window.bughq.startTransaction() or Sentry SDK tracing.'" />
+              <Text :if="observability().transactions.length === 0" class="py-[10px] text-[12px]" :style="theme().secondary" :text="'No transactions yet. Enable tracing to see P95 latency and N+1 queries.'" />
               <View :for="tx in observability().transactions" :key="tx.id" class="flex-row items-center justify-between px-[10px] py-[8px] rounded-[10px]" :style="theme().track">
                 <View class="flex-1 pr-[8px] min-w-0">
                   <Text class="font-mono font-semibold text-[12px]" :style="theme().text" :numberOfLines="1" :text="tx.name" />

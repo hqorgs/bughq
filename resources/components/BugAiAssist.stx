@@ -266,12 +266,12 @@ function markdownButtonLabel(): string {
     </View>
   </View>
 
-  <!-- Single calm action row (1 primary CTA + compact secondary tools, no duplicate IDE bar) -->
+  <!-- Single calm action row (tinted AI CTA so Resolve stays the sole solid crimson primary CTA) -->
   <View class="flex-row gap-[6px] items-center">
-    <Pressable testID="ai-run-neon" class="flex-row gap-[5px] items-center justify-center px-[12px] h-[29px] rounded-[7px]" :style="colors()?.primary ?? 'background-color: #dc2626'" @click="runOrCopyCli('agy')">
-      <Icon :if="copiedKind().startsWith('agy')" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
-      <Icon :if="!copiedKind().startsWith('agy')" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
-      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="neonButtonLabel()" />
+    <Pressable testID="ai-run-neon" class="flex-row gap-[5px] items-center justify-center px-[12px] h-[29px] border rounded-[7px]" :style="colors()?.selected ?? 'background-color: #dc262614; border-color: #dc262640'" @click="runOrCopyCli('agy')">
+      <Icon :if="copiedKind().startsWith('agy')" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.good ?? 'color: #059669'" />
+      <Icon :if="!copiedKind().startsWith('agy')" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="copiedKind().startsWith('agy') ? (colors()?.good ?? 'color: #059669') : (colors()?.link ?? 'color: #dc2626')" :text="neonButtonLabel()" />
     </Pressable>
     <Pressable testID="ai-copy-prompt" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="copyPrompt()">
       <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
