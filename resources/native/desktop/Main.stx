@@ -1571,7 +1571,7 @@ onMount(() => {
 
             <View :if="selectedIssue() && actionFeedback()" class="flex-row gap-[8px] items-center justify-between px-[16px] py-[8px] border-b" :style="theme().card">
               <Text class="flex-1 font-semibold text-[11px]" :style="theme().link" :text="actionFeedback()" />
-              <Pressable class="items-center justify-center h-[18px] w-[18px] rounded-[4px]" @click="actionFeedback.set('')">
+              <Pressable accessibilityLabel="Dismiss message" tooltip="Dismiss" class="items-center justify-center h-[18px] w-[18px] rounded-[4px]" @click="actionFeedback.set('')">
                 <Icon symbol="xmark" class="h-[9px] w-[9px]" :style="theme().link" />
               </Pressable>
             </View>
@@ -1661,11 +1661,11 @@ onMount(() => {
 
                 <!-- Event Occurrence Stepper -->
                 <View :if="selectedEvents().length > 1" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px] border rounded-[10px]" :style="theme().card">
-                  <Pressable class="items-center justify-center h-[22px] w-[24px] border rounded-[6px]" :style="theme().field" @click="stepSelectedEvent(-1)">
+                  <Pressable accessibilityLabel="Previous event" tooltip="Previous event" class="items-center justify-center h-[22px] w-[24px] border rounded-[6px]" :style="theme().field" @click="stepSelectedEvent(-1)">
                     <Icon symbol="chevron.left" class="h-[10px] w-[10px]" :style="selectedEventIndex() === 0 ? theme().secondary : theme().text" />
                   </Pressable>
                   <Text class="flex-1 font-medium text-[11px] text-center" :style="theme().text" :numberOfLines="1" :text="'Event ' + (selectedEventIndex() + 1) + ' of ' + selectedEvents().length + (latestSelectedEvent()?.environment ? (' · ' + latestSelectedEvent()?.environment) : '') + (latestSelectedEvent()?.timestamp ? (' · ' + formatRelativeTime(latestSelectedEvent()?.timestamp)) : '')" />
-                  <Pressable class="items-center justify-center h-[22px] w-[24px] border rounded-[6px]" :style="theme().field" @click="stepSelectedEvent(1)">
+                  <Pressable accessibilityLabel="Next event" tooltip="Next event" class="items-center justify-center h-[22px] w-[24px] border rounded-[6px]" :style="theme().field" @click="stepSelectedEvent(1)">
                     <Icon symbol="chevron.right" class="h-[10px] w-[10px]" :style="selectedEventIndex() >= selectedEvents().length - 1 ? theme().secondary : theme().text" />
                   </Pressable>
                 </View>
