@@ -1234,7 +1234,9 @@ onMount(() => {
         <Button variant="toolbar" iconOnly title="Manage projects" symbol="rectangle.stack.badge.plus" class="h-[30px] w-[30px] text-[16px]" :style="theme().sidebarText" @click="openSettings('workspaces')" />
         <Pressable testID="connect-browser" accessibilityLabel="Connect with browser" class="items-center justify-center h-[30px] w-[30px] rounded-[7px]" :style="theme().plain" @click="openSettings('connect')">
           <Icon symbol="globe" class="h-[16px] w-[16px]" :style="theme().sidebarText" />
-          <Icon symbol="plus.circle.fill" class="absolute bottom-[6px] left-[6px] h-[8px] w-[8px]" :style="theme().sidebarText" />
+          <View class="absolute bottom-[5px] left-[5px] items-center justify-center h-[10px] w-[10px] rounded-full" :style="theme().canvas">
+            <Icon symbol="plus.circle.fill" class="h-[8px] w-[8px]" :style="theme().sidebarText" />
+          </View>
         </Pressable>
       </DesktopSidebarFooter>
     </DesktopSidebar>
