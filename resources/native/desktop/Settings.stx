@@ -53,12 +53,17 @@ import {
   sourceLabel,
 } from '../desktop-sync'
 
-import { desktopTheme, selectedTheme, selectTheme, themeOptions } from './appearance'
+import { desktopTheme, selectedTheme, selectedSidebarIconMode,
+  selectSidebarIconMode,
+  selectTheme,
+  sidebarIconModeOptions, themeOptions } from './appearance'
 
 const lightThemes = themeOptions('light')
 const darkThemes = themeOptions('dark')
 const lightId = state(selectedTheme('light'))
 const darkId = state(selectedTheme('dark'))
+const iconMode = state(selectedSidebarIconMode())
+const iconModeOptions = sidebarIconModeOptions
 const scheme = state(desktopScheme())
 const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
 
@@ -827,6 +832,9 @@ onMount(() => {
           <SettingsRow label="Dark theme" symbol="moon" setting="dark-theme" keywords="appearance colors">
             <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="h-[26px] w-[180px]" :options="darkThemes" :value="darkId()" @change="darkId.set(selectTheme('dark', readEventText($event)))" />
           </SettingsRow>
+      <SettingsRow label="Sidebar icons" symbol="square.grid.2x2" tone="grey" setting="sidebar-icon-mode" keywords="icons color green monochrome rex theme sidebar">
+        <Picker testID="sidebar-icon-mode" accessibilityLabel="Sidebar icons" class="h-[26px] w-[180px]" :options="iconModeOptions" :value="iconMode()" @change="iconMode.set(selectSidebarIconMode(readEventText($event)))" />
+      </SettingsRow>
         </SettingsGroup>
         <SettingsGroup header="Sync & Startup">
           <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
