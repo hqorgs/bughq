@@ -2680,12 +2680,11 @@ onMount(() => {
   >
     <View
       :if="launchExit() === 0"
-      class="relative h-[84px]"
-      :style="{ width: LAUNCH_STAGE_WIDTH }"
+      class="relative w-[248px] h-[84px]"
     >
-      <!-- Static 5-glyph wordmark (no :if/:for) so [AppIcon] BugHQ always renders together on frame 0 -->
+      <!-- Static 5-glyph wordmark with fixed dimensions (no :if/:for/auto-width) so [AppIcon] BugHQ always renders together on frame 0 -->
       <View
-        class="absolute left-[86px] top-0 flex-row items-center h-[84px]"
+        class="absolute left-[86px] top-0 flex-row items-center w-[162px] h-[84px]"
         :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
       >
         <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[0]">B</Text>
