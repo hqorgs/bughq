@@ -1137,12 +1137,13 @@ const LAUNCH_ICON_START_X = 0
 const LAUNCH_ICON_END_X = (LAUNCH_STAGE_WIDTH - LAUNCH_ICON_SIZE) / 2 // 88px (dead center)
 const LAUNCH_WORDMARK_START_X = 86
 const LAUNCH_WORDMARK_DRIFT_X = 76 // wordmark glides gently left while icon sweeps right over it
+// Exact CoreText glyph positions for SF Pro Bold 40pt, kern -1.0 (matches launch-lockup.png subpixel-for-subpixel)
 const LAUNCH_GLYPHS = [
-  { char: 'B', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 15 },
-  { char: 'u', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 41 },
-  { char: 'g', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 67 },
-  { char: 'H', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, cx: 98 },
-  { char: 'Q', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, cx: 131 },
+  { char: 'B', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, x: 0, cx: 12.73 },
+  { char: 'u', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, x: 25.5, cx: 36.66 },
+  { char: 'g', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, x: 47.9, cx: 59.41 },
+  { char: 'H', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, x: 71, cx: 85.23 },
+  { char: 'Q', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, x: 99.5, cx: 114.49 },
 ] as const
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -1169,25 +1170,25 @@ const launchGlyphStyles = derived(() => {
   const iconCenter = launchIconLeft() + LAUNCH_ICON_SIZE / 2
   const wordLeft = launchWordmarkLeft()
   const sweepRamp = smoothstep(0.0, 0.22, p)
-  const finalCutoff = 1 - smoothstep(0.80, 0.99, p)
-  const wakeGlobalFade = 1 - smoothstep(0.45, 0.88, p)
+  const finalCutoff = 1 - smoothstep(0.76, 0.98, p)
+  // Velvety overall fade matching Polymarket's 8:42 frame (no harsh bright letters sticking out while others vanish)
+  const globalMist = 1 - smoothstep(0.10, 0.85, p) * 0.56
+  const wakeGlobalFade = 1 - smoothstep(0.42, 0.85, p)
   return LAUNCH_GLYPHS.map((g) => {
     const letterX = wordLeft + g.cx
     const delta = letterX - iconCenter
-    // Polymarket left-to-right gradient during the sweep:
-    // letters near/behind the icon are muted & dim; brightness and crispness ramp UP toward the right.
     if (delta < 0) {
-      const wake = Math.max(0, 0.24 * (1 + delta / 56)) * wakeGlobalFade
+      const wake = Math.max(0, 0.20 * (1 + delta / 52)) * wakeGlobalFade
       return {
-        color: mixHex(g.base, g.muted, 0.85 * sweepRamp),
+        color: mixHex(g.base, g.muted, 0.88 * sweepRamp),
         opacity: Math.round(Math.max(0, wake * finalCutoff) * 100) / 100,
       }
     }
-    const rightProgress = Math.max(0, Math.min(1, delta / 118))
-    const tintAmt = (1 - smoothstep(0.05, 0.92, rightProgress)) * sweepRamp
-    const gradOpacity = 1 - (1 - (0.28 + 0.72 * rightProgress)) * sweepRamp
+    const rightProgress = Math.max(0, Math.min(1, delta / 112))
+    const tintAmt = (0.28 + (1 - smoothstep(0.05, 0.90, rightProgress)) * 0.62) * sweepRamp
+    const gradOpacity = (1 - (1 - (0.30 + 0.70 * rightProgress)) * sweepRamp) * globalMist
     return {
-      color: mixHex(g.base, g.muted, tintAmt * 0.78),
+      color: mixHex(g.base, g.muted, tintAmt * 0.82),
       opacity: Math.round(Math.max(0, Math.min(1, gradOpacity * finalCutoff)) * 100) / 100,
     }
   })
@@ -2701,16 +2702,26 @@ onMount(() => {
       class="hidden opacity-0 relative w-[248px] h-[84px]"
       :style="launchSweepStyle()"
     >
-      <!-- Static 5-glyph wordmark with fixed dimensions -->
+      <!-- Subpixel-exact CoreText glyph placement via View wrappers (Craft ignores position:absolute on bare Text) -->
       <View
-        class="absolute left-[86px] top-0 flex-row items-center w-[162px] h-[84px]"
+        class="absolute left-[86px] top-0 w-[162px] h-[84px]"
         :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
       >
-        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[0]">B</Text>
-        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[1]">u</Text>
-        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[2]">g</Text>
-        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[3]">H</Text>
-        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[4]">Q</Text>
+        <View class="absolute left-0 top-0 justify-center h-[84px]" :style="{ left: 0 }">
+          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[0]">B</Text>
+        </View>
+        <View class="absolute left-[25.5px] top-0 justify-center h-[84px]" :style="{ left: 25.5 }">
+          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[1]">u</Text>
+        </View>
+        <View class="absolute left-[47.9px] top-0 justify-center h-[84px]" :style="{ left: 47.9 }">
+          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[2]">g</Text>
+        </View>
+        <View class="absolute left-[71px] top-0 justify-center h-[84px]" :style="{ left: 71 }">
+          <Text class="font-bold text-[#ff7b82] text-[40px]" :style="launchGlyphStyles()[3]">H</Text>
+        </View>
+        <View class="absolute left-[99.5px] top-0 justify-center h-[84px]" :style="{ left: 99.5 }">
+          <Text class="font-bold text-[#ff7b82] text-[40px]" :style="launchGlyphStyles()[4]">Q</Text>
+        </View>
       </View>
       <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
       <View
