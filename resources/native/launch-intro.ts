@@ -63,7 +63,7 @@ export function playLaunch(
   const collapseMs = options.collapseMs ?? 660
   const minMs = Math.max(holdFullMs + collapseMs + 180, options.minDurationMs ?? 1800)
   const maxMs = Math.max(minMs, options.maxDurationMs ?? 2600)
-  const fadeMs = reduced ? 140 : 320
+  const fadeMs = reduced ? 140 : 390
   const startedAt = Date.now()
   let cancelled = false
   let fading = false

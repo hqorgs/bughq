@@ -1243,6 +1243,16 @@ const launchSplashBg = derived(() => {
 // Exit zoom-dissolve: full-viewport centered flex layer expands symmetrically on all 4 sides (72 -> 116px).
 const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
 const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
+// Keep dashboard hidden until the splash overlay is solidly painted & holding on the centered icon
+// (prevents any brief 1–2 frame flash of the app before the splash appears on cold launch).
+const dashboardShellStyle = derived(() => {
+  const phase = launchPhase()
+  const hidden = phase === 'full' || phase === 'collapse'
+  return {
+    ...canvasStyle(),
+    opacity: hidden ? 0 : 1,
+  }
+})
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -1422,7 +1432,7 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="bughq-main">
-  <DesktopLayout :class="sidebarPosition() === 'right' ? 'flex-row-reverse' : ''" :style="canvasStyle()">
+  <DesktopLayout :class="sidebarPosition() === 'right' ? 'flex-row-reverse' : ''" :style="dashboardShellStyle()">
     <DesktopSidebar :if="sidebarVisible()" testID="sidebar">
       <DesktopSidebarHeader>
         <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="closeSwitcher(); sidebarVisible.set(false)" />
@@ -2666,8 +2676,8 @@ onMount(() => {
     :if="launchPhase() !== 'done'"
     testID="launch-intro"
     :accessibilityHidden="true"
-    class="absolute inset-0 items-center justify-center"
-    :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity() }"
+    class="absolute inset-0 items-center justify-center bg-[#3e0e14]"
+    :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity(), zIndex: 9999 }"
   >
     <View
       :if="launchExit() === 0"
