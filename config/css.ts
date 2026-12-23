@@ -662,6 +662,50 @@ function pageCss(): string {
   .proj-pop-foot a:hover { background: var(--panel-2); color: var(--text); }
   .proj-pop-foot i { width: 15px; height: 15px; }
 
+  /* Issue page (design G): hero, a 24-hour strip, then the trace beside the
+     event's context. The bar, the page and the footer share one column with
+     the dashboard, so moving between the two pages keeps every edge still. */
+  a.proj-trigger { text-decoration: none; }
+  .issue-hero { margin-bottom: 22px; }
+  .issue-trail { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; color: var(--text-3); font-size: 13px; }
+  .issue-trail a { color: var(--text-2); text-decoration: none; }
+  .issue-trail a:hover { color: var(--text); }
+  .issue-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .issue-chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text-2); font-size: 11px; }
+  .issue-seen { color: var(--text-3); font-size: 12px; }
+  .issue-title { margin: 0; font-size: clamp(1.45rem, 1.1rem + 1.2vw, 1.95rem); font-weight: 700; line-height: 1.2; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .issue-culprit { margin: 8px 0 0; overflow: hidden; color: var(--text-3); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+  .issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
+  .issue-ai { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; min-height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+  .issue-ai:hover { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  .issue-ai i { width: 16px; height: 16px; }
+  .issue-note { margin: 10px 0 0; color: var(--text-2); font-size: 12px; }
+  .issue-strip { display: grid; grid-template-columns: minmax(0, 2fr) repeat(4, minmax(0, 1fr)); margin-bottom: 22px; overflow: hidden; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); }
+  .issue-strip > div { min-width: 0; padding: 16px 20px; }
+  .issue-strip > div + div { border-left: 1px solid var(--border-2); }
+  .issue-strip-cap { display: flex; justify-content: space-between; gap: 10px; color: var(--text-3); font-size: 12px; }
+  .issue-strip-cap span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .issue-spark { height: 44px; margin-top: 12px; }
+  .issue-strip-value { margin: 8px 0 4px; font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; overflow-wrap: anywhere; }
+  .issue-autofix { scroll-margin-top: 16px; }
+  .issue-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
+  .issue-grid > div, .issue-grid > aside { display: grid; grid-auto-rows: min-content; gap: 20px; min-width: 0; }
+  .issue-card { overflow: hidden; border-radius: 14px; border: 1px solid var(--border); background: var(--panel); }
+  .issue-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 12px 14px 14px; list-style: none; }
+  .issue-tag { display: inline-flex; max-width: 100%; overflow: hidden; border-radius: 8px; border: 1px solid var(--border); font-size: 12px; }
+  .issue-tag-k { flex: none; padding: 3px 8px; background: var(--panel-2); color: var(--text-3); }
+  .issue-tag-v { min-width: 0; padding: 3px 8px; overflow: hidden; color: var(--text); text-overflow: ellipsis; white-space: nowrap; }
+  @media (min-width: 1024px) {
+    .issue-grid { grid-template-columns: minmax(0, 1fr) 21rem; }
+  }
+  @media (max-width: 899px) {
+    .issue-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .issue-strip-chart { grid-column: 1 / -1; }
+    .issue-strip > div + div { border-left: 0; border-top: 1px solid var(--border-2); }
+    .issue-strip > div:nth-child(odd):not(:first-child) { border-left: 1px solid var(--border-2); }
+    .issue-ai { margin-left: 0; }
+  }
+
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
   .page-title { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
   .page-sub { margin: 6px 0 0; color: var(--text-2); font-size: 15px; }
@@ -2282,15 +2326,10 @@ export default {
     'border-b',
     'border-line',
     'border-t',
-    'font-extrabold',
-    'grid-cols-[minmax(0,1fr)]',
     'h-[.6rem]',
     'justify-between',
-    'leading-[1.15]',
-    'max-w-[78rem]',
     'p-2',
     'shadow-none',
-    'text-[1.7rem]',
     'bg-[color-mix(in_srgb,var(--accent)_14%,var(--panel))]',
     'text-accent',
     '!text-[var(--warn)]',
