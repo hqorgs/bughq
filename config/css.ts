@@ -666,6 +666,10 @@ function pageCss(): string {
      event's context. The bar, the page and the footer share one column with
      the dashboard, so moving between the two pages keeps every edge still. */
   a.proj-trigger { text-decoration: none; }
+  /* Account page photo picker: a label around a visually hidden file input. */
+  .avatar-pick { display: inline-flex; align-items: center; gap: 7px; }
+  .avatar-pick:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .avatar-pick[aria-busy="true"] { opacity: 0.6; cursor: progress; }
   .issue-hero { margin-bottom: 22px; }
   .issue-trail { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; color: var(--text-3); font-size: 13px; }
   .issue-trail a { color: var(--text-2); text-decoration: none; }

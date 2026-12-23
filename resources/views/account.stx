@@ -23,6 +23,8 @@ interface AccountUser {
   name: string | null
   email: string | null
   avatar: string | null
+  // True when `avatar` is a photo uploaded here, which is what can be removed.
+  avatar_uploaded: boolean | null
   provider: string | null
   created_at: string | null
   // Whether TOTP two-factor is on. Only this boolean crosses the wire; the
@@ -66,6 +68,114 @@ async function logout() {
   }
   catch { /* best effort: leave anyway */ }
   navigate('/login', { reload: true })
+}
+
+// --- Profile photo ---------------------------------------------------------
+// The browser crops the picked image to a centred square and shrinks it to
+// 256x256 before upload, so the server stores tens of kilobytes rather than a
+// 12-megapixel phone photo. OffscreenCanvas keeps this off the DOM entirely.
+// WebP where the browser can encode it, PNG where it cannot (Safari), which
+// keeps transparency either way.
+const avatarBusy = state(false)
+const avatarNote = state('')
+
+async function encodeAvatar(file: File): Promise<string> {
+  const bitmap = await createImageBitmap(file)
+  const side = Math.min(bitmap.width, bitmap.height)
+  const canvas = new OffscreenCanvas(256, 256)
+  const ctx = canvas.getContext('2d')
+  if (!ctx)
+    throw new Error('no 2d context')
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, 256, 256)
+  bitmap.close()
+  let blob = await canvas.convertToBlob({ type: 'image/webp', quality: 0.86 })
+  if (blob.type !== 'image/webp')
+    blob = await canvas.convertToBlob({ type: 'image/png' })
+  const bytes = new Uint8Array(await blob.arrayBuffer())
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  return btoa(binary)
+}
+
+/** What the avatar endpoints answer with. */
+interface AvatarResponse { avatar?: string, error?: string }
+
+async function pickAvatar(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  // Cleared at once so picking the same file again still fires a change.
+  input.value = ''
+  if (!file || avatarBusy())
+    return
+  if (!/^image\//.test(file.type)) {
+    avatarNote.set('Pick an image file: PNG, JPEG or WebP.')
+    return
+  }
+  if (file.size > 20 * 1024 * 1024) {
+    avatarNote.set('That file is over 20 MB. Pick a smaller image.')
+    return
+  }
+  avatarBusy.set(true)
+  avatarNote.set('Uploading...')
+  try {
+    let image = ''
+    try {
+      image = await encodeAvatar(file)
+    }
+    catch {
+      avatarNote.set('That file could not be read as an image. Try a PNG, JPEG or WebP.')
+      return
+    }
+    const res = await fetch('/api/me/avatar', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ image }),
+    })
+    const d = await res.json().catch(() => ({})) as AvatarResponse
+    if (!res.ok || !d.avatar) {
+      // 422 carries a sentence meant for people; 401/403/5xx carry codes.
+      avatarNote.set(res.status === 422 && d.error ? d.error : 'The upload did not go through. Please reload the page and try again.')
+      return
+    }
+    const current = user()
+    if (current)
+      user.set({ ...current, avatar: d.avatar, avatar_uploaded: true })
+    avatarNote.set('Photo updated.')
+  }
+  catch {
+    avatarNote.set('Could not reach the server. Check your connection and try again.')
+  }
+  finally {
+    avatarBusy.set(false)
+  }
+}
+
+async function removeAvatar(): Promise<void> {
+  if (avatarBusy())
+    return
+  avatarBusy.set(true)
+  avatarNote.set('')
+  try {
+    const res = await fetch('/api/me/avatar', { method: 'DELETE', credentials: 'same-origin' })
+    if (!res.ok) {
+      avatarNote.set('Could not remove the photo. Please reload the page and try again.')
+      return
+    }
+    const d = await res.json().catch(() => ({})) as AvatarResponse
+    const current = user()
+    if (current)
+      user.set({ ...current, avatar: d.avatar || null, avatar_uploaded: false })
+    avatarNote.set('Photo removed.')
+  }
+  catch {
+    avatarNote.set('Could not reach the server. Check your connection and try again.')
+  }
+  finally {
+    avatarBusy.set(false)
+  }
 }
 
 // --- Two-factor authentication ------------------------------------------
@@ -369,6 +479,19 @@ fetch('/api/me', { credentials: 'same-origin' })
         @if (user() && user()?.provider)
           <span class="ml-auto px-2.5 py-1 badge">{{ user()?.provider }}</span>
         @endif
+      </div>
+      <div class="flex flex-wrap gap-2.5 items-center mt-5 pt-5 row-rule" :show="!!user()">
+        {{-- A label, so the whole button opens the file picker. The input is
+             visually hidden but stays focusable; .avatar-pick draws the focus
+             ring on the label through :focus-within. --}}
+        <label class="px-3.5 py-2 font-semibold text-sm cursor-pointer btn-ghost avatar-pick" :aria-busy="avatarBusy()">
+          <input type="file" accept="image/png,image/jpeg,image/webp,image/*" class="sr-only" @change="pickAvatar" :disabled="avatarBusy()">
+          <i class="h-4 w-4 i-hugeicons-camera-01" aria-hidden="true"></i>
+          <span>{{ user()?.avatar_uploaded ? 'Change photo' : 'Upload photo' }}</span>
+        </label>
+        <button type="button" class="px-3.5 py-2 font-semibold text-sm btn-ghost" :show="!!user()?.avatar_uploaded" :disabled="avatarBusy()" :aria-busy="avatarBusy()" @click="removeAvatar">Remove</button>
+        <span class="text-subtle text-xs">PNG, JPEG or WebP, cropped to a square.</span>
+        <p class="basis-full m-0 text-muted text-xs" role="status" aria-live="polite" :text="avatarNote()"></p>
       </div>
     </section>
 

@@ -4,6 +4,7 @@ import { Action } from '@stacksjs/actions'
 import { getTwoFactorState } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 import { isPro } from '../Billing/pro'
+import { avatarFor } from '../Support/avatars'
 import { response } from '@stacksjs/router'
 
 /**
@@ -81,12 +82,18 @@ export default new Action({
       profile = {}
     }
 
+    // Upload first, then a social-login https URL (avatarFor reads both).
+    const uploaded = await avatarFor(Number((user as any).id))
+
     return response.json({
       user: {
         id: (user as any).id,
         name: (user as any).name,
         email: (user as any).email,
-        avatar: profile.avatar ?? (user as any).avatar ?? null,
+        // An uploaded photo wins over a social-login one; avatar_uploaded is
+        // what lets the account page offer "Remove".
+        avatar: uploaded.url || null,
+        avatar_uploaded: uploaded.uploaded,
         provider: profile.provider ?? null,
         created_at: createdAt ?? null,
         two_factor_enabled: Boolean(twoFactor.enabled),
