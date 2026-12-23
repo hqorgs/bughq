@@ -1,6 +1,10 @@
 <script client>
-import type { LaunchFrame, LaunchPhase } from '../launch-intro'
-import { playLaunch, takeLaunch } from '../launch-intro'
+import type { LaunchSplashFrame, LaunchSplashPhase } from '@stacksjs/stx/native/desktop'
+import {
+  computeLaunchSplashVisuals,
+  playLaunchSplash,
+  takeLaunchSplash,
+} from '@stacksjs/stx/native/desktop'
 import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
 import {
   abbreviateLocalPath,
@@ -1124,20 +1128,12 @@ function disconnectProfile(id: string): void {
     issues.set([])
 }
 
-const initialLaunch = takeLaunch()
-const launchPhase = state<LaunchPhase>(initialLaunch ? 'full' : 'done')
+const initialLaunch = takeLaunchSplash()
+const launchPhase = state<LaunchSplashPhase>(initialLaunch ? 'full' : 'done')
 const launchCollapse = state(initialLaunch ? 0 : 1)
 const launchOpacity = state(initialLaunch ? 1 : 0)
 const launchExit = state(initialLaunch ? 0 : 1)
 
-// Polymarket-style sliding-icon splash geometry (stage: 248x84, icon: 72x72, wordmark: 5 glyphs ~156px)
-const LAUNCH_ICON_SIZE = 72
-const LAUNCH_STAGE_WIDTH = 248
-const LAUNCH_ICON_START_X = 0
-const LAUNCH_ICON_END_X = (LAUNCH_STAGE_WIDTH - LAUNCH_ICON_SIZE) / 2 // 88px (dead center)
-const LAUNCH_WORDMARK_START_X = 86
-const LAUNCH_WORDMARK_DRIFT_X = 76 // wordmark glides gently left while icon sweeps right over it
-// Exact CoreText glyph positions for SF Pro Bold 40pt, kern -1.0 (matches launch-lockup.png subpixel-for-subpixel)
 const LAUNCH_GLYPHS = [
   { char: 'B', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, x: 0, cx: 12.73 },
   { char: 'u', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, x: 25.5, cx: 36.66 },
@@ -1146,125 +1142,20 @@ const LAUNCH_GLYPHS = [
   { char: 'Q', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, x: 99.5, cx: 114.49 },
 ] as const
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
-  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.0001, edge1 - edge0)))
-  return t * t * (3 - 2 * t)
-}
-
-function mixHex(a: readonly [number, number, number], b: readonly [number, number, number], t: number): string {
-  const u = Math.max(0, Math.min(1, t))
-  const r = Math.round(a[0] + (b[0] - a[0]) * u)
-  const g = Math.round(a[1] + (b[1] - a[1]) * u)
-  const bl = Math.round(a[2] + (b[2] - a[2]) * u)
-  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${bl.toString(16).padStart(2, '0')}`
-}
-
-const launchIconLeft = derived(() => Math.round(LAUNCH_ICON_START_X + (LAUNCH_ICON_END_X - LAUNCH_ICON_START_X) * launchCollapse()))
-const launchWordmarkLeft = derived(() => Math.round(LAUNCH_WORDMARK_START_X - LAUNCH_WORDMARK_DRIFT_X * launchCollapse()))
-const launchGlyphStyles = derived(() => {
-  const p = launchCollapse()
-  if (p <= 0.001)
-    return LAUNCH_GLYPHS.map(g => ({ color: mixHex(g.base, g.muted, 0), opacity: 1 }))
-  if (p >= 0.999)
-    return LAUNCH_GLYPHS.map(g => ({ color: mixHex(g.muted, g.base, 0), opacity: 0 }))
-  const iconCenter = launchIconLeft() + LAUNCH_ICON_SIZE / 2
-  const wordLeft = launchWordmarkLeft()
-  const sweepRamp = smoothstep(0.0, 0.22, p)
-  const finalCutoff = 1 - smoothstep(0.76, 0.98, p)
-  // Velvety overall fade matching Polymarket's 8:42 frame (no harsh bright letters sticking out while others vanish)
-  const globalMist = 1 - smoothstep(0.10, 0.85, p) * 0.56
-  const wakeGlobalFade = 1 - smoothstep(0.42, 0.85, p)
-  return LAUNCH_GLYPHS.map((g) => {
-    const letterX = wordLeft + g.cx
-    const delta = letterX - iconCenter
-    if (delta < 0) {
-      const wake = Math.max(0, 0.20 * (1 + delta / 52)) * wakeGlobalFade
-      return {
-        color: mixHex(g.base, g.muted, 0.88 * sweepRamp),
-        opacity: Math.round(Math.max(0, wake * finalCutoff) * 100) / 100,
-      }
-    }
-    const rightProgress = Math.max(0, Math.min(1, delta / 112))
-    const tintAmt = (0.28 + (1 - smoothstep(0.05, 0.90, rightProgress)) * 0.62) * sweepRamp
-    const gradOpacity = (1 - (1 - (0.30 + 0.70 * rightProgress)) * sweepRamp) * globalMist
-    return {
-      color: mixHex(g.base, g.muted, tintAmt * 0.82),
-      opacity: Math.round(Math.max(0, Math.min(1, gradOpacity * finalCutoff)) * 100) / 100,
-    }
-  })
-})
-function parseHexRgb(hex: string): [number, number, number] {
-  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
-  if (!m)
-    return [25, 16, 18]
-  return [
-    Number.parseInt(m[1]!.slice(0, 2), 16),
-    Number.parseInt(m[1]!.slice(2, 4), 16),
-    Number.parseInt(m[1]!.slice(4, 6), 16),
-  ]
-}
-
-// Theme- and appearance-aware splash backdrop:
-// starts on a richer brand tone (matching Polymarket's vivid blue) and smoothly darkens/converges
-// into the active app theme's exact background color during the exit transition.
-const launchSplashStartRgb = derived<[number, number, number]>(() => {
-  const appBg = parseHexRgb(theme().backgroundHex)
-  if (scheme() === 'dark') {
-    if (themeId() === 'oxblood-library')
-      return [62, 14, 20] // rich oxblood (#3e0e14) -> darkens cleanly to #191012
-    const tint = parseHexRgb(theme().cursorHex || theme().foregroundHex)
-    return [
-      Math.min(255, Math.round(appBg[0] * 0.72 + tint[0] * 0.28 + 14)),
-      Math.min(255, Math.round(appBg[1] * 0.72 + tint[1] * 0.22 + 8)),
-      Math.min(255, Math.round(appBg[2] * 0.72 + tint[2] * 0.22 + 10)),
-    ]
-  }
-  return [66, 14, 22] // crisp deep crimson (#420e16) keeping white Bug wordmark sharp in light mode
-})
-
-const launchSplashBg = derived(() => {
-  const start = launchSplashStartRgb()
-  const appBg = parseHexRgb(theme().backgroundHex)
-  const e = launchExit()
-  if (e <= 0.001)
-    return mixHex(start, appBg, 0)
-  if (scheme() === 'dark') {
-    // Dark mode: darken monotonically from rich brand oxblood -> exact active theme bg.
-    return mixHex(start, appBg, smoothstep(0, 0.85, e))
-  }
-  // Light mode: briefly deepen on exit, then smoothly converge into the active light theme bg.
-  if (e < 0.4) {
-    const deeper: [number, number, number] = [28, 6, 10]
-    return mixHex(start, deeper, smoothstep(0, 0.4, e))
-  }
-  return mixHex([28, 6, 10], appBg, smoothstep(0.4, 1, e))
-})
-
-// Exit zoom-dissolve: full-viewport centered flex layer expands symmetrically on all 4 sides (72 -> 116px).
-const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
-const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
-const launchLockupStyle = derived(() => ({
-  display: launchCollapse() === 0 ? 'flex' : 'none',
-  opacity: launchCollapse() === 0 ? 1 : 0,
+const splash = derived(() => computeLaunchSplashVisuals({
+  phase: launchPhase(),
+  collapse: launchCollapse(),
+  opacity: launchOpacity(),
+  exit: launchExit(),
+  scheme: scheme(),
+  backgroundHex: theme().backgroundHex,
+  cursorHex: theme().cursorHex,
+  darkStartRgb: themeId() === 'oxblood-library' ? [62, 14, 20] : [36, 18, 24],
+  lightStartRgb: [66, 14, 22],
+  glyphs: LAUNCH_GLYPHS,
+  stageWidth: 248,
 }))
-const launchSweepStyle = derived(() => ({
-  display: launchCollapse() > 0 && launchExit() === 0 ? 'flex' : 'none',
-  opacity: launchCollapse() > 0 && launchExit() === 0 ? 1 : 0,
-}))
-const launchExitLayerStyle = derived(() => ({
-  display: launchExit() > 0 ? 'flex' : 'none',
-  opacity: launchExit() > 0 ? launchIconExitOpacity() : 0,
-}))
-// Keep dashboard hidden until the splash overlay is solidly painted & holding on the centered icon
-// (prevents any brief 1–2 frame flash of the app before the splash appears on cold launch).
-const dashboardShellStyle = derived(() => {
-  const phase = launchPhase()
-  const hidden = phase === 'full' || phase === 'collapse'
-  return {
-    ...canvasStyle(),
-    opacity: hidden ? 0 : 1,
-  }
-})
+const dashboardShellStyle = derived(() => splash().dashboardStyle(canvasStyle()))
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -1373,14 +1264,14 @@ onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   const readyPromise = prefetchLaunchData()
   const stopLaunch = launchPhase() !== 'done'
-    ? playLaunch((frame: LaunchFrame) => {
+    ? playLaunchSplash((frame: LaunchSplashFrame) => {
         batch(() => {
           launchPhase.set(frame.phase)
           launchCollapse.set(frame.collapse)
           launchOpacity.set(frame.opacity)
           launchExit.set(frame.exit)
         })
-      }, { ready: readyPromise, holdFullMs: 750, collapseMs: 660, minDurationMs: 1800, maxDurationMs: 2600 })
+      }, { ready: readyPromise })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
@@ -2683,70 +2574,5 @@ onMount(() => {
       </Pressable>
     </DesktopSidebarPopover>
   </DesktopLayout>
-  <!-- 3-shot Polymarket-style Launch Splash: [AppIcon] BugHQ -> icon sweeps right over fading letters -> dead-center AppIcon -> symmetric zoom-dissolve -->
-  <View
-    :if="launchPhase() !== 'done'"
-    testID="launch-intro"
-    :accessibilityHidden="true"
-    class="absolute inset-0 items-center justify-center bg-[#3e0e14]"
-    :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity(), zIndex: 9999 }"
-  >
-    <!-- Atomic frame-0 Retina lockup: ONLY visible layer in raw static tree (1 GPU draw call) -->
-    <Image
-      source="bundle://launch-lockup.png"
-      class="w-[248px] h-[84px]"
-      :style="launchLockupStyle()"
-    />
-    <!-- Sliding-icon sweep stage: statically hidden + opacity-0 in native-screen.js so raw frame 0 can NEVER show duplicate icons -->
-    <View
-      class="hidden opacity-0 relative w-[248px] h-[84px]"
-      :style="launchSweepStyle()"
-    >
-      <!-- Subpixel-exact CoreText glyph placement via View wrappers (Craft ignores position:absolute on bare Text) -->
-      <View
-        class="absolute left-[86px] top-0 w-[162px] h-[84px]"
-        :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
-      >
-        <View class="absolute left-0 top-0 justify-center h-[84px]" :style="{ left: 0 }">
-          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[0]">B</Text>
-        </View>
-        <View class="absolute left-[25.5px] top-0 justify-center h-[84px]" :style="{ left: 25.5 }">
-          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[1]">u</Text>
-        </View>
-        <View class="absolute left-[47.9px] top-0 justify-center h-[84px]" :style="{ left: 47.9 }">
-          <Text class="font-bold text-[#fff7f7] text-[40px]" :style="launchGlyphStyles()[2]">g</Text>
-        </View>
-        <View class="absolute left-[71px] top-0 justify-center h-[84px]" :style="{ left: 71 }">
-          <Text class="font-bold text-[#ff7b82] text-[40px]" :style="launchGlyphStyles()[3]">H</Text>
-        </View>
-        <View class="absolute left-[99.5px] top-0 justify-center h-[84px]" :style="{ left: 99.5 }">
-          <Text class="font-bold text-[#ff7b82] text-[40px]" :style="launchGlyphStyles()[4]">Q</Text>
-        </View>
-      </View>
-      <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
-      <View
-        class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] bg-[#3e0e14]"
-        :style="{ left: launchIconLeft() - 4, top: 2, zIndex: 2, backgroundColor: launchSplashBg() }"
-      >
-        <Image
-          source="bundle://AppIcon"
-          class="h-[72px] w-[72px] rounded-[16px]"
-        />
-      </View>
-    </View>
-    <!-- Pure flex-centered exit layer: statically hidden + opacity-0 in native-screen.js so raw frame 0 can NEVER show giant icon -->
-    <View
-      class="hidden opacity-0 absolute inset-0 items-center justify-center"
-      :style="launchExitLayerStyle()"
-    >
-      <Image
-        source="bundle://AppIcon"
-        :style="{
-          width: launchIconSize(),
-          height: launchIconSize(),
-          borderRadius: Math.round(launchIconSize() * 0.222),
-        }"
-      />
-    </View>
-  </View>
+  <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#3e0e14]" :stageWidth="248" :wordmarkWidth="162" />
 </DesktopWindow>
