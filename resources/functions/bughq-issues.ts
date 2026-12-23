@@ -896,10 +896,13 @@ export function sortIssues<T extends Pick<SharedIssue, 'count' | 'firstSeen' | '
   mode: IssueSortMode,
   nowMs = Date.now(),
 ): T[] {
+  // Decided once, outside the comparator: see the note in native/issue-filters.ts.
+  const byCount = mode === 'count'
+  const byVelocity = mode === 'velocity'
   return [...list].sort((a, b) => {
-    if (mode === 'count')
+    if (byCount)
       return (b.count || 0) - (a.count || 0)
-    if (mode === 'velocity') {
+    if (byVelocity) {
       const diff = computeIssueBurnRate(b, nowMs) - computeIssueBurnRate(a, nowMs)
       if (Math.abs(diff) > 0.001)
         return diff

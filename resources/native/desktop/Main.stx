@@ -39,7 +39,6 @@ import {
   launchLocalAiCli,
   loadProfiles,
   maskBugKey,
-  matchesIssueSearchQuery,
   normalizeSparklineBuckets,
   notifyAiProviderSync,
   notifyAntigravityModelSync,
@@ -66,6 +65,7 @@ import {
   updateProjectIngestRules,
   verifyAndSaveKey,
 } from '../bug-client'
+import { activeIssues, countSeverities, filterIssues, notResolvedIssues } from '../issue-filters'
 import {
   copyToClipboard,
   desktopScheme,
@@ -586,21 +586,7 @@ const filteredIssues = derived(() => {
   const lvl = levelFilter()
   const sort = sortBy()
   const q = searchQuery().trim().toLowerCase()
-  const list = issues().filter((item) => {
-    if (st === 'unresolved' && (item.status === 'resolved' || item.status === 'ignored' || item.status === 'snoozed'))
-      return false
-    if (st === 'snoozed' && item.status !== 'snoozed')
-      return false
-    if (st === 'resolved' && item.status !== 'resolved')
-      return false
-    if (st === 'ignored' && item.status !== 'ignored')
-      return false
-    if (lvl !== 'all' && item.level !== lvl)
-      return false
-    if (q && !matchesIssueSearchQuery(item, q))
-      return false
-    return true
-  })
+  const list = filterIssues(issues(), { status: st, level: lvl, query: q })
   return sortIssues(list, sort)
 })
 
@@ -647,8 +633,7 @@ const topCulprits = derived(() => {
 const topCrashingFiles = derived(() => extractTopCrashingFiles(issues(), 8))
 
 const velocityLeaders = derived(() => {
-  const open = issues()
-    .filter(i => i.status !== 'resolved' && i.status !== 'ignored')
+  const open = activeIssues(issues())
     .map(item => ({
       issue: item,
       rate: computeIssueBurnRate(item),
@@ -1190,11 +1175,11 @@ function issueVelocityKind(item: BugIssue): string {
   return detectIssueVelocity(item)?.kind || ''
 }
 
-const unresolvedVisibleCount = derived(() => filteredIssues().filter(i => i.status !== 'resolved').length)
+const unresolvedVisibleCount = derived(() => notResolvedIssues(filteredIssues()).length)
 
 async function resolveAllVisible(): Promise<void> {
   const current = profile()
-  const targets = filteredIssues().filter(i => i.status !== 'resolved')
+  const targets = notResolvedIssues(filteredIssues())
   if (!current || targets.length === 0 || actionBusy())
     return
   if (!bulkConfirm()) {
@@ -1223,14 +1208,7 @@ async function resolveAllVisible(): Promise<void> {
   }
 }
 
-const severityBreakdown = derived(() => {
-  const list = issues().filter(i => i.status !== 'resolved' && i.status !== 'ignored' && i.status !== 'snoozed')
-  const fatal = list.filter(i => i.level === 'fatal').length
-  const error = list.filter(i => i.level === 'error' || !i.level).length
-  const warning = list.filter(i => i.level === 'warning').length
-  const other = Math.max(0, list.length - fatal - error - warning)
-  return { total: list.length, fatal, error, warning, other }
-})
+const severityBreakdown = derived(() => countSeverities(issues()))
 
 function filterByLevelFromOverview(lvl: 'fatal' | 'error' | 'warning'): void {
   statusFilter.set('unresolved')

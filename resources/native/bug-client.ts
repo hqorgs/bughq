@@ -556,20 +556,21 @@ export async function launchLocalAiCli(input: {
 
 export function openFileInEditor(filePath: string, line?: string | null, col?: string | null, localPath?: string): boolean {
   const editor = getPreferredEditor()
-  const customCommand = editor === 'custom' ? getCustomEditorCommand() : undefined
+  const isCustom = editor === 'custom'
+  const customCommand = isCustom ? getCustomEditorCommand() : undefined
   if (filePath && canCallLocalDesktopEndpoints()) {
     void fetch('/__desktop/editor/open', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ editor, customCommand, file: filePath, line, col, localPath }),
     }).then((res) => {
-      if (!res.ok && editor !== 'custom') {
+      if (!res.ok && !isCustom) {
         const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
         if (fallbackUrl)
           openExternalUrl(fallbackUrl)
       }
     }).catch(() => {
-      if (editor !== 'custom') {
+      if (!isCustom) {
         const fallbackUrl = buildEditorFileUrl(editor, filePath, line, col, localPath)
         if (fallbackUrl)
           openExternalUrl(fallbackUrl)
@@ -769,7 +770,13 @@ function mergeDiscoveredProfiles(snapshot: LocalDiscoverySnapshot): StoredProfil
     existingByKey.set(prev.id, prev)
     existingByKey.set(`${prev.url}|${prev.project}`, prev)
   }
-  const manualOnly = existing.profiles.filter(p => !p.source || p.source === 'saved')
+  // A loop, not an inline filter: see the note in issue-filters.ts. A wrong answer
+  // here would drop workspaces the user added by hand.
+  const manualOnly: BugProfile[] = []
+  for (const saved of existing.profiles) {
+    if (!saved.source || saved.source === 'saved')
+      manualOnly.push(saved)
+  }
   const merged: BugProfile[] = []
   const seen = new Set<string>()
 

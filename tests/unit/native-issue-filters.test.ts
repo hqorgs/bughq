@@ -1,0 +1,58 @@
+import type { BugIssue } from '../../resources/native/bug-client'
+import { describe, expect, it } from 'bun:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { normalizeIssue } from '../../resources/native/bug-client'
+import { activeIssues, countSeverities, filterIssues, matchesStatusFilter, notResolvedIssues } from '../../resources/native/issue-filters'
+
+function issue(id: string, status: string, level: string, title = `Issue ${id}`): BugIssue {
+  return { ...normalizeIssue({ id, title, status, level: level || 'error' }), level }
+}
+
+const ISSUES = [
+  issue('1', 'unresolved', 'error', 'RangeError: too deep'),
+  issue('2', 'unresolved', 'fatal'),
+  issue('3', 'snoozed', 'error'),
+  issue('4', 'resolved', 'error'),
+  issue('5', 'ignored', 'warning'),
+  issue('6', 'unresolved', ''),
+  issue('7', 'unresolved', 'info'),
+  issue('8', 'unresolved', 'warning'),
+]
+const ids = (list: BugIssue[]) => list.map(item => item.id).join('')
+
+describe('native issue filters', () => {
+  it('keeps the matching issues for every status tab', () => {
+    const by = (status: 'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all') => ids(filterIssues(ISSUES, { status, level: 'all', query: '' }))
+    expect(by('unresolved')).toBe('12678')
+    expect(by('snoozed')).toBe('3')
+    expect(by('resolved')).toBe('4')
+    expect(by('ignored')).toBe('5')
+    expect(by('all')).toBe('12345678')
+  })
+
+  it('combines status, level and search', () => {
+    expect(ids(filterIssues(ISSUES, { status: 'unresolved', level: 'error', query: '' }))).toBe('1')
+    expect(ids(filterIssues(ISSUES, { status: 'all', level: 'error', query: '' }))).toBe('134')
+    expect(ids(filterIssues(ISSUES, { status: 'unresolved', level: 'all', query: 'too deep' }))).toBe('1')
+    expect(ids(filterIssues(ISSUES, { status: 'all', level: 'all', query: 'level:fatal' }))).toBe('2')
+  })
+
+  it('counts open issues by severity and treats a missing level as an error', () => {
+    expect(countSeverities(ISSUES)).toEqual({ total: 5, fatal: 1, error: 2, warning: 1, other: 1 })
+    expect(countSeverities([])).toEqual({ total: 0, fatal: 0, error: 0, warning: 0, other: 0 })
+  })
+
+  it('picks the issues for bulk resolve and hotspots', () => {
+    expect(ids(notResolvedIssues(ISSUES))).toBe('1235678')
+    expect(ids(activeIssues(ISSUES))).toBe('123678')
+    expect(matchesStatusFilter({ status: 'snoozed' }, 'unresolved')).toBe(false)
+  })
+
+  // Bun runs inline callbacks correctly, so only the source can show the shape
+  // that breaks in the Mac app's own JavaScript engine.
+  it('keeps status and level checks out of inline callbacks on the desktop screen', () => {
+    const source = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Main.stx'), 'utf8')
+    expect(source).not.toMatch(/\.(?:filter|find|some|every|findIndex)\([^\n]*\.(?:status|level) [!=]== '/)
+  })
+})
