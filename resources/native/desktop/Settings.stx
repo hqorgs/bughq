@@ -558,6 +558,7 @@ onMount(() => {
 
   <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
     <SettingsPaneHeader
+      appIcon="bundle://AppIcon"
       symbol="ladybug.fill"
       tone="red"
       title="BugHQ Workspaces"
@@ -986,11 +987,11 @@ onMount(() => {
                   :for="sw in lightSwatches"
                   :key="sw.id"
                   :testID="'swatch-' + sw.id"
-                  class="flex-col items-center gap-[5px] w-[108px]"
+                  class="flex-col items-center gap-[5px] w-[124px]"
                   @click="lightId.set(selectTheme('light', sw.id))"
                 >
                   <View
-                    class="flex-col justify-between p-[8px] h-[64px] w-[104px] rounded-[11px]"
+                    class="flex-col justify-between p-[8px] h-[64px] w-[112px] rounded-[11px]"
                     :style="{
                       backgroundColor: sw.backgroundHex,
                       borderColor: lightId() === sw.id ? sw.accentSolid : theme().strokeSubtle,
@@ -1034,11 +1035,11 @@ onMount(() => {
                   :for="sw in darkSwatches"
                   :key="sw.id"
                   :testID="'swatch-' + sw.id"
-                  class="flex-col items-center gap-[5px] w-[108px]"
+                  class="flex-col items-center gap-[5px] w-[124px]"
                   @click="darkId.set(selectTheme('dark', sw.id))"
                 >
                   <View
-                    class="flex-col justify-between p-[8px] h-[64px] w-[104px] rounded-[11px]"
+                    class="flex-col justify-between p-[8px] h-[64px] w-[112px] rounded-[11px]"
                     :style="{
                       backgroundColor: sw.backgroundHex,
                       borderColor: darkId() === sw.id ? sw.accentSolid : theme().strokeSubtle,
