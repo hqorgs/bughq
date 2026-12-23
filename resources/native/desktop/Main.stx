@@ -1192,7 +1192,6 @@ const launchGlyphStyles = derived(() => {
     }
   })
 })
-const launchWordmarkVisible = derived(() => launchCollapse() < 0.995)
 function parseHexRgb(hex: string): [number, number, number] {
   const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
   if (!m)
@@ -2684,23 +2683,20 @@ onMount(() => {
       class="relative h-[84px]"
       :style="{ width: LAUNCH_STAGE_WIDTH }"
     >
-      <!-- Wordmark sits behind the icon shield so letters are occluded & ghost cleanly as the icon sweeps right -->
+      <!-- Static 5-glyph wordmark (no :if/:for) so [AppIcon] BugHQ always renders together on frame 0 -->
       <View
-        :if="launchWordmarkVisible()"
-        class="absolute flex-row items-center h-[84px]"
+        class="absolute left-[86px] top-0 flex-row items-center h-[84px]"
         :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
       >
-        <Text
-          :for="(g, gi) in LAUNCH_GLYPHS"
-          :key="g.char"
-          class="font-bold text-[40px] tracking-[-1px]"
-          :style="launchGlyphStyles()[gi]"
-          :text="g.char"
-        ></Text>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[0]">B</Text>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[1]">u</Text>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[2]">g</Text>
+        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[3]">H</Text>
+        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :style="launchGlyphStyles()[4]">Q</Text>
       </View>
       <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
       <View
-        class="absolute items-center justify-center h-[80px] w-[80px] rounded-[20px]"
+        class="absolute -left-[4px] top-[2px] items-center justify-center h-[80px] w-[80px] rounded-[20px] bg-[#3e0e14]"
         :style="{ left: launchIconLeft() - 4, top: 2, zIndex: 2, backgroundColor: launchSplashBg() }"
       >
         <Image
