@@ -132,6 +132,9 @@ export function sidebarIconPath(id: string): string {
  * 22×18 pt sidebar mini-screen proportions (measured @2x: 42×34 px outer,
  * 1pt silver rim, pure white inner cushion mat, subtle floating drop shadow).
  */
+// themeId is kept for the shared (scheme, themeId, ...) call shape; the frame is
+// the same in every theme.
+// eslint-disable-next-line pickier/no-unused-vars
 export function sidebarIconFrameStyle(
   scheme: DesktopScheme,
   themeId: string,
@@ -263,6 +266,8 @@ export function sidebarIconTile(scheme: DesktopScheme, themeId?: string, _active
   return stxSidebarIconTile(scheme, themeId ? appearance.paletteFor(scheme, themeId) : undefined)
 }
 
+// themeId is kept for the shared call shape; the border is the same in every theme.
+// eslint-disable-next-line pickier/no-unused-vars
 export function sidebarIconBorder(scheme: DesktopScheme, themeId: string, _active = false): string {
   return scheme === 'dark' ? '#ffffff2c' : '#d4d6da'
 }

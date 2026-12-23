@@ -1,4 +1,5 @@
 <script client>
+import type { LaunchPhase } from '../launch-intro'
 import { playLaunch, takeLaunch } from '../launch-intro'
 import type { BugIssue, BugIssueEvent, BugProfile, IssueSortMode } from '../bug-client'
 import {
@@ -252,10 +253,13 @@ function chooseProject(id: string): void {
   void refresh()
 }
 
-const launchPhase = state(takeLaunch() ? 'start' : 'done')
+// playLaunch reports a whole frame now (phase plus the collapse/exit tweens);
+// this screen only draws the phase. Storing the frame itself left the phase
+// never equal to 'done', so the intro covered the screen for good.
+const launchPhase = state<LaunchPhase>(takeLaunch() ? 'full' : 'done')
 onMount(() => {
   if (launchPhase() !== 'done')
-    return playLaunch(phase => launchPhase.set(phase))
+    return playLaunch(frame => launchPhase.set(frame.phase))
 })
 
 onMount(() => {
@@ -476,7 +480,7 @@ onMount(() => {
     class="absolute inset-0 items-center justify-center bg-[#fff8f7] dark:bg-[#1e0e13]"
     :style="launchPhase() === 'fade' ? 'opacity: 0' : 'opacity: 1'"
   >
-    <View class="flex-row items-center" :style="launchPhase() === 'start' ? 'opacity: 0.45' : 'opacity: 1'">
+    <View class="flex-row items-center" :style="launchPhase() === 'full' ? 'opacity: 0.45' : 'opacity: 1'">
       <Text class="font-bold text-[#151921] text-[39px] tracking-[-1.3px] dark:text-[#f7f8fb]" :text="'Bug'"></Text>
       <Text class="font-bold text-[#be353e] text-[39px] tracking-[-1.3px] dark:text-[#ff888e]" :text="'HQ'"></Text>
     </View>

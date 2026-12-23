@@ -23,7 +23,8 @@ for (const [screen, file] of Object.entries(entries)) {
     try {
       await app.waitFor(() => !!app.byTestID('launch-intro'), 'initial wordmark')
       expect(app.byTestID('launch-intro')?.style.position).toBe('absolute')
-      await app.waitFor(() => !app.byTestID('launch-intro'), 'intro dismissal', 1800)
+      // The splash holds at least 1.8s, then fades; 4s leaves room for a slow runner.
+      await app.waitFor(() => !app.byTestID('launch-intro'), 'intro dismissal', 4000)
       app.disappear()
       app.appear()
       await app.settle()
@@ -33,8 +34,12 @@ for (const [screen, file] of Object.entries(entries)) {
       app.unmount()
     }
 
+    // Under Reduced Motion the intro is a still icon held while data loads
+    // (no wordmark collapse), then a short fade. It still has to clear by
+    // itself, in the same budget as the animated one.
     const still = mountNativeScreen(code, screen, { ...options, reducedMotion: true })
     try {
+      await still.waitFor(() => !still.byTestID('launch-intro'), 'reduced-motion intro dismissal', 4000)
       await still.settle()
       expect(still.byTestID('launch-intro')).toBeUndefined()
     }

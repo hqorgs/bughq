@@ -97,7 +97,12 @@ const tintWindow = state(selectedTintWindow())
 const compactSidebar = state(selectedCompactSidebar())
 const sidebarPosition = state(selectedSidebarPosition())
 const systemScheme = state(desktopScheme())
-const scheme = derived(() => (appearanceMode() === 'system' ? systemScheme() : appearanceMode()))
+// Read the mode once: two calls are two values to the checker, so the second
+// one kept 'system' in its type and scheme() could not be passed as a scheme.
+const scheme = derived(() => {
+  const mode = appearanceMode()
+  return mode === 'system' ? systemScheme() : mode
+})
 const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
 const lightThemeLabel = derived(() => lightThemes.find(t => t.value === lightId())?.label || lightId())
 const darkThemeLabel = derived(() => darkThemes.find(t => t.value === darkId())?.label || darkId())
@@ -972,14 +977,14 @@ onMount(() => {
           <SettingsRow label="Compact sidebar rows" description="Tighter row height for fitting more navigation items." symbol="list.bullet" setting="compact-sidebar" keywords="compact density row height">
             <Switch variant="mac" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
           </SettingsRow>
-          <SettingsRow label="Show shortcut hints" description="Display ⌘1–⌘5 badges beside sidebar items." symbol="command" setting="shortcut-hints" keywords="shortcut hints command key">
+          <SettingsRow label="Show shortcut hints" description="Display ⌘1 to ⌘5 badges beside sidebar items." symbol="command" setting="shortcut-hints" keywords="shortcut hints command key">
             <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="h-[26px] w-[180px]" :options="interfaceOptions.shortcutHintModes" :value="shortcutHintMode()" @change="shortcutHintMode.set(selectShortcutHintMode(readEventText($event)))" />
           </SettingsRow>
         </SettingsGroup>
       </SettingsPane>
 
       <SettingsPane id="themes" title="Themes" keywords="themes palette colors light dark swatch rex ivory oxblood terracotta merino abyssal">
-        <SettingsGroup :header="scheme() === 'light' ? 'Light Mode — Active' : 'Light Mode'" footer="Choose any of the 14 Rex light palettes. BugHQ opens with Ivory Gallery for crisp contrast.">
+        <SettingsGroup :header="scheme() === 'light' ? 'Light Mode (active)' : 'Light Mode'" footer="Choose any of the 14 Rex light palettes. BugHQ opens with Ivory Gallery for crisp contrast.">
           <View class="flex-col gap-[10px] p-[12px]">
             <ScrollView horizontal class="pb-[4px]">
               <View class="flex-row gap-[10px] items-start">
@@ -1027,7 +1032,7 @@ onMount(() => {
           </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup :header="scheme() === 'dark' ? 'Dark Mode — Active' : 'Dark Mode'" footer="Choose any of the 27 Rex dark palettes. BugHQ opens with Oxblood Library.">
+        <SettingsGroup :header="scheme() === 'dark' ? 'Dark Mode (active)' : 'Dark Mode'" footer="Choose any of the 27 Rex dark palettes. BugHQ opens with Oxblood Library.">
           <View class="flex-col gap-[10px] p-[12px]">
             <ScrollView horizontal class="pb-[4px]">
               <View class="flex-row gap-[10px] items-start">
