@@ -1,4 +1,5 @@
 import { db } from '@stacksjs/database'
+import { avatarFor } from './avatars'
 
 /*
  * The dashboard's trend bars, sparklines and "Needs attention" picks. Its own
@@ -200,26 +201,18 @@ export async function loadTrendsAndAttention(projectId: string): Promise<{ trend
 
 /**
  * Who is signed in, for the account button. `name` is on users everywhere;
- * `avatar` exists only where social login added it (MeAction's note), so it
- * gets its own tolerated statement and the button falls back to initials.
+ * the photo is an upload first, then a social-login avatar, else initials
+ * (app/Support/avatars.ts, which never throws).
  */
 export async function loadViewer(userId: number, email: string): Promise<{ viewerLabel: string, viewerInitials: string, viewerAvatar: string }> {
   let name = ''
-  let avatar = ''
   try {
     name = String((await db.unsafe('SELECT name FROM users WHERE id = $1 LIMIT 1', [userId]))?.[0]?.name || '').trim()
   }
   catch {
     name = ''
   }
-  try {
-    const raw = String((await db.unsafe('SELECT avatar FROM users WHERE id = $1 LIMIT 1', [userId]))?.[0]?.avatar || '')
-    // Only an absolute https URL is drawn; anything else stays initials.
-    avatar = /^https:\/\//.test(raw) ? raw : ''
-  }
-  catch {
-    avatar = ''
-  }
+  const avatar = (await avatarFor(userId)).url
   const words = name.split(/\s+/).filter(Boolean)
   return {
     viewerLabel: words[0] || email.split('@')[0] || 'Account',

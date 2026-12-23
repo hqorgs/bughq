@@ -37,5 +37,11 @@ route.post('/disable-two-factor', 'Actions/Auth/DisableTwoFactorAction').middlew
 route.get('/api/auth/{provider}/redirect', 'Actions/Auth/SocialRedirectAction').skipCsrf()
 route.get('/api/auth/{provider}/callback', 'Actions/Auth/SocialCallbackAction').skipCsrf()
 
+// Profile photo: upload, remove, and serve it back to its owner. Upload is a
+// 256x256 crop the account page makes in the browser (app/Support/avatars.ts).
+route.post('/api/me/avatar', 'Actions/Account/UploadAvatarAction').skipCsrf().rateLimit(20, 'minute')
+route.delete('/api/me/avatar', 'Actions/Account/DeleteAvatarAction').skipCsrf().rateLimit(20, 'minute')
+route.get('/api/avatars/{userId}', 'Actions/Account/ShowAvatarAction')
+
 route.post('/payments/checkout', 'Actions/Payment/CreateCheckoutAction').middleware('auth').skipCsrf()
 route.post('/webhooks/stripe', 'Actions/StripeWebhook').skipCsrf()
