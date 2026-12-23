@@ -1,5 +1,5 @@
 <script client>
-import type { LaunchPhase } from '../launch-intro'
+import type { LaunchFrame, LaunchPhase } from '../launch-intro'
 import { playLaunch, takeLaunch } from '../launch-intro'
 import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
 import {
@@ -1124,7 +1124,57 @@ function disconnectProfile(id: string): void {
     issues.set([])
 }
 
-const launchPhase = state<LaunchPhase>(takeLaunch() ? 'icon' : 'done')
+const initialLaunch = takeLaunch()
+const launchPhase = state<LaunchPhase>(initialLaunch ? 'full' : 'done')
+const launchCollapse = state(initialLaunch ? 0 : 1)
+const launchOpacity = state(initialLaunch ? 1 : 0)
+
+// Polymarket-style sliding-icon splash geometry (stage: 248x84, icon: 72x72, wordmark: 5 glyphs ~156px)
+const LAUNCH_ICON_SIZE = 72
+const LAUNCH_STAGE_WIDTH = 248
+const LAUNCH_ICON_START_X = 0
+const LAUNCH_ICON_END_X = (LAUNCH_STAGE_WIDTH - LAUNCH_ICON_SIZE) / 2 // 88px (dead center)
+const LAUNCH_WORDMARK_START_X = 86
+const LAUNCH_WORDMARK_DRIFT_X = 76 // wordmark glides gently left while icon sweeps right over it
+const LAUNCH_GLYPHS = [
+  { char: 'B', color: '#fff7f7', cx: 15, tailStart: 0.62, tailEnd: 0.92 },
+  { char: 'u', color: '#fff7f7', cx: 41, tailStart: 0.62, tailEnd: 0.92 },
+  { char: 'g', color: '#fff7f7', cx: 67, tailStart: 0.60, tailEnd: 0.92 },
+  { char: 'H', color: '#ff7b82', cx: 98, tailStart: 0.56, tailEnd: 0.90 },
+  { char: 'Q', color: '#ff7b82', cx: 131, tailStart: 0.42, tailEnd: 0.84 },
+] as const
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / Math.max(0.0001, edge1 - edge0)))
+  return t * t * (3 - 2 * t)
+}
+
+const launchIconLeft = derived(() => Math.round(LAUNCH_ICON_START_X + (LAUNCH_ICON_END_X - LAUNCH_ICON_START_X) * launchCollapse()))
+const launchWordmarkLeft = derived(() => Math.round(LAUNCH_WORDMARK_START_X - LAUNCH_WORDMARK_DRIFT_X * launchCollapse()))
+const launchGlyphOpacities = derived(() => {
+  const p = launchCollapse()
+  if (p <= 0.001)
+    return LAUNCH_GLYPHS.map(() => 1)
+  if (p >= 0.999)
+    return LAUNCH_GLYPHS.map(() => 0)
+  const iconCenter = launchIconLeft() + LAUNCH_ICON_SIZE / 2
+  const wordLeft = launchWordmarkLeft()
+  const wakeGlobalFade = 1 - smoothstep(0.54, 0.94, p)
+  const finalCutoff = 1 - smoothstep(0.86, 0.995, p)
+  return LAUNCH_GLYPHS.map((g) => {
+    const letterX = wordLeft + g.cx
+    const delta = letterX - iconCenter
+    // Subtle lingering wake behind the icon (left side) matching Polymarket's swept-over letters.
+    const behindOpacity = delta < 0
+      ? Math.max(0, 0.36 * (1 + delta / 68)) * wakeGlobalFade
+      : 1
+    // Soft right-edge dissolve so trailing letters fade smoothly as the icon glides across.
+    const tailOpacity = 1 - smoothstep(g.tailStart, g.tailEnd, p)
+    const raw = (delta < 0 ? behindOpacity : 1) * tailOpacity * finalCutoff
+    return Math.round(Math.max(0, Math.min(1, raw)) * 100) / 100
+  })
+})
+const launchWordmarkVisible = derived(() => launchCollapse() < 0.995)
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -1233,7 +1283,13 @@ onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   const readyPromise = prefetchLaunchData()
   const stopLaunch = launchPhase() !== 'done'
-    ? playLaunch(phase => launchPhase.set(phase), { ready: readyPromise, minDurationMs: 2450, maxDurationMs: 3300 })
+    ? playLaunch((frame: LaunchFrame) => {
+        batch(() => {
+          launchPhase.set(frame.phase)
+          launchCollapse.set(frame.collapse)
+          launchOpacity.set(frame.opacity)
+        })
+      }, { ready: readyPromise, holdFullMs: 1200, collapseMs: 640, minDurationMs: 2600, maxDurationMs: 3400 })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
@@ -2536,28 +2592,38 @@ onMount(() => {
       </Pressable>
     </DesktopSidebarPopover>
   </DesktopLayout>
-  <!-- 3-shot Polymarket-style Launch Splash using the REAL BugHQ AppIcon while prefetching all pages -->
+  <!-- 3-shot Polymarket-style Launch Splash: [AppIcon] BugHQ -> icon sweeps right over fading letters -> dead-center AppIcon -> fade -->
   <View
     :if="launchPhase() !== 'done'"
     testID="launch-intro"
     :accessibilityHidden="true"
     class="absolute inset-0 items-center justify-center bg-[#230609] dark:bg-[#100406]"
-    :style="{ opacity: launchPhase() === 'fade' ? 0 : 1 }"
+    :style="{ opacity: launchOpacity() }"
   >
-    <View class="flex-row items-center justify-center h-[84px]">
-      <Image
-        transitionID="launch-app-icon"
-        source="bundle://AppIcon"
-        class="shrink-0 h-[72px] w-[72px] rounded-[16px]"
-        :style="{ zIndex: 2 }"
-      />
+    <View class="relative h-[84px]" :style="{ width: LAUNCH_STAGE_WIDTH }">
+      <!-- Wordmark sits behind the icon shield so letters are occluded & ghost cleanly as the icon sweeps right -->
       <View
-        :if="launchPhase() !== 'icon'"
-        class="flex-row items-center pl-[14px] overflow-hidden"
-        :style="{ zIndex: 1 }"
+        :if="launchWordmarkVisible()"
+        class="absolute flex-row items-center h-[84px]"
+        :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
       >
-        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :text="'Bug'"></Text>
-        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :text="'HQ'"></Text>
+        <Text
+          :for="(g, gi) in LAUNCH_GLYPHS"
+          :key="g.char"
+          class="font-bold text-[40px] tracking-[-1px]"
+          :style="{ color: g.color, opacity: launchGlyphOpacities()[gi] }"
+          :text="g.char"
+        ></Text>
+      </View>
+      <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
+      <View
+        class="absolute items-center justify-center h-[80px] w-[80px] rounded-[20px] bg-[#230609] dark:bg-[#100406]"
+        :style="{ left: launchIconLeft() - 4, top: 2, zIndex: 2 }"
+      >
+        <Image
+          source="bundle://AppIcon"
+          class="h-[72px] w-[72px] rounded-[16px]"
+        />
       </View>
     </View>
   </View>
