@@ -73,12 +73,14 @@ describe('the pages that carry it', () => {
   test('sign-in and sign-up go back to it, and nowhere else the address bar names', async () => {
     for (const page of ['resources/views/login.stx', 'resources/views/register.stx']) {
       const view = await source(page)
-      expect(view).toContain('import { connectReturn } from \'@stacksjs/hq/connect-return\'')
+      // authReturnPath (resources/functions/return-path.ts) is connectReturn's
+      // allow-list plus this app's signed-in pages, through safeReturnPath.
+      expect(view).toContain('import { authReturnPath } from \'../functions/return-path\'')
       // Every navigation after a successful sign-in asks for the return first.
       const navigations = view.match(/^\s*navigate\(.*$/gm) ?? []
       expect(navigations.length).toBeGreaterThan(0)
       for (const line of navigations)
-        expect(line).toContain('connectReturn(route.query.next) ||')
+        expect(line).toContain('authReturnPath(route.query.next) ||')
       // The raw query value is never a destination.
       expect(view).not.toMatch(/navigate\(\s*route\.query/)
     }
@@ -86,13 +88,13 @@ describe('the pages that carry it', () => {
 
   test('sign-in and sign-up hand it to each other, and nothing else', async () => {
     const login = await source('resources/views/login.stx')
-    expect(login).toContain('returnTo = connectReturn(params.get(\'next\'))')
+    expect(login).toContain('returnTo = authReturnPath(params.get(\'next\'))')
     expect(login).toContain('const registerHref = returnTo ? `/register?next=${encodeURIComponent(returnTo)}` : \'/register\'')
     expect(login).toContain('<StxLink to="{{ registerHref }}"')
     expect(login).not.toContain('<StxLink to="/register"')
 
     const register = await source('resources/views/register.stx')
-    expect(register).toContain('returnTo = connectReturn(q.get(\'next\'))')
+    expect(register).toContain('returnTo = authReturnPath(q.get(\'next\'))')
     expect(register).toContain('const signInHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : \'/login\'')
     expect(register).toContain('<StxLink to="{{ signInHref }}"')
     expect(register).not.toContain('<StxLink to="/login"')

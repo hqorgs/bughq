@@ -1,5 +1,5 @@
 <script server>
-import { connectReturn } from '@stacksjs/hq/connect-return'
+import { authReturnPath } from '../functions/return-path'
 
 // Show a provider's sign-in button only when it's actually configured, so the
 // buttons stay hidden until credentials are set (then reappear automatically —
@@ -22,7 +22,8 @@ const anyOauth = githubEnabled || googleEnabled
 let oauthError = ''
 // Somebody sent here from the `buddy hq:connect` approve page who has no
 // account yet is handed on to sign-up with the same return, so the approve page
-// is still where they end up. `connectReturn` answers that page and nothing
+// is still where they end up. `authReturnPath` answers that page, or one of
+// this app's signed-in pages a guest was turned away from, and nothing
 // else the address bar names, so no other destination is ever passed on.
 let returnTo = ''
 try {
@@ -30,12 +31,22 @@ try {
   if (u) {
     const params = new URL(u).searchParams
     oauthError = params.get('error') || ''
-    returnTo = connectReturn(params.get('next'))
+    returnTo = authReturnPath(params.get('next'))
   }
 }
 catch {
   oauthError = ''
   returnTo = ''
+}
+
+// Already signed in: a 302 to where they were going, or the dashboard, before
+// any of the form is sent. The guarded pages do the same the other way round.
+{
+  const { pageViewer } = await import('../../app/Support/page-guard')
+  if (await pageViewer(typeof requestContext !== 'undefined' ? requestContext : undefined)) {
+    setResponseStatus(302)
+    setResponseHeader('Location', returnTo || '/dashboard')
+  }
 }
 const registerHref = returnTo ? `/register?next=${encodeURIComponent(returnTo)}` : '/register'
 
@@ -43,7 +54,7 @@ useHead({ title: 'Sign in - bughq' })
 </script>
 
 <script client>
-import { connectReturn } from '@stacksjs/hq/connect-return'
+import { authReturnPath } from '../functions/return-path'
 import { answerMessage } from '../functions/auth-answer'
 
 // Read for `next`, which is honoured only when it is this site's connect
@@ -122,7 +133,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
     }
     // Session is established by the HttpOnly cookie the server set; nothing to
     // store here.
-    navigate(connectReturn(route.query.next) || '/dashboard')
+    navigate(authReturnPath(route.query.next) || '/dashboard')
   }
   catch {
     error.set('Something went wrong. Please try again.')
@@ -157,7 +168,7 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
       challengeToken.set('')
       return
     }
-    navigate(connectReturn(route.query.next) || '/dashboard')
+    navigate(authReturnPath(route.query.next) || '/dashboard')
   }
   catch {
     error.set('Something went wrong. Please try again.')

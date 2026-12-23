@@ -70,6 +70,14 @@ interface Viewer {
   email: string | null
 }
 const user: Viewer | null = __token ? await sessionUser(__token) : null
+// Signed out: a 302 to sign-in, carrying this page as `next`, before anything
+// renders. The page's own client-side bounce stays as a fallback.
+if (!user) {
+  const { pagePath } = await import('../../../app/Support/page-guard')
+  const { signInPath } = await import('../../../resources/functions/return-path')
+  setResponseStatus(302)
+  setResponseHeader('Location', signInPath(pagePath(typeof requestContext !== 'undefined' ? requestContext : undefined)))
+}
 
 // A cookie that no longer authenticates is a dead session, not a missing issue.
 // Without this the page fell through to the not-found branch and told the user

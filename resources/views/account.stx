@@ -1,4 +1,15 @@
 <script server>
+// Signed out: a 302 to sign-in, carrying this page as `next`, before anything
+// renders. The page's own client-side bounce stays as a fallback.
+{
+  const { pageViewer, pagePath } = await import('../../app/Support/page-guard')
+  const { signInPath } = await import('../../resources/functions/return-path')
+  const __ctx = typeof requestContext !== 'undefined' ? requestContext : undefined
+  if (!(await pageViewer(__ctx))) {
+    setResponseStatus(302)
+    setResponseHeader('Location', signInPath(pagePath(__ctx)))
+  }
+}
 useSeoMeta({
   title: 'Account - bughq',
   // Auth-walled. Keeps it out of the index and, with the site.config
