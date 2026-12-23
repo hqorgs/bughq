@@ -46,7 +46,29 @@ export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
       tint: { backgroundColor: crimsonSoft },
     }
   }
-  return base
+  // Exact Rex.app liquid-glass active sidebar pill contrast across dark & light modes
+  // (bright frosted capsule, crisp rim highlight, recessed inactive rows).
+  const isDark = scheme === 'dark'
+  return {
+    ...base,
+    selection: {
+      borderWidth: 0.75,
+      backgroundColor: isDark ? '#ffffff29' : '#ffffffeb',
+      borderColor: isDark ? '#ffffff3d' : '#0000001a',
+      boxShadow: isDark
+        ? [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000024' },
+            { offsetX: 0, offsetY: 2, blurRadius: 6, color: '#00000047' },
+            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 0, color: '#ffffff3d' },
+          ]
+        : [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#0000000d' },
+            { offsetX: 0, offsetY: 2, blurRadius: 4, color: '#00000014' },
+            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 0, color: '#fffffff0' },
+          ],
+    },
+    sidebarText: { color: isDark ? '#ffffff9e' : '#000000ad' },
+  }
 }
 export const desktopThemeCss = appearance.cssVariables
 
@@ -119,17 +141,20 @@ export function sidebarIconFrameStyle(
   const dark = scheme === 'dark'
   if (dark) {
     return {
-      backgroundColor: '#1b1414',
-      borderColor: active ? '#ffffff42' : '#ffffff2c',
+      backgroundColor: '#282c32',
+      borderColor: active ? '#ffffff66' : '#ffffff48',
       borderWidth: 0.75,
-      boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000059' }],
+      boxShadow: [
+        { offsetX: 0, offsetY: 1, blurRadius: 2.5, color: '#00000080' },
+        { inset: true, offsetX: 0, offsetY: 0.75, blurRadius: 0.5, color: '#ffffff24' },
+      ],
     }
   }
   return {
     backgroundColor: '#ffffff',
-    borderColor: active ? '#d0d2d6' : '#d8dadd',
+    borderColor: active ? '#c4c7cd' : '#d2d5da',
     borderWidth: 0.75,
-    boxShadow: [{ offsetX: 0, offsetY: 0.75, blurRadius: 1.5, color: '#00000018' }],
+    boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000022' }],
   }
 }
 
@@ -148,63 +173,63 @@ export function sidebarIconScreenStyle(
   const resolvedId = appearance.paletteFor(scheme, themeId).id
   const dark = scheme === 'dark'
 
-  // Classic Rex Green & Monochrome modes use the exact measured Rex graphite glass screen.
+  // Classic Rex Green & Monochrome modes use the exact deep Rex graphite glass screen.
   if (resolvedMode === 'rex-green' || resolvedMode === 'monochrome') {
     return {
       gradientDirection: 'to-b',
-      gradientFrom: '#6b6e75',
-      gradientVia: '#41444b',
-      gradientTo: '#2c2f35',
-      borderColor: dark ? '#1f2126' : '#35383e',
+      gradientFrom: dark ? '#454a52' : '#60646c',
+      gradientVia: dark ? '#272b30' : '#3a3e46',
+      gradientTo: dark ? '#171a1e' : '#262930',
+      borderColor: dark ? '#0d0f12' : '#2c2f36',
       borderWidth: 0.5,
       boxShadow: [
-        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff3d' },
-        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff5c' : '#ffffff46' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
       ],
     }
   }
 
-  // BugHQ default Light & Dark pairs: rich glossy crimson-red mini-screen (WCAG AA+ with white glyphs).
+  // BugHQ default Light & Dark pairs: crisp luminous crimson mini-screen (high contrast with pure white glyphs).
   if (resolvedId === 'ivory-gallery' || resolvedId === 'oxblood-library') {
     if (dark) {
       return {
         gradientDirection: 'to-b',
-        gradientFrom: '#d14343',
-        gradientVia: '#9e2121',
-        gradientTo: '#621414',
-        borderColor: '#470d0d',
+        gradientFrom: '#e04f4f',
+        gradientVia: '#ad2023',
+        gradientTo: '#621013',
+        borderColor: '#36080a',
         borderWidth: 0.5,
         boxShadow: [
-          { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff44' },
-          { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000059' },
+          { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff5c' },
+          { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
         ],
       }
     }
     return {
       gradientDirection: 'to-b',
-      gradientFrom: '#e04848',
-      gradientVia: '#be1e1e',
-      gradientTo: '#841919',
-      borderColor: '#6d1414',
+      gradientFrom: '#e65050',
+      gradientVia: '#c21f21',
+      gradientTo: '#841517',
+      borderColor: '#661012',
       borderWidth: 0.5,
       boxShadow: [
-        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff4a' },
-        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000040' },
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff52' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
       ],
     }
   }
 
-  // Any other selected Rex theme: exact glossy slate mini-screen tinted by theme + luminous accent glyph.
+  // Any other selected Rex theme: deep glossy slate mini-screen so luminous accent glyph pops sharply.
   return {
     gradientDirection: 'to-b',
-    gradientFrom: dark ? '#5b5f68' : '#6b6e75',
-    gradientVia: dark ? '#373a41' : '#41444b',
-    gradientTo: dark ? '#23262b' : '#2c2f35',
-    borderColor: dark ? '#181a1f' : '#35383e',
+    gradientFrom: dark ? '#454a52' : '#60646c',
+    gradientVia: dark ? '#272b30' : '#3a3e46',
+    gradientTo: dark ? '#171a1e' : '#262930',
+    borderColor: dark ? '#0d0f12' : '#2c2f36',
     borderWidth: 0.5,
     boxShadow: [
-      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff48' : '#ffffff34' },
-      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff5c' : '#ffffff46' },
+      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
     ],
   }
 }
