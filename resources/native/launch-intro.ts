@@ -8,6 +8,8 @@ export interface LaunchFrame {
   collapse: number
   /** 1 = opaque splash canvas, 0 = fully dissolved into the dashboard. */
   opacity: number
+  /** 0 = resting dead-center icon size, 1 = expanded exit zoom-dissolve. */
+  exit: number
 }
 
 // Keep the claim in the running bundle. It expires with the process, never on a tab switch.
@@ -61,7 +63,7 @@ export function playLaunch(
   const collapseMs = options.collapseMs ?? 920
   const minMs = Math.max(holdFullMs + collapseMs + 420, options.minDurationMs ?? 2700)
   const maxMs = Math.max(minMs, options.maxDurationMs ?? 3400)
-  const fadeMs = reduced ? 160 : 360
+  const fadeMs = reduced ? 160 : 420
   const startedAt = Date.now()
   let cancelled = false
   let fading = false
@@ -103,11 +105,14 @@ export function playLaunch(
     if (cancelled || fading)
       return
     fading = true
-    emit({ phase: 'fade', collapse: 1, opacity: 1 })
+    emit({ phase: 'fade', collapse: 1, opacity: 1, exit: 0 })
     runTween(
       fadeMs,
-      p => emit({ phase: 'fade', collapse: 1, opacity: 1 - easeOutCubic(p) }),
-      () => emit({ phase: 'done', collapse: 1, opacity: 0 }),
+      (p) => {
+        const eased = easeOutCubic(p)
+        emit({ phase: 'fade', collapse: 1, opacity: 1 - eased, exit: eased })
+      },
+      () => emit({ phase: 'done', collapse: 1, opacity: 0, exit: 1 }),
     )
   }
 
@@ -123,23 +128,23 @@ export function playLaunch(
   if (reduced) {
     // Respect Reduced Motion: static centered AppIcon while prefetching.
     collapseDone = true
-    emit({ phase: 'icon', collapse: 1, opacity: 1 })
+    emit({ phase: 'icon', collapse: 1, opacity: 1, exit: 0 })
   }
   else {
     // Shot 1: full `[AppIcon] BugHQ` lockup dead center.
-    emit({ phase: 'full', collapse: 0, opacity: 1 })
+    emit({ phase: 'full', collapse: 0, opacity: 1, exit: 0 })
     // Shot 2: smooth 60fps wipe of `BugHQ` behind the AppIcon as the icon glides right to center.
     schedule(() => {
       if (fading)
         return
-      emit({ phase: 'collapse', collapse: 0, opacity: 1 })
+      emit({ phase: 'collapse', collapse: 0, opacity: 1, exit: 0 })
       runTween(
         collapseMs,
-        p => emit({ phase: 'collapse', collapse: easeInOutCubic(p), opacity: 1 }),
+        p => emit({ phase: 'collapse', collapse: easeInOutCubic(p), opacity: 1, exit: 0 }),
         () => {
           collapseDone = true
           if (!fading)
-            emit({ phase: 'icon', collapse: 1, opacity: 1 })
+            emit({ phase: 'icon', collapse: 1, opacity: 1, exit: 0 })
           maybeFinish()
         },
       )

@@ -1128,6 +1128,7 @@ const initialLaunch = takeLaunch()
 const launchPhase = state<LaunchPhase>(initialLaunch ? 'full' : 'done')
 const launchCollapse = state(initialLaunch ? 0 : 1)
 const launchOpacity = state(initialLaunch ? 1 : 0)
+const launchExit = state(initialLaunch ? 0 : 1)
 
 // Polymarket-style sliding-icon splash geometry (stage: 248x84, icon: 72x72, wordmark: 5 glyphs ~156px)
 const LAUNCH_ICON_SIZE = 72
@@ -1175,6 +1176,16 @@ const launchGlyphOpacities = derived(() => {
   })
 })
 const launchWordmarkVisible = derived(() => launchCollapse() < 0.995)
+// Exit zoom-dissolve (matching Polymarket's final fade frame): centered icon expands 72->116px while softening cleanly.
+const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
+const launchIconTop = derived(() => Math.round((84 - launchIconSize()) / 2))
+const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
+const launchIconCenterLeft = derived(() => {
+  const size = launchIconSize()
+  if (launchExit() > 0)
+    return Math.round((LAUNCH_STAGE_WIDTH - size) / 2)
+  return launchIconLeft()
+})
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -1288,8 +1299,9 @@ onMount(() => {
           launchPhase.set(frame.phase)
           launchCollapse.set(frame.collapse)
           launchOpacity.set(frame.opacity)
+          launchExit.set(frame.exit)
         })
-      }, { ready: readyPromise, holdFullMs: 1200, collapseMs: 640, minDurationMs: 2600, maxDurationMs: 3400 })
+      }, { ready: readyPromise, holdFullMs: 1000, collapseMs: 920, minDurationMs: 2700, maxDurationMs: 3500 })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
@@ -2617,12 +2629,23 @@ onMount(() => {
       </View>
       <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
       <View
-        class="absolute items-center justify-center h-[80px] w-[80px] rounded-[20px] bg-[#230609] dark:bg-[#100406]"
-        :style="{ left: launchIconLeft() - 4, top: 2, zIndex: 2 }"
+        class="absolute items-center justify-center rounded-[20px] bg-[#230609] dark:bg-[#100406]"
+        :style="{
+          left: launchIconCenterLeft() - 4,
+          top: launchIconTop() - 4,
+          width: launchIconSize() + 8,
+          height: launchIconSize() + 8,
+          zIndex: 2,
+          opacity: launchIconExitOpacity(),
+        }"
       >
         <Image
           source="bundle://AppIcon"
-          class="h-[72px] w-[72px] rounded-[16px]"
+          :style="{
+            width: launchIconSize(),
+            height: launchIconSize(),
+            borderRadius: Math.round(launchIconSize() * 0.222),
+          }"
         />
       </View>
     </View>
