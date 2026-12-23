@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   readdirSync,
@@ -338,6 +339,14 @@ async function main(): Promise<void> {
 
   // Ensure packaged craft-app.json carries the local HTTP agent apiUrl
   ensurePackagedApiUrl(join(assembled.appPath, 'Contents/Resources/craft-app.json'), effectiveConfig.agent.port)
+
+  // Copy atomic Retina launch lockup so frame 0 renders [AppIcon] BugHQ in a single draw call
+  const lockupSrc = join(root, 'resources/native/desktop/launch-lockup.png')
+  if (existsSync(lockupSrc)) {
+    const lockupDst = join(assembled.appPath, 'Contents/Resources/launch-lockup.png')
+    copyFileSync(lockupSrc, lockupDst)
+    chmodSync(lockupDst, 0o644)
+  }
 
   // 9. Re-sign outer app bundle cleanly so the CodeResources seal includes launcher.bundle.js.zst
   const signArgs = [
