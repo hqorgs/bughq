@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test'
 import { defaultThemes, desktopTheme, paletteFor, themeOptions } from '../../resources/native/desktop/appearance'
 
+const P3 = /^color\(display-p3 [\d.]+ [\d.]+ [\d.]+( \/ [\d.]+)?\)$/
+function isCrimsonDefault(scheme: 'light' | 'dark', id: string): boolean {
+  return scheme === 'light' && id === 'ivory-gallery'
+}
+
 describe('native desktop appearance', () => {
   it('provides the full 41-theme Rex catalog as distinct, scheme-specific choices', () => {
     const light = themeOptions('light')
@@ -14,9 +19,13 @@ describe('native desktop appearance', () => {
         expect(theme.id).toBe(option.value)
         expect(theme.appearance).toBe(scheme)
         expect(theme.name).toBe(option.label)
-        for (const style of [theme.canvas, theme.pane, theme.selection, theme.primary, theme.card]) {
-          expect(style.backgroundColor).toMatch(/^color\(display-p3 [\d.]+ [\d.]+ [\d.]+( \/ [\d.]+)?\)$/)
+        for (const style of [theme.canvas, theme.pane, theme.primary, theme.card]) {
+          expect(style.backgroundColor).toMatch(P3)
         }
+        // The selected row is Rex's liquid-glass pill, a translucent white, in
+        // every theme but BugHQ's crimson Ivory Gallery, which keeps stx's own
+        // palette selection (appearance.ts returns it before the pill applies).
+        expect(theme.selection.backgroundColor).toMatch(isCrimsonDefault(scheme, option.value) ? P3 : /^#ffffff[0-9a-f]{2}$/)
       }
     }
   })
@@ -30,10 +39,16 @@ describe('native desktop appearance', () => {
         const paneFill = theme.paneBackground.slice(0, -1)
         expect(theme.canvas.backgroundColor.startsWith(canvasFill)).toBe(true)
         expect(theme.pane.backgroundColor.startsWith(paneFill)).toBe(true)
-        for (const { boxShadow } of [theme.pane, theme.selection]) {
+        const rimmed = isCrimsonDefault(scheme, value) ? [theme.pane, theme.selection] : [theme.pane]
+        for (const { boxShadow } of rimmed) {
           expect(boxShadow[0]).toHaveProperty('spreadDistance')
           expect(boxShadow.slice(-2)).toMatchObject([{ inset: true }, { inset: true }])
           expect(boxShadow.at(-1)?.offsetY).toBe(-boxShadow.at(-2)!.offsetY)
+        }
+        if (!isCrimsonDefault(scheme, value)) {
+          // The pill: a hairline, a soft drop and one rim highlight along its top.
+          expect(theme.selection.boxShadow[0]).toHaveProperty('spreadDistance')
+          expect(theme.selection.boxShadow.filter(shadow => shadow.inset)).toMatchObject([{ offsetY: 1 }])
         }
         expect(theme.plain.boxShadow).toEqual([])
       }

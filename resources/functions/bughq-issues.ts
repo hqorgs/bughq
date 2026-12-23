@@ -997,7 +997,7 @@ export function buildAiReviewPrompt(
     ...(issueUrl ? [`- BugHQ URL: ${issueUrl}`] : []),
   ]
   if (blame?.shortHash)
-    lines.push(`- Suspect commit: \`${blame.shortHash}\` (${blame.author}) — ${blame.summary}`)
+    lines.push(`- Suspect commit: \`${blame.shortHash}\` (${blame.author}): ${blame.summary}`)
   if (handoffSummary?.trim())
     lines.push('', `## ${formatAiCliName(fixer)} Handoff Summary`, handoffSummary.trim())
   if (sourceSnippet && sourceSnippet.lines.length > 0) {

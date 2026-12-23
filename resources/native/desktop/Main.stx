@@ -111,7 +111,12 @@ const sidebarVisible = state(true)
 const commandHeld = state(false)
 const systemScheme = state(desktopScheme())
 const appearanceMode = state(selectedAppearanceMode())
-const scheme = derived(() => (appearanceMode() === 'system' ? systemScheme() : appearanceMode()))
+// Read the mode once: two calls are two values to the checker, so the second
+// one kept 'system' in its type and scheme() could not be passed as a scheme.
+const scheme = derived(() => {
+  const mode = appearanceMode()
+  return mode === 'system' ? systemScheme() : mode
+})
 const lightThemeId = state(selectedTheme('light'))
 const darkThemeId = state(selectedTheme('dark'))
 const themeId = derived(() => (scheme() === 'dark' ? darkThemeId() : lightThemeId()))
