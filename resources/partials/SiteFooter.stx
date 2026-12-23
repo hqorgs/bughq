@@ -31,7 +31,7 @@ const signedIn = (() => {
      would be rendered into the head of whichever page the visitor entered on and
      never removed again (stx-standards rule 3). They still reuse bughq's existing
      design tokens, so the footer matches the site. -->
-<footer class="footer shell">
+<footer class="site-footer">
   <div class="footer-cols">
     <div class="footer-col">
       <h2>Product</h2>
@@ -80,12 +80,14 @@ const signedIn = (() => {
     </div>
   </div>
 
-  <div class="footer-bottom">
-    <StxLink class="brand" to="/" aria-label="BugHQ home">
-      <img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">
-      <span class="brand-name">BugHQ</span>
-    </StxLink>
-    <span>Open source error tracking, built on Stacks and Postgres.</span>
+  <div class="site-footer-bottom">
+    {{-- A plain anchor home: from an app page, StxLink would fragment-swap a
+         marketing document into the app shell (see layouts/default.stx). --}}
+    <a class="site-footer-brand" href="/" aria-label="BugHQ home">
+      <img src="/brand-mark.svg" width="28" height="28" alt="" class="shrink-0">
+      <span>BugHQ</span>
+    </a>
+    <span>Error tracking for teams who ship. Powered by <a class="site-footer-stacks" href="https://stacksjs.com">Stacks</a>.</span>
   </div>
 </footer>
 

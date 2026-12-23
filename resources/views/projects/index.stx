@@ -98,7 +98,8 @@ async function logout() {
     by overriding all eleven of `icon-btn`'s properties, and the call site names
     `icon-btn-lg` instead, so nothing is overridden at all. --}}
 
-<div class="px-5 py-10 md:px-10 min-h-[100dvh]">
+<div class="flex flex-col min-h-[100dvh]">
+<div class="flex-1 px-5 py-10 md:px-10">
   <div class="mx-auto max-w-4xl">
 
     <header class="flex gap-4 items-center justify-between mb-9">
@@ -168,10 +169,13 @@ async function logout() {
       @endforelse
     @endif
 
-    <footer class="mt-12 text-center text-subtle text-xs">
-      Error tracking on Stacks and Postgres. <span class="mono">bughq.org</span>
-    </footer>
+  </div>
+</div>
 
+  {{-- The site footer, as on the dashboard: one footer for signed-in and
+       signed-out pages alike. --}}
+  <div class="app-footer-wrap">
+    @include('SiteFooter')
   </div>
 </div>
 

@@ -324,6 +324,41 @@ declare interface DashboardIssue {
   unread: boolean
   /** How many occurrences have landed since this viewer last opened it. */
   new_since: number
+  /** Bar heights in px, one per hour of the last 24, oldest first. */
+  spark: number[]
+}
+
+/** One "Needs attention" card above the dashboard stats. */
+declare interface DashboardAttention {
+  id: string
+  /** Why it is here: 'Fatal', 'New today' or 'Spiking Nx'. */
+  reason: string
+  /** Which colour family the reason chip and bars take. */
+  tone: 'fatal' | 'new' | 'spike'
+  title: string
+  culprit: string
+  errorType: string
+  level: string
+  /** Lifetime occurrences, for the AI fix prompt. */
+  count: number
+  /** Events in the last 24 hours. */
+  last24: number
+  lastSeen: string | null
+  /** lastSeen as '3m ago'. */
+  seen: string
+  /** '14 events in 24h'. */
+  countLabel: string
+  /** Bar heights in px, one per hour of the last 24, oldest first. */
+  spark: number[]
+}
+
+/** One stat card: a number, a line under it, and a 14-day trend. */
+declare interface DashboardStat {
+  label: string
+  value: string
+  sub: string
+  /** Bar heights in px, one per day of the last 14, oldest first. Empty for no trend. */
+  bars: number[]
 }
 
 /** What installGuide() returns for a project's platform. */
