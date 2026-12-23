@@ -1242,6 +1242,18 @@ const launchSplashBg = derived(() => {
 // Exit zoom-dissolve: full-viewport centered flex layer expands symmetrically on all 4 sides (72 -> 116px).
 const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
 const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
+const launchLockupStyle = derived(() => ({
+  display: launchCollapse() === 0 ? 'flex' : 'none',
+  opacity: launchCollapse() === 0 ? 1 : 0,
+}))
+const launchSweepStyle = derived(() => ({
+  display: launchCollapse() > 0 && launchExit() === 0 ? 'flex' : 'none',
+  opacity: launchCollapse() > 0 && launchExit() === 0 ? 1 : 0,
+}))
+const launchExitLayerStyle = derived(() => ({
+  display: launchExit() > 0 ? 'flex' : 'none',
+  opacity: launchExit() > 0 ? launchIconExitOpacity() : 0,
+}))
 // Keep dashboard hidden until the splash overlay is solidly painted & holding on the centered icon
 // (prevents any brief 1–2 frame flash of the app before the splash appears on cold launch).
 const dashboardShellStyle = derived(() => {
@@ -2678,16 +2690,16 @@ onMount(() => {
     class="absolute inset-0 items-center justify-center bg-[#3e0e14]"
     :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity(), zIndex: 9999 }"
   >
-    <!-- Atomic frame-0 Retina lockup: icon + BugHQ baked into a single PNG texture (literally 1 GPU draw call — impossible to separate) -->
+    <!-- Atomic frame-0 Retina lockup: ONLY visible layer in raw static tree (1 GPU draw call) -->
     <Image
-      :if="launchCollapse() === 0"
       source="bundle://launch-lockup.png"
       class="w-[248px] h-[84px]"
+      :style="launchLockupStyle()"
     />
-    <!-- Sliding-icon sweep stage (exact same 0px / 86px coordinates as frame-0 lockup) -->
+    <!-- Sliding-icon sweep stage: statically hidden + opacity-0 in native-screen.js so raw frame 0 can NEVER show duplicate icons -->
     <View
-      :if="launchCollapse() > 0 && launchExit() === 0"
-      class="relative w-[248px] h-[84px]"
+      class="hidden opacity-0 relative w-[248px] h-[84px]"
+      :style="launchSweepStyle()"
     >
       <!-- Static 5-glyph wordmark with fixed dimensions -->
       <View
@@ -2711,11 +2723,10 @@ onMount(() => {
         />
       </View>
     </View>
-    <!-- Pure flex-centered exit layer: guarantees equal outward expansion on all 4 sides with zero top/left drift -->
+    <!-- Pure flex-centered exit layer: statically hidden + opacity-0 in native-screen.js so raw frame 0 can NEVER show giant icon -->
     <View
-      :if="launchExit() > 0"
-      class="absolute inset-0 items-center justify-center"
-      :style="{ opacity: launchIconExitOpacity() }"
+      class="hidden opacity-0 absolute inset-0 items-center justify-center"
+      :style="launchExitLayerStyle()"
     >
       <Image
         source="bundle://AppIcon"
