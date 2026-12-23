@@ -375,6 +375,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </View>
   </View>
 
+  <View :if="!propLoading() && !showRaw() && snippetLoading() && !snippet()" class="h-[168px] items-center justify-center border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
+    <Text class="text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Loading source context…'" />
+  </View>
   <View :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden flex-col border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
     <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[6px] border-b" :style="colors()?.track ?? 'border-color: separator; background-color: controlBackground'">
       <View class="flex-1 flex-row gap-[6px] items-center min-w-0">

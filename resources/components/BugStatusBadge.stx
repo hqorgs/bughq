@@ -21,6 +21,7 @@ const tone = derived(() => {
     return base
   switch (v.toLowerCase()) {
     case 'resolved': return { ...base, color: p.success, softBg: p.successContainer }
+    case 'unresolved': return { ...base, color: p.contentSecondary, softBg: p.surfaceSubtle }
     case 'warning':
     case 'snoozed': return { ...base, color: p.warning, softBg: p.warningContainer }
     case 'ignored': return { ...base, color: p.contentSecondary, softBg: p.controlPressed }
