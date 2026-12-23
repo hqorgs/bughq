@@ -118,6 +118,27 @@ export function notifyOtherWindows(payload: Record<string, unknown>): void {
   catch {}
 }
 
+/**
+ * Pins the whole app to Light or Dark, or follows macOS again. The theme only
+ * colors what the screens draw; menus, sidebar materials and the Settings
+ * cards take their colors from the app's own AppKit appearance.
+ */
+export async function setNativeAppearance(mode: 'system' | 'light' | 'dark'): Promise<void> {
+  try {
+    const native = craftHandle()?.desktop?.appearance
+    if (typeof native?.get !== 'function' || typeof native?.set !== 'function')
+      return
+    if (await native.get() === mode)
+      return
+    await native.set(mode)
+    // AppKit lays the title bar out again after the switch and drops the inset
+    // traffic lights to their stock corner. Setting it once more, when that has
+    // settled, has the host put them back.
+    setTimeout(() => void native.set(mode), 300)
+  }
+  catch {}
+}
+
 export function openNativeSettingsWindow(appName: string, pane?: string): boolean {
   try {
     const desktop = craftHandle()?.desktop

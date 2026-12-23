@@ -54,6 +54,7 @@ import {
   onDesktopUpdateChange,
   relaunchDesktopForUpdate,
   setLaunchAtLogin,
+  setNativeAppearance,
   setRefreshIntervalSec,
   sourceLabel,
 } from '../desktop-sync'
@@ -104,6 +105,11 @@ const scheme = derived(() => {
   return mode === 'system' ? systemScheme() : mode
 })
 const theme = derived(() => desktopTheme(scheme(), scheme() === 'dark' ? darkId() : lightId()))
+function chooseAppearanceMode(mode: 'system' | 'light' | 'dark') {
+  const saved = selectAppearanceMode(mode)
+  appearanceMode.set(saved)
+  void setNativeAppearance(saved)
+}
 const lightThemeLabel = derived(() => lightThemes.find(t => t.value === lightId())?.label || lightId())
 const darkThemeLabel = derived(() => darkThemes.find(t => t.value === darkId())?.label || darkId())
 
@@ -587,10 +593,10 @@ onMount(() => {
             keywords="read key token copy test ping"
           >
             <View class="flex-row gap-[6px] items-center">
-              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="runConnectionTest()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="runConnectionTest()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="pingBusy() ? 'Testing...' : 'Test'" />
               </Pressable>
-              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyActiveKey()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyActiveKey()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
               </Pressable>
             </View>
@@ -605,13 +611,14 @@ onMount(() => {
           >
             <View class="flex-row gap-[6px] items-center">
               <TextInput
-                class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
-                :style="theme().line"
+                :bordered="false"
+                class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
+                :style="theme().field"
                 placeholder="~/Code/Apps/my-app"
                 :value="localPathInput()"
                 @input="localPathInput.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="saveLocalRepoPath()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveLocalRepoPath()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
               </Pressable>
             </View>
@@ -626,14 +633,15 @@ onMount(() => {
           >
             <View class="flex-row gap-[6px] items-center">
               <TextInput
-                class="px-[8px] h-[26px] w-[170px] text-[12px] border rounded-[6px]"
-                :style="theme().line"
+                :bordered="false"
+                class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
+                :style="theme().field"
                 placeholder="Paste API token..."
                 :secure="true"
                 :value="triageTokenInput()"
                 @input="triageTokenInput.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="saveTriageToken()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveTriageToken()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
               </Pressable>
             </View>
@@ -645,7 +653,7 @@ onMount(() => {
             setting="sentry-dsn"
             keywords="sentry dsn envelope drop-in sdk"
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyIntegrationText('dsn', sentryDsnText())">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyIntegrationText('dsn', sentryDsnText())">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? theme().good : theme().text" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
             </Pressable>
           </SettingsRow>
@@ -655,7 +663,7 @@ onMount(() => {
             setting="mcp-endpoint"
             keywords="mcp ai claude codex cursor antigravity"
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="copyIntegrationText('mcp', mcpEndpointText())">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyIntegrationText('mcp', mcpEndpointText())">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? theme().good : theme().text" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
             </Pressable>
           </SettingsRow>
@@ -668,7 +676,7 @@ onMount(() => {
             setting="rescan-projects"
             keywords="rescan refresh scan local folders"
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="refreshDiscovery(true)">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="refreshDiscovery(true)">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan'" />
             </Pressable>
           </SettingsRow>
@@ -679,7 +687,7 @@ onMount(() => {
             setting="empty-workspaces"
             multiline
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="currentPane.set('connect')">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="currentPane.set('connect')">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Connect'" />
             </Pressable>
           </SettingsRow>
@@ -695,8 +703,8 @@ onMount(() => {
             <View class="flex-row gap-[8px] items-center">
               <Pressable
                 :if="!isProfileActive(item)"
-                class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
-                :style="theme().line"
+                class="items-center justify-center px-[10px] h-[24px] rounded-full"
+                :style="theme().button"
                 @click="chooseWorkspace(item.id)"
               >
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Use'" />
@@ -706,7 +714,7 @@ onMount(() => {
               </View>
               <Pressable
                 :if="isManualProfile(item)"
-                class="items-center justify-center px-[8px] h-[26px] rounded-[6px]"
+                class="items-center justify-center px-[8px] h-[24px] rounded-full"
                 @click="removeWorkspace(item.id)"
               >
                 <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
@@ -731,7 +739,7 @@ onMount(() => {
             setting="browser-connect"
             keywords="oauth browser login"
           >
-            <Pressable class="items-center justify-center px-[12px] h-[28px] rounded-[6px]" :style="theme().primary" @click="beginBrowserSignIn()">
+            <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-full" :style="theme().primary" @click="beginBrowserSignIn()">
               <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
             </Pressable>
           </SettingsRow>
@@ -740,8 +748,9 @@ onMount(() => {
         <SettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
           <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
             <TextInput
-              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-              :style="theme().line"
+              :bordered="false"
+              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
+              :style="theme().field"
               placeholder="https://bughq.org"
               :value="formUrl()"
               @input="formUrl.set(readEventText($event))"
@@ -749,8 +758,9 @@ onMount(() => {
           </SettingsRow>
           <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
             <TextInput
-              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-              :style="theme().line"
+              :bordered="false"
+              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
+              :style="theme().field"
               placeholder="stacks-56d0ce"
               :value="formProject()"
               @input="formProject.set(readEventText($event))"
@@ -758,8 +768,9 @@ onMount(() => {
           </SettingsRow>
           <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
             <TextInput
-              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-              :style="theme().line"
+              :bordered="false"
+              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
+              :style="theme().field"
               placeholder="bhq_read_..."
               :secure="true"
               :value="formKey()"
@@ -768,15 +779,16 @@ onMount(() => {
           </SettingsRow>
           <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
             <TextInput
-              class="px-[8px] h-[28px] w-[240px] text-[12px] border rounded-[6px]"
-              :style="theme().line"
+              :bordered="false"
+              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
+              :style="theme().field"
               placeholder="My App"
               :value="formName()"
               @input="formName.set(readEventText($event))"
             />
           </SettingsRow>
           <SettingsRow label="Verify & Save" setting="manual-save">
-            <Pressable class="items-center justify-center px-[14px] h-[28px] rounded-[6px]" :style="theme().primary" @click="saveManualKey()">
+            <Pressable class="items-center justify-center px-[14px] h-[24px] rounded-full" :style="theme().primary" @click="saveManualKey()">
               <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
             </Pressable>
           </SettingsRow>
@@ -806,7 +818,7 @@ onMount(() => {
             setting="stacks-registry"
             keywords="hq-desktop.json registry"
           >
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="refreshDiscovery(true)">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="refreshDiscovery(true)">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
             </Pressable>
           </SettingsRow>
@@ -820,26 +832,27 @@ onMount(() => {
             symbol="folder.fill"
             :setting="'root-' + root"
           >
-            <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-[6px]" @click="removeScanRoot(root)">
+            <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-full" @click="removeScanRoot(root)">
               <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
             </Pressable>
           </SettingsRow>
           <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
             <View class="flex-row gap-[6px] items-center">
               <TextInput
-                class="px-[8px] h-[26px] w-[180px] text-[12px] border rounded-[6px]"
-                :style="theme().line"
+                :bordered="false"
+                class="px-[8px] h-[24px] w-[180px] text-[12px] rounded-[6px]"
+                :style="theme().field"
                 placeholder="~/Code/Clients"
                 :value="newRootInput()"
                 @input="newRootInput.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="addScanRoot()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="addScanRoot()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Add'" />
               </Pressable>
             </View>
           </SettingsRow>
           <SettingsRow label="Reset default folders" setting="reset-roots">
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="resetScanRoots()">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="resetScanRoots()">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Restore Defaults'" />
             </Pressable>
           </SettingsRow>
@@ -860,7 +873,7 @@ onMount(() => {
                 :for="ed in editorOptions"
                 :key="'eai-' + ed.id"
                 :testID="'settings-editor-' + ed.id"
-                class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+                class="items-center justify-center px-[8px] h-[24px] rounded-full"
                 :style="preferredEditor() === ed.id ? theme().primary : theme().button"
                 @click="chooseEditor(ed.id)"
               >
@@ -871,14 +884,15 @@ onMount(() => {
           <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
             <View class="flex-row gap-[6px] items-center">
               <TextInput
+                :bordered="false"
                 testID="settings-custom-editor-input"
-                class="px-[8px] h-[26px] w-[200px] font-mono text-[11px] border rounded-[6px]"
-                :style="theme().line"
+                class="px-[8px] h-[24px] w-[200px] font-mono text-[11px] rounded-[6px]"
+                :style="theme().field"
                 placeholder="zed {path}:{line}:{col}"
                 :value="customEditorCmd()"
                 @input="customEditorCmd.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[26px] rounded-[6px]" :style="theme().primary" @click="saveCustomEditor()">
+              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="saveCustomEditor()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Save'" />
               </Pressable>
             </View>
@@ -891,7 +905,7 @@ onMount(() => {
               <Pressable
                 :for="p in aiProviderOptions"
                 :key="'ai-p-' + p.id"
-                class="items-center justify-center px-[9px] h-[25px] border rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="primaryAi() === p.id ? theme().primary : theme().button"
                 @click="choosePrimaryAi(p.id)"
               >
@@ -904,7 +918,7 @@ onMount(() => {
               <Pressable
                 :for="p in aiProviderOptions"
                 :key="'ai-r-' + p.id"
-                class="items-center justify-center px-[9px] h-[25px] border rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="reviewAi() === p.id ? theme().primary : theme().button"
                 @click="chooseReviewAi(p.id)"
               >
@@ -918,7 +932,7 @@ onMount(() => {
                 :for="m in neonModelOptions"
                 :key="'eai-m-' + m.id"
                 :testID="'settings-neon-' + m.id"
-                class="items-center justify-center px-[8px] h-[25px] rounded-[6px]"
+                class="items-center justify-center px-[8px] h-[24px] rounded-full"
                 :style="antigravityModel() === m.id ? theme().primary : theme().button"
                 @click="chooseNeonModel(m.id)"
               >
@@ -944,9 +958,9 @@ onMount(() => {
                 :for="opt in interfaceOptions.appearanceModes"
                 :key="opt.value"
                 :testID="'appearance-' + opt.value"
-                class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
+                class="items-center justify-center px-[10px] h-[24px] rounded-full"
                 :style="appearanceMode() === opt.value ? theme().primary : theme().button"
-                @click="appearanceMode.set(selectAppearanceMode(opt.value))"
+                @click="chooseAppearanceMode(opt.value)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="appearanceMode() === opt.value ? theme().onPrimary : theme().text" :text="opt.label" />
               </Pressable>
@@ -966,7 +980,7 @@ onMount(() => {
                 :for="pos in interfaceOptions.sidebarPositions"
                 :key="pos.value"
                 :testID="'sidebar-pos-' + pos.value"
-                class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]"
+                class="items-center justify-center px-[10px] h-[24px] rounded-full"
                 :style="sidebarPosition() === pos.value ? theme().primary : theme().button"
                 @click="sidebarPosition.set(selectSidebarPosition(pos.value))"
               >
@@ -992,7 +1006,7 @@ onMount(() => {
                   :for="sw in lightSwatches"
                   :key="sw.id"
                   :testID="'swatch-' + sw.id"
-                  class="flex-col items-center gap-[5px] w-[124px]"
+                  class="flex-col gap-[5px] items-center w-[124px]"
                   @click="lightId.set(selectTheme('light', sw.id))"
                 >
                   <View
@@ -1005,14 +1019,14 @@ onMount(() => {
                   >
                     <View class="flex-row items-center justify-between">
                       <Text class="font-bold text-[15px]" :style="{ color: sw.foregroundHex }" :text="'Aa'" />
-                      <View class="flex-row items-center gap-[4px]">
+                      <View class="flex-row gap-[4px] items-center">
                         <View class="px-[5px] py-[2px] rounded-[4px]" :style="{ backgroundColor: sw.selectionHex }">
                           <Text class="font-semibold text-[9px]" :style="{ color: sw.selectionTextHex }" :text="'~/'" />
                         </View>
                         <View class="h-[16px] w-[9px] rounded-[2px]" :style="{ backgroundColor: sw.cursorHex }" />
                       </View>
                     </View>
-                    <View class="flex-row items-center gap-[2px]">
+                    <View class="flex-row gap-[2px] items-center">
                       <View :for="(dot, di) in sw.ansi" :key="di" class="h-[9px] w-[9px] rounded-full" :style="{ backgroundColor: dot }" />
                     </View>
                   </View>
@@ -1040,7 +1054,7 @@ onMount(() => {
                   :for="sw in darkSwatches"
                   :key="sw.id"
                   :testID="'swatch-' + sw.id"
-                  class="flex-col items-center gap-[5px] w-[124px]"
+                  class="flex-col gap-[5px] items-center w-[124px]"
                   @click="darkId.set(selectTheme('dark', sw.id))"
                 >
                   <View
@@ -1053,14 +1067,14 @@ onMount(() => {
                   >
                     <View class="flex-row items-center justify-between">
                       <Text class="font-bold text-[15px]" :style="{ color: sw.foregroundHex }" :text="'Aa'" />
-                      <View class="flex-row items-center gap-[4px]">
+                      <View class="flex-row gap-[4px] items-center">
                         <View class="px-[5px] py-[2px] rounded-[4px]" :style="{ backgroundColor: sw.selectionHex }">
                           <Text class="font-semibold text-[9px]" :style="{ color: sw.selectionTextHex }" :text="'~/'" />
                         </View>
                         <View class="h-[16px] w-[9px] rounded-[2px]" :style="{ backgroundColor: sw.cursorHex }" />
                       </View>
                     </View>
-                    <View class="flex-row items-center gap-[2px]">
+                    <View class="flex-row gap-[2px] items-center">
                       <View :for="(dot, di) in sw.ansi" :key="di" class="h-[9px] w-[9px] rounded-full" :style="{ backgroundColor: dot }" />
                     </View>
                   </View>
@@ -1096,28 +1110,28 @@ onMount(() => {
           <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
             <View class="flex-row gap-[4px] items-center">
               <Pressable
-                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 0 ? theme().primary : theme().button"
                 @click="setRefreshSec(0)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? theme().onPrimary : theme().text" :text="'Off'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 30 ? theme().primary : theme().button"
                 @click="setRefreshSec(30)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? theme().onPrimary : theme().text" :text="'30s'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 60 ? theme().primary : theme().button"
                 @click="setRefreshSec(60)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? theme().onPrimary : theme().text" :text="'60s'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[26px] rounded-[6px]"
+                class="items-center justify-center px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 300 ? theme().primary : theme().button"
                 @click="setRefreshSec(300)"
               >
@@ -1126,7 +1140,7 @@ onMount(() => {
             </View>
           </SettingsRow>
           <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="currentPane.set('editor-ai')">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="currentPane.set('editor-ai')">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Configure'" />
             </Pressable>
           </SettingsRow>
@@ -1149,7 +1163,7 @@ onMount(() => {
         <SettingsGroup header="About">
           <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
           <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
-            <Pressable class="items-center justify-center px-[10px] h-[26px] border rounded-[6px]" :style="theme().line" @click="openExternalUrl(dashboardUrl())">
+            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="openExternalUrl(dashboardUrl())">
               <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Open Web'" />
             </Pressable>
           </SettingsRow>

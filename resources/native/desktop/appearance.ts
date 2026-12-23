@@ -24,8 +24,53 @@ export const themeOptions = appearance.themeOptions
 export const themeSwatches = appearance.themeSwatches
 export const selectedTheme = appearance.selectedTheme
 export const selectTheme = appearance.selectTheme
+type DesktopTheme = ReturnType<typeof appearance.desktopTheme>
+
+const black = (opacity: number): string => `color(display-p3 0 0 0 / ${opacity})`
+const white = (opacity: number): string => `color(display-p3 1 1 1 / ${opacity})`
+
+/**
+ * Rex.app's surfaces, measured from its window at @2x. Groups are a flat wash of
+ * ink with no outline, controls are a stronger wash of the same ink, and only
+ * dividers draw a line. Being washes, they sit correctly on all 41 themes.
+ */
+function rexSurfaces(dark: boolean): Pick<DesktopTheme, 'card' | 'button' | 'field' | 'track' | 'line' | 'selection'> {
+  const ink = dark ? white : black
+  return {
+    card: { backgroundColor: ink(dark ? 0.045 : 0.03), borderColor: 'transparent', boxShadow: [] },
+    button: { backgroundColor: ink(dark ? 0.09 : 0.055), borderColor: 'transparent', boxShadow: [] },
+    field: { backgroundColor: ink(dark ? 0.06 : 0.04), borderColor: 'transparent' },
+    track: { backgroundColor: ink(dark ? 0.08 : 0.055) },
+    line: { borderColor: ink(dark ? 0.09 : 0.07) },
+    // The active row: a glass capsule, brightest along its top and bottom rims.
+    // Its hairline is a shadow because Rex draws it outside the 30 pt fill.
+    selection: {
+      borderWidth: 0,
+      backgroundColor: dark ? '#ffffff24' : '#f7f8f9f2',
+      borderColor: 'transparent',
+      boxShadow: dark
+        ? [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#ffffff2e' },
+            { offsetX: 0, offsetY: 1, blurRadius: 5, color: '#00000040' },
+            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff33' },
+            { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1, color: '#ffffff14' },
+          ]
+        : [
+            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000014' },
+            { offsetX: 0, offsetY: 1, blurRadius: 5, color: '#00000014' },
+            { inset: true, offsetX: 0, offsetY: 3.5, blurRadius: 4, color: '#ffffff' },
+            { inset: true, offsetX: 0, offsetY: -3.5, blurRadius: 4, color: '#ffffff' },
+          ],
+    },
+  } as Pick<DesktopTheme, 'card' | 'button' | 'field' | 'track' | 'line' | 'selection'>
+}
+
 export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
   const base = appearance.desktopTheme(scheme, id)
+  const theme = { ...base, ...rexSurfaces(scheme === 'dark') }
+  // Field text keeps the palette's ink; only its surface is Rex's.
+  theme.field = { ...theme.field, color: base.field.color }
+
   // Keep BugHQ's signature crisp crimson-red identity on its default Light theme (Ivory Gallery)
   // instead of Ivory Gallery's blue terminal cursor, while letting users switch freely to any Rex theme.
   if (scheme === 'light' && base.id === 'ivory-gallery') {
@@ -33,8 +78,15 @@ export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
     const crimsonSolid = 'color(display-p3 0.80 0.17 0.16)'
     const crimsonSoft = 'color(display-p3 0.99 0.93 0.93)'
     const crimsonBorder = 'color(display-p3 0.80 0.17 0.16 / 0.24)'
+    // Rex's light window is neutral: a near-white sidebar beside a white pane.
+    const sidebarBackground = 'color(display-p3 0.996 0.996 0.996)'
+    const paneBackground = 'color(display-p3 0.992 0.992 0.992)'
     return {
-      ...base,
+      ...theme,
+      sidebarBackground,
+      paneBackground,
+      canvas: { backgroundColor: sidebarBackground.replace(')', ' / 0.9)') },
+      pane: { ...base.pane, backgroundColor: paneBackground.replace(')', ' / 0.96)') },
       accent: crimson,
       accentSolid: crimsonSolid,
       accentOnSolid: 'color(display-p3 1 1 1)',
@@ -46,29 +98,7 @@ export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
       tint: { backgroundColor: crimsonSoft },
     }
   }
-  // Exact Rex.app liquid-glass active sidebar pill contrast across dark & light modes
-  // (bright frosted capsule, crisp rim highlight, recessed inactive rows).
-  const isDark = scheme === 'dark'
-  return {
-    ...base,
-    selection: {
-      borderWidth: 0.75,
-      backgroundColor: isDark ? '#ffffff29' : '#ffffffeb',
-      borderColor: isDark ? '#ffffff3d' : '#0000001a',
-      boxShadow: isDark
-        ? [
-            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000024' },
-            { offsetX: 0, offsetY: 2, blurRadius: 6, color: '#00000047' },
-            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 0, color: '#ffffff3d' },
-          ]
-        : [
-            { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#0000000d' },
-            { offsetX: 0, offsetY: 2, blurRadius: 4, color: '#00000014' },
-            { inset: true, offsetX: 0, offsetY: 1, blurRadius: 0, color: '#fffffff0' },
-          ],
-    },
-    sidebarText: { color: isDark ? '#ffffff9e' : '#000000ad' },
-  }
+  return theme
 }
 export const desktopThemeCss = appearance.cssVariables
 
@@ -128,111 +158,63 @@ export function sidebarIconPath(id: string): string {
 }
 
 /**
- * Outer metallic bezel + white cushion frame matching Rex.app's exact
- * 22×18 pt sidebar mini-screen proportions (measured @2x: 42×34 px outer,
- * 1pt silver rim, pure white inner cushion mat, subtle floating drop shadow).
+ * Rex.app's sidebar badge, measured from its window at @2x: a 20x16 pt white mat
+ * with 5.75 pt corners, a soft neutral half-point rim, and an 18x14 pt screen
+ * with 4.1 pt corners. The two corners are concentric, and nothing drops below.
  */
-// themeId is kept for the shared (scheme, themeId, ...) call shape; the frame is
-// the same in every theme.
-// eslint-disable-next-line pickier/no-unused-vars
-export function sidebarIconFrameStyle(
-  scheme: DesktopScheme,
-  themeId: string,
-  mode?: DesktopSidebarIconMode,
-  active = false,
-): Record<string, unknown> {
+export function sidebarIconFrameStyle(scheme: DesktopScheme): Record<string, unknown> {
   const dark = scheme === 'dark'
-  if (dark) {
-    return {
-      backgroundColor: '#282c32',
-      borderColor: active ? '#ffffff66' : '#ffffff48',
-      borderWidth: 0.75,
-      boxShadow: [
-        { offsetX: 0, offsetY: 1, blurRadius: 2.5, color: '#00000080' },
-        { inset: true, offsetX: 0, offsetY: 0.75, blurRadius: 0.5, color: '#ffffff24' },
-      ],
-    }
-  }
   return {
-    backgroundColor: '#ffffff',
-    borderColor: active ? '#c4c7cd' : '#d2d5da',
-    borderWidth: 0.75,
-    boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000022' }],
+    backgroundColor: dark ? '#ffffff2e' : '#ffffff',
+    borderRadius: 5.75,
+    boxShadow: [
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: dark ? '#00000059' : '#0000001c' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: dark ? '#00000033' : '#0000000d' },
+    ],
   }
 }
 
-/**
- * Inner 18×14 pt glossy miniature screen (exact 1.286 aspect ratio from Rex.app).
- * Uses native AppKit CAGradientLayer + inset specular rim + deep bottom cavity.
- * Identical physical badge across active and inactive rows — row pill marks selection.
- */
+interface ScreenTones { top: string, middle: string, bottom: string, edge: string }
+
+/** Rex's graphite screen: lit along the top, flat from the middle down. */
+const GRAPHITE: Record<DesktopScheme, ScreenTones> = {
+  light: { top: '#5a5b5f', middle: '#36383c', bottom: '#2a2c30', edge: '#1f2125' },
+  dark: { top: '#505156', middle: '#303236', bottom: '#25272b', edge: '#16181b' },
+}
+
+/** The same light on BugHQ's crimson. */
+const CRIMSON: Record<DesktopScheme, ScreenTones> = {
+  light: { top: '#dd4a46', middle: '#c22724', bottom: '#b01d1c', edge: '#8c1414' },
+  dark: { top: '#d44643', middle: '#b32321', bottom: '#9d1a19', edge: '#6f0f10' },
+}
+
+function usesGraphite(scheme: DesktopScheme, themeId: string, mode?: DesktopSidebarIconMode): boolean {
+  if ((mode ?? appearance.selectedSidebarIconMode()) !== 'theme')
+    return true
+  const id = appearance.paletteFor(scheme, themeId).id
+  return id !== defaultThemes.light && id !== defaultThemes.dark
+}
+
+/** The badge is the same whether or not its row is active: the capsule marks the selection. */
 export function sidebarIconScreenStyle(
   scheme: DesktopScheme,
   themeId: string,
   mode?: DesktopSidebarIconMode,
-  active = false,
 ): Record<string, unknown> {
-  const resolvedMode = mode ?? appearance.selectedSidebarIconMode()
-  const resolvedId = appearance.paletteFor(scheme, themeId).id
-  const dark = scheme === 'dark'
-
-  // Classic Rex Green & Monochrome modes use the exact deep Rex graphite glass screen.
-  if (resolvedMode === 'rex-green' || resolvedMode === 'monochrome') {
-    return {
-      gradientDirection: 'to-b',
-      gradientFrom: dark ? '#454a52' : '#60646c',
-      gradientVia: dark ? '#272b30' : '#3a3e46',
-      gradientTo: dark ? '#171a1e' : '#262930',
-      borderColor: dark ? '#0d0f12' : '#2c2f36',
-      borderWidth: 0.5,
-      boxShadow: [
-        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff5c' : '#ffffff46' },
-        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
-      ],
-    }
-  }
-
-  // BugHQ default Light & Dark pairs: crisp luminous crimson mini-screen (high contrast with pure white glyphs).
-  if (resolvedId === 'ivory-gallery' || resolvedId === 'oxblood-library') {
-    if (dark) {
-      return {
-        gradientDirection: 'to-b',
-        gradientFrom: '#e04f4f',
-        gradientVia: '#ad2023',
-        gradientTo: '#621013',
-        borderColor: '#36080a',
-        borderWidth: 0.5,
-        boxShadow: [
-          { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff5c' },
-          { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
-        ],
-      }
-    }
-    return {
-      gradientDirection: 'to-b',
-      gradientFrom: '#e65050',
-      gradientVia: '#c21f21',
-      gradientTo: '#841517',
-      borderColor: '#661012',
-      borderWidth: 0.5,
-      boxShadow: [
-        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff52' },
-        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
-      ],
-    }
-  }
-
-  // Any other selected Rex theme: deep glossy slate mini-screen so luminous accent glyph pops sharply.
+  const tones = (usesGraphite(scheme, themeId, mode) ? GRAPHITE : CRIMSON)[scheme]
   return {
     gradientDirection: 'to-b',
-    gradientFrom: dark ? '#454a52' : '#60646c',
-    gradientVia: dark ? '#272b30' : '#3a3e46',
-    gradientTo: dark ? '#171a1e' : '#262930',
-    borderColor: dark ? '#0d0f12' : '#2c2f36',
-    borderWidth: 0.5,
+    gradientFrom: tones.top,
+    gradientVia: tones.middle,
+    gradientTo: tones.bottom,
+    borderRadius: 4.1,
     boxShadow: [
-      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff5c' : '#ffffff46' },
-      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000073' },
+      // The screen is 18.3x14.3 pt; the last fraction is this fringe.
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: `${tones.edge}47` },
+      // A dark lip first, the sheen just inside it, then the sides falling away.
+      { inset: true, offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: `${tones.edge}80` },
+      { inset: true, offsetX: 0, offsetY: 1.5, blurRadius: 1, color: '#ffffff40' },
+      { inset: true, offsetX: 0, offsetY: 0, blurRadius: 2.5, color: `${tones.edge}cc` },
     ],
   }
 }

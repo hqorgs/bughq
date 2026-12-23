@@ -357,17 +357,17 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
 <View class="flex-col gap-[8px]">
   <View class="flex-row gap-[6px] items-center justify-between">
     <View class="flex-row gap-[6px] items-center">
-      <Text class="font-semibold text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'STACK TRACE'" />
+      <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Stack Trace'" />
       <Text :if="allFrames().length > 0" class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="systemFrameCount() > 0 ? (appFrameCount() + ' app · ' + allFrames().length + ' total') : (allFrames().length + (allFrames().length === 1 ? ' frame' : ' frames'))" />
     </View>
     <View class="flex-row gap-[2px] items-center">
-      <Pressable :if="systemFrameCount() > 0 && !showRaw()" class="items-center justify-center px-[7px] h-[22px] rounded-[5px]" @click="showAllFrames.set(!showAllFrames())">
+      <Pressable :if="systemFrameCount() > 0 && !showRaw()" class="items-center justify-center px-[7px] h-[22px] rounded-full" @click="showAllFrames.set(!showAllFrames())">
         <Text class="font-medium text-[10px] text-center" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="showAllFrames() ? 'App Only' : ('+' + systemFrameCount() + ' System')" />
       </Pressable>
-      <Pressable :if="propStack()" class="items-center justify-center px-[7px] h-[22px] rounded-[5px]" @click="showRaw.set(!showRaw())">
+      <Pressable :if="propStack()" class="items-center justify-center px-[7px] h-[22px] rounded-full" @click="showRaw.set(!showRaw())">
         <Text class="font-medium text-[10px] text-center" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="showRaw() ? 'Frames' : 'Raw'" />
       </Pressable>
-      <Pressable :if="propStack()" class="flex-row gap-[3px] items-center px-[7px] h-[22px] rounded-[5px]" @click="copyTrace()">
+      <Pressable :if="propStack()" class="flex-row gap-[3px] items-center px-[7px] h-[22px] rounded-full" @click="copyTrace()">
         <Icon :if="copied()" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
         <Icon :if="!copied()" symbol="doc.on.doc" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
         <Text class="font-medium text-[10px] text-center" :style="copied() ? (colors()?.good ?? 'color: #059669') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="copied() ? 'Copied' : 'Copy'" />
@@ -375,7 +375,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </View>
   </View>
 
-  <View :if="!propLoading() && !showRaw() && snippetLoading() && !snippet()" class="h-[168px] items-center justify-center border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
+  <View :if="!propLoading() && !showRaw() && snippetLoading() && !snippet()" class="items-center justify-center h-[168px] border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
     <Text class="text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Loading source context…'" />
   </View>
   <View :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden flex-col border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
@@ -383,21 +383,21 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
         <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
         <Text class="flex-1 font-mono font-semibold text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="(snippet()?.displayPath || '') + ':' + (snippet()?.line || 1)" />
-        <Text class="font-semibold font-mono text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="String(snippet()?.language || 'code').toUpperCase()" />
+        <Text class="font-mono font-semibold text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="String(snippet()?.language || 'code').toUpperCase()" />
       </View>
       <View class="flex-row gap-[4px] items-center shrink-0">
-        <Pressable accessibilityLabel="Copy snippet" tooltip="Copy snippet" class="items-center justify-center h-[22px] w-[22px] rounded-[5px]" @click="copySnippet()">
+        <Pressable accessibilityLabel="Copy snippet" tooltip="Copy snippet" class="items-center justify-center h-[22px] w-[22px] rounded-full" @click="copySnippet()">
           <Icon :if="copiedSnippet()" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
           <Icon :if="!copiedSnippet()" symbol="doc.on.doc" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
         </Pressable>
-        <Pressable class="items-center justify-center px-[5px] h-[22px] rounded-[5px]" @click="toggleContextRadius()">
+        <Pressable class="items-center justify-center px-[5px] h-[22px] rounded-full" @click="toggleContextRadius()">
           <Text class="font-medium font-mono text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="contextRadius() > 5 ? 'Less' : '±12'" />
         </Pressable>
-        <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] border rounded-[6px]" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="openFrame(activeFrame())">
+        <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="openFrame(activeFrame())">
           <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #dc2626'" />
           <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="'Open in ' + activeEditorLabel()" />
         </Pressable>
-        <Pressable testID="stack-editor-cycle" accessibilityLabel="Switch IDE" tooltip="Switch IDE" class="items-center justify-center px-[4px] h-[22px] border rounded-[6px]" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="cycleStackEditor()">
+        <Pressable testID="stack-editor-cycle" accessibilityLabel="Switch IDE" tooltip="Switch IDE" class="items-center justify-center px-[4px] h-[22px] rounded-full" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="cycleStackEditor()">
           <Icon symbol="chevron.up.chevron.down" class="h-[9px] w-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
         </Pressable>
       </View>
@@ -508,7 +508,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           </Pressable>
           <View class="flex-row gap-[5px] items-center shrink-0">
             <Text :if="fr.isCrash" class="font-bold text-[9px]" :style="colors()?.alert ?? 'color: #D7585E'" :text="'CRASH'" />
-            <Pressable :if="fr.file" accessibilityLabel="Open frame in editor" tooltip="Open in editor" class="items-center justify-center h-[22px] w-[22px] rounded-[5px]" @click="openFrame(fr)">
+            <Pressable :if="fr.file" accessibilityLabel="Open frame in editor" tooltip="Open in editor" class="items-center justify-center h-[22px] w-[22px] rounded-full" @click="openFrame(fr)">
               <Icon symbol="arrow.up.forward.app" class="h-[11px] w-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
             </Pressable>
           </View>
