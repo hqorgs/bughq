@@ -1193,16 +1193,56 @@ const launchGlyphStyles = derived(() => {
   })
 })
 const launchWordmarkVisible = derived(() => launchCollapse() < 0.995)
-// Exit zoom-dissolve (matching Polymarket's final fade frame): centered icon expands 72->116px while softening cleanly.
-const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
-const launchIconTop = derived(() => Math.round((84 - launchIconSize()) / 2))
-const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
-const launchIconCenterLeft = derived(() => {
-  const size = launchIconSize()
-  if (launchExit() > 0)
-    return Math.round((LAUNCH_STAGE_WIDTH - size) / 2)
-  return launchIconLeft()
+function parseHexRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec((hex || '').trim())
+  if (!m)
+    return [25, 16, 18]
+  return [
+    Number.parseInt(m[1]!.slice(0, 2), 16),
+    Number.parseInt(m[1]!.slice(2, 4), 16),
+    Number.parseInt(m[1]!.slice(4, 6), 16),
+  ]
+}
+
+// Theme- and appearance-aware splash backdrop:
+// starts on a richer brand tone (matching Polymarket's vivid blue) and smoothly darkens/converges
+// into the active app theme's exact background color during the exit transition.
+const launchSplashStartRgb = derived<[number, number, number]>(() => {
+  const appBg = parseHexRgb(theme().backgroundHex)
+  if (scheme() === 'dark') {
+    if (themeId() === 'oxblood-library')
+      return [62, 14, 20] // rich oxblood (#3e0e14) -> darkens cleanly to #191012
+    const tint = parseHexRgb(theme().cursorHex || theme().foregroundHex)
+    return [
+      Math.min(255, Math.round(appBg[0] * 0.72 + tint[0] * 0.28 + 14)),
+      Math.min(255, Math.round(appBg[1] * 0.72 + tint[1] * 0.22 + 8)),
+      Math.min(255, Math.round(appBg[2] * 0.72 + tint[2] * 0.22 + 10)),
+    ]
+  }
+  return [66, 14, 22] // crisp deep crimson (#420e16) keeping white Bug wordmark sharp in light mode
 })
+
+const launchSplashBg = derived(() => {
+  const start = launchSplashStartRgb()
+  const appBg = parseHexRgb(theme().backgroundHex)
+  const e = launchExit()
+  if (e <= 0.001)
+    return mixHex(start, appBg, 0)
+  if (scheme() === 'dark') {
+    // Dark mode: darken monotonically from rich brand oxblood -> exact active theme bg.
+    return mixHex(start, appBg, smoothstep(0, 0.85, e))
+  }
+  // Light mode: briefly deepen on exit, then smoothly converge into the active light theme bg.
+  if (e < 0.4) {
+    const deeper: [number, number, number] = [28, 6, 10]
+    return mixHex(start, deeper, smoothstep(0, 0.4, e))
+  }
+  return mixHex([28, 6, 10], appBg, smoothstep(0.4, 1, e))
+})
+
+// Exit zoom-dissolve: full-viewport centered flex layer expands symmetrically on all 4 sides (72 -> 116px).
+const launchIconSize = derived(() => Math.round(LAUNCH_ICON_SIZE + 44 * launchExit()))
+const launchIconExitOpacity = derived(() => Math.max(0, Math.min(1, (1 - launchExit()) ** 1.35)))
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -2621,15 +2661,19 @@ onMount(() => {
       </Pressable>
     </DesktopSidebarPopover>
   </DesktopLayout>
-  <!-- 3-shot Polymarket-style Launch Splash: [AppIcon] BugHQ -> icon sweeps right over fading letters -> dead-center AppIcon -> fade -->
+  <!-- 3-shot Polymarket-style Launch Splash: [AppIcon] BugHQ -> icon sweeps right over fading letters -> dead-center AppIcon -> symmetric zoom-dissolve -->
   <View
     :if="launchPhase() !== 'done'"
     testID="launch-intro"
     :accessibilityHidden="true"
-    class="absolute inset-0 items-center justify-center bg-[#230609] dark:bg-[#100406]"
-    :style="{ opacity: launchOpacity() }"
+    class="absolute inset-0 items-center justify-center"
+    :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity() }"
   >
-    <View class="relative h-[84px]" :style="{ width: LAUNCH_STAGE_WIDTH }">
+    <View
+      :if="launchExit() === 0"
+      class="relative h-[84px]"
+      :style="{ width: LAUNCH_STAGE_WIDTH }"
+    >
       <!-- Wordmark sits behind the icon shield so letters are occluded & ghost cleanly as the icon sweeps right -->
       <View
         :if="launchWordmarkVisible()"
@@ -2646,25 +2690,29 @@ onMount(() => {
       </View>
       <!-- Opaque splash-colored squircle shield slightly larger than AppIcon so swept text never peeks through icon corners -->
       <View
-        class="absolute items-center justify-center rounded-[20px] bg-[#230609] dark:bg-[#100406]"
-        :style="{
-          left: launchIconCenterLeft() - 4,
-          top: launchIconTop() - 4,
-          width: launchIconSize() + 8,
-          height: launchIconSize() + 8,
-          zIndex: 2,
-          opacity: launchIconExitOpacity(),
-        }"
+        class="absolute items-center justify-center h-[80px] w-[80px] rounded-[20px]"
+        :style="{ left: launchIconLeft() - 4, top: 2, zIndex: 2, backgroundColor: launchSplashBg() }"
       >
         <Image
           source="bundle://AppIcon"
-          :style="{
-            width: launchIconSize(),
-            height: launchIconSize(),
-            borderRadius: Math.round(launchIconSize() * 0.222),
-          }"
+          class="h-[72px] w-[72px] rounded-[16px]"
         />
       </View>
+    </View>
+    <!-- Pure flex-centered exit layer: guarantees equal outward expansion on all 4 sides with zero top/left drift -->
+    <View
+      :if="launchExit() > 0"
+      class="absolute inset-0 items-center justify-center"
+      :style="{ opacity: launchIconExitOpacity() }"
+    >
+      <Image
+        source="bundle://AppIcon"
+        :style="{
+          width: launchIconSize(),
+          height: launchIconSize(),
+          borderRadius: Math.round(launchIconSize() * 0.222),
+        }"
+      />
     </View>
   </View>
 </DesktopWindow>
