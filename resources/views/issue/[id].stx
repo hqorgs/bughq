@@ -512,10 +512,6 @@ const eventMeta = issue ? [
   ...(latest?.browser ? [{ label: 'Browser', value: latest.browser }] : []),
   ...(latest?.os ? [{ label: 'OS', value: latest.os }] : []),
 ] : []
-const statRows = issue ? [
-  { label: 'Events', value: Number(issue.count || 0).toLocaleString() },
-  { label: 'Users', value: Number(issue.users_affected || 0).toLocaleString() },
-] : []
 const lastSeenAgo = issue ? fromNow(issue.last_seen) : ''
 const firstSeenAgo = issue ? fromNow(issue.first_seen) : ''
 
@@ -542,6 +538,44 @@ const primaryFrame = exceptions[0]?.frames.find(f => f.isCrash && f.file)
 const crashFile = primaryFrame?.file || ''
 const crashLine = primaryFrame?.line || ''
 const crashCol = primaryFrame?.col || ''
+
+// --- the page frame: top bar, hero and the 24-hour strip ------------------
+// The same top bar the dashboard draws, so the two pages read as one app.
+const { issueHourly, loadViewer, sparkSpans } = await import('../../../app/Support/dashboard-trends')
+const { viewerLabel, viewerInitials, viewerAvatar } = user ? await loadViewer(Number(user.id), String(user.email || '')) : { viewerLabel: 'Account', viewerInitials: 'A', viewerAvatar: '' }
+const viewerEmail: string = String(user?.email || 'Account settings')
+let hourly: { bars: number[], total: number, peak: number } = { bars: [], total: 0, peak: 0 }
+let projectName = ''
+// Settings is owner-only, as on the dashboard: its pages scope to owner_id.
+let isProjectOwner = false
+if (issue) {
+  try {
+    hourly = await issueHourly(issue.id, 48)
+  }
+  catch { /* the strip shows an empty chart; the page still renders */ }
+  try {
+    const rows = (await db.unsafe('SELECT name, owner_id FROM projects WHERE id = $1 LIMIT 1', [issue.project_id])) as unknown as Array<{ name: string | null, owner_id: number | string | null }>
+    projectName = String(rows?.[0]?.name || '')
+    isProjectOwner = Boolean(user && rows?.[0] && Number(rows[0].owner_id) === Number(user.id))
+  }
+  catch { /* no chip in the top bar */ }
+}
+const projectInitial = (projectName || 'A').slice(0, 1).toUpperCase()
+const hourlyHtml = sparkSpans(hourly.bars)
+const hourlyCaption = hourly.total ? `${hourly.total.toLocaleString()} in 24h, peak ${hourly.peak}/h` : 'None in the last 24 hours'
+const shortIssueId = issueId.slice(0, 8)
+// One line for the hero: "TypeError: message", unless the message already
+// leads with its type (many SDKs send it that way).
+const heroType = String(issue?.error_type || 'Error')
+const heroTitle = !issueHeadline ? heroType : issueHeadline.startsWith(heroType) ? issueHeadline : `${heroType}: ${issueHeadline}`
+const heroStats = issue
+  ? [
+      { label: 'Events', value: Number(issue.count || 0).toLocaleString(), sub: 'all time' },
+      { label: 'Users', value: Number(issue.users_affected || 0).toLocaleString(), sub: 'distinct, all time' },
+      { label: 'First seen', value: firstSeenAgo || '-', sub: fmtDate(issue.first_seen) },
+      { label: 'Last seen', value: lastSeenAgo || '-', sub: latest?.environment || 'production' },
+    ]
+  : []
 
 // Values the client block reads off the bridge. Declared so the checker
 // can see them -- see the note in dashboard.stx.
@@ -693,6 +727,16 @@ function editorHref(file: string, line?: string | null, col?: string | null): st
   return `cursor://file${pathPart}${suffix}`
 }
 
+// The top bar's Log out, as the dashboard does it: revoke server-side, then
+// leave whether or not that call got through.
+async function signOut(): Promise<void> {
+  try {
+    await fetch('/logout', { method: 'POST', credentials: 'same-origin' })
+  }
+  catch { /* offline or transient: leave anyway */ }
+  navigate('/login', { reload: true })
+}
+
 function copyStack() {
   // The failure branch says so. This was `.then(restore, restore)` — the same
   // handler for resolve and reject — so a denied clipboard permission, an
@@ -731,39 +775,52 @@ function copyStack() {
     -- which is what the `issue-root` class below is for -- and deleting that
     one line is all it takes to put the page on --sans like every other. --}}
 
-<div class="px-4 py-6 md:px-8 md:py-8 min-h-[100dvh] issue-root">
-  <div class="mx-auto max-w-[78rem]">
-
-    <div class="flex flex-wrap gap-3 items-center justify-between mb-6">
-      {{-- StxLink, not a plain anchor. interceptAllLinks is false (config/ui.ts:96),
-           so SPA navigation is opted INTO — an <a href> here is a full document
-           load, and this is the most-travelled path in the app. Safe to convert
-           because /dashboard is in the same `default` layout group; the app to
-           marketing links elsewhere must stay plain for exactly that reason. --}}
-      <div class="flex flex-wrap gap-4 items-center">
-        <StxLink to="/dashboard" class="inline-flex gap-2 items-center font-bold text-lg wordmark-link" aria-label="BugHQ dashboard">
-          <img src="/brand-mark.svg" width="32" height="32" alt="">
-          BugHQ
-        </StxLink>
-      <StxLink to="/dashboard" class="inline-flex gap-1.5 items-center min-h-11 text-sm backlink">
-        <span aria-hidden="true">&larr;</span> Back to issues
-      </StxLink>
-      </div>
-      <div class="flex gap-2 items-center">
-        @if (user)
-          <StxLink to="/account" class="inline-flex items-center justify-center min-h-11 min-w-11 text-accent bg-accent-soft rounded-full" aria-label="Account settings" title="{{ user.email || 'Account settings' }}">
-            <span aria-hidden="true">{{ (user.email || 'A').slice(0, 1).toUpperCase() }}</span>
+<div class="flex flex-col min-h-[100dvh] issue-root issue-g">
+  <header class="app-topbar">
+    <div class="app-topbar-inner dashboard-appbar">
+      <StxLink to="/projects" class="app-brand wordmark-link" aria-label="BugHQ, all apps"><img src="/brand-mark.svg" width="28" height="28" alt="" class="shrink-0"><span>BugHQ</span></StxLink>
+      @if (projectName)
+        <span class="app-divider" aria-hidden="true"></span>
+        <div class="dashboard-project-switcher">
+          {{-- The app this issue belongs to, as a way back to its list. The
+               page script below has already made it the active project. --}}
+          <StxLink to="/dashboard" class="proj-trigger" title="Back to this app's issues">
+            <span class="proj-tile" aria-hidden="true">{{ projectInitial }}</span>
+            <span class="proj-name">{{ projectName }}</span>
           </StxLink>
+        </div>
+      @endif
+      <nav class="app-nav" aria-label="App">
+        <StxLink to="/dashboard" class="is-current">Issues</StxLink>
+        <StxLink to="/projects">All apps</StxLink>
+        @if (isProjectOwner)
+          <StxLink to="/settings">Settings</StxLink>
         @endif
+      </nav>
+      <div class="app-tools dashboard-utilities">
         <button class="icon-btn theme-btn" :data-t="theme()" @click="toggleTheme" title="Toggle theme" aria-label="Toggle theme">
           <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
           <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
         </button>
-        <StxLink to="/settings" class="icon-btn" title="Settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        </StxLink>
+        @if (user)
+          <StxLink to="/account" class="account-pill" aria-label="Account settings" title="{{ viewerEmail }}">
+            <span class="user-avatar" aria-hidden="true">
+              @if (viewerAvatar)
+                <img src="{{ viewerAvatar }}" alt="" width="30" height="30" referrerpolicy="no-referrer">
+              @else
+                {{ viewerInitials }}
+              @endif
+            </span>
+            <span class="account-name">{{ viewerLabel }}</span>
+          </StxLink>
+          <button type="button" @click="signOut" class="link-quiet">Log out</button>
+        @endif
       </div>
     </div>
+  </header>
+
+  <div class="flex-1 px-5 py-8 md:px-10">
+  <div class="mx-auto max-w-6xl">
 
     @if (live && sessionExpired)
       <div class="px-5 py-16 text-center card">
@@ -787,27 +844,32 @@ function copyStack() {
       </div>
     @else
 
-      <!-- Header -->
-      <header class="mb-6">
-        <div class="p-5 card">
-          <div class="flex flex-wrap gap-2 items-center mb-3">
-            <span class="pill lvl lvl-{{ issue.level || 'error' }}">{{ issue.level || 'error' }}</span>
-            <span class="pill st-{{ status }}">{{ status }}</span>
-            <span class="text-subtle text-xs">Last seen {{ lastSeenAgo }}</span>
-          </div>
-          <h1 class="break-words text-[1.7rem] leading-[1.15] font-extrabold tracking-[-0.01em] mono">{{ issue.error_type || 'Error' }}</h1>
-          <p class="mt-2.5 break-words text-base text-ink md:text-lg">{{ (latest && latest.message) || issue.title }}</p>
-          @if (issue.culprit)
-            <p class="mt-2.5 text-subtle text-xs truncate mono">{{ issue.culprit }}</p>
+      <header class="issue-hero">
+        <nav class="issue-trail" aria-label="Breadcrumb">
+          <StxLink to="/dashboard">Issues</StxLink>
+          <span aria-hidden="true">/</span>
+          <span class="mono">{{ shortIssueId }}</span>
+        </nav>
+        <div class="issue-chips">
+          <span class="pill lvl lvl-{{ issue.level || 'error' }}">{{ issue.level || 'error' }}</span>
+          <span class="pill st-{{ status }}">{{ status }}</span>
+          @if (latest && latest.release)
+            <span class="issue-chip mono" title="Release of the event shown">{{ latest.release }}</span>
           @endif
-          <div class="flex flex-wrap gap-2 items-center mt-4">
+          <span class="issue-seen">Last seen {{ lastSeenAgo }} · first seen {{ firstSeenAgo }}</span>
+        </div>
+        <h1 class="issue-title">{{ heroTitle }}</h1>
+        @if (issue.culprit)
+          <p class="issue-culprit mono">{{ issue.culprit }}</p>
+        @endif
+        <div class="issue-actions">
             @if (isResolved)
               <form method="POST" action="/issue/{{ issue.id }}/status?to=unresolved">
-                <Button type="submit" variant="ghost" className="btn-outline">Reopen</Button>
+                <Button type="submit" variant="ghost" className="btn-outline btn-autofix">Reopen</Button>
               </form>
             @else
               <form method="POST" action="/issue/{{ issue.id }}/status?to=resolved">
-                <Button type="submit" variant="ghost" className="btn-resolve">&#10003; Resolve</Button>
+                <Button type="submit" variant="ghost" className="btn-outline btn-autofix">&#10003; Resolve</Button>
               </form>
             @endif
             @if (isIgnored)
@@ -821,34 +883,33 @@ function copyStack() {
               <button type="button" class="btn-outline" :disabled="snoozeBusy()" :aria-busy="snoozeBusy()" @click="snoozeWebIssue('1d')">Snooze 24h</button>
             @endif
             <button type="button" class="btn-outline" @click="copyIssueLink">{{ copyLinkLabel() }}</button>
-            <span :if="snoozeNote()" class="text-xs text-amber-600 dark:text-amber-400" :text="snoozeNote()"></span>
-          </div>
-          @if (viewingHistoricalEvent && latest)
+            <a href="#autofix" class="issue-ai"><i class="i-hugeicons-ai-magic" aria-hidden="true"></i>Fix with AI</a>
+        </div>
+        <p :if="snoozeNote()" class="issue-note" :text="snoozeNote()"></p>
+        @if (viewingHistoricalEvent && latest)
             <div class="flex flex-wrap gap-2 items-center justify-between mt-3 px-3 py-2 text-xs bg-amber-500/10 border border-amber-500/30 rounded-lg">
               <span>Viewing historical event <span class="font-semibold mono">{{ shortEventId(latest.id) }}</span> ({{ fmtDate(latest.timestamp) }})</span>
               <StxLink to="/issue/{{ issue.id }}" class="font-semibold text-amber-600 dark:text-amber-400 underline">Back to latest event</StxLink>
             </div>
           @endif
-        </div>
       </header>
 
-      <AutofixPanel
-        issueId="{{ issueId }}"
-        projectId="{{ projectId }}"
-        issueTitle="{{ (latest && latest.message) || issue.title || '' }}"
-        errorType="{{ issue.error_type || 'Error' }}"
-        culprit="{{ issue.culprit || '' }}"
-        level="{{ issue.level || 'error' }}"
-        status="{{ status }}"
-        count="{{ Number(issue.count || 1) }}"
-        stack="{{ stack }}"
-        environment="{{ latest?.environment || 'production' }}"
-        release="{{ latest?.release || '' }}"
-      />
+      <section class="issue-strip" aria-label="Activity">
+        <div class="issue-strip-chart">
+          <div class="issue-strip-cap"><span>Events, last 24 hours</span><span class="mono">{{ hourlyCaption }}</span></div>
+          <div class="spark issue-spark" data-level="{{ issue.level || 'error' }}" aria-hidden="true">{!! hourlyHtml !!}</div>
+        </div>
+        @foreach (heroStats as st)
+          <div class="issue-strip-stat">
+            <div class="stat-name">{{ st.label }}</div>
+            <div class="issue-strip-value mono">{{ st.value }}</div>
+            <div class="stat-sub">{{ st.sub }}</div>
+          </div>
+        @endforeach
+      </section>
 
       <!-- Two-column: stack + breadcrumbs (main), context (sidebar) -->
-      <div class="grid grid-cols-[minmax(0,1fr)] gap-5 items-start">
-        <div class="grid gap-5 items-start lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div class="issue-grid">
 
           <!-- MAIN COLUMN — a div, not a main element: this is one grid column
                beside the sidebar, and layouts/default.stx already provides the
@@ -863,7 +924,7 @@ function copyStack() {
           <div class="grid [grid-auto-rows:min-content] gap-5 items-start min-w-0">
 
             @if (exceptions.length)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head flex-wrap gap-2 justify-between">
                   <div class="flex gap-2 items-center">
                     <span>Stack trace</span>
@@ -979,7 +1040,7 @@ function copyStack() {
               </section>
             @else
               @if (stack)
-                <section class="overflow-hidden card">
+                <section class="issue-card">
                   <div class="card-head justify-between">
                     <span>Stack trace</span>
                     <button type="button" class="btn-copy !px-[.55rem] !py-1" @click="copyStack">{{ copyLabel() }}</button>
@@ -990,7 +1051,7 @@ function copyStack() {
             @endif
 
             @if (crumbs.length)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head flex-wrap gap-2 justify-between">
                   <span>Breadcrumbs <span class="text-muted">{{ crumbs.length }}</span></span>
                   @if (crumbKinds.length > 1)
@@ -1015,7 +1076,23 @@ function copyStack() {
               </section>
             @endif
 
-            <section class="overflow-hidden card">
+            <div id="autofix" class="issue-autofix">
+              <AutofixPanel
+                issueId="{{ issueId }}"
+                projectId="{{ projectId }}"
+                issueTitle="{{ (latest && latest.message) || issue.title || '' }}"
+                errorType="{{ issue.error_type || 'Error' }}"
+                culprit="{{ issue.culprit || '' }}"
+                level="{{ issue.level || 'error' }}"
+                status="{{ status }}"
+                count="{{ Number(issue.count || 1) }}"
+                stack="{{ stack }}"
+                environment="{{ latest?.environment || 'production' }}"
+                release="{{ latest?.release || '' }}"
+              />
+            </div>
+
+            <section class="issue-card">
               <div class="card-head justify-between">
                 <span>Recent events <span class="text-muted">{{ events.length }}</span></span>
                 <span class="font-normal text-[11px] text-subtle">Click any occurrence to inspect its stack & context</span>
@@ -1050,8 +1127,8 @@ function copyStack() {
           <!-- SIDEBAR -->
           <aside class="grid [grid-auto-rows:min-content] gap-5 items-start min-w-0">
 
-            <section class="overflow-hidden card">
-              <div class="card-head">Event</div>
+            <section class="issue-card">
+              <div class="card-head">This event</div>
               <dl class="kv">
                 @foreach (eventMeta as m)
                   <dt>{{ m.label }}</dt>
@@ -1063,19 +1140,11 @@ function copyStack() {
                     @endif
                   </dd>
                 @endforeach
-                <dt>First seen</dt>
-                <dd title="{{ fmtDate(issue.first_seen) }}">{{ firstSeenAgo }}</dd>
-                <dt>Last seen</dt>
-                <dd title="{{ fmtDate(issue.last_seen) }}">{{ lastSeenAgo }}</dd>
-                @foreach (statRows as s)
-                  <dt>{{ s.label }}</dt>
-                  <dd>{{ s.value }}</dd>
-                @endforeach
               </dl>
             </section>
 
             @if (latest && latest.url)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head justify-between">
                   <span>URL</span>
                   @if (curlCommand)
@@ -1087,19 +1156,18 @@ function copyStack() {
             @endif
 
             @if (tagList.length)
-              <section class="overflow-hidden card">
-                <div class="card-head">Tags</div>
-                <dl class="kv">
+              <section class="issue-card">
+                <div class="card-head">Tags <span class="text-muted">{{ tagList.length }}</span></div>
+                <ul class="issue-tags" role="list">
                   @foreach (tagList as t)
-                    <dt>{{ t.key }}</dt>
-                    <dd>{{ t.value }}</dd>
+                    <li class="issue-tag"><span class="issue-tag-k">{{ t.key }}</span><span class="issue-tag-v mono">{{ t.value }}</span></li>
                   @endforeach
-                </dl>
+                </ul>
               </section>
             @endif
 
             @if (userRows.length)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head">User</div>
                 <dl class="kv">
                   @foreach (userRows as r)
@@ -1111,7 +1179,7 @@ function copyStack() {
             @endif
 
             @foreach (contextList as ctx)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head">{{ ctx.name }}</div>
                 @forelse (ctx.rows as r)
                   <dl class="kv !pt-[.6rem] !pb-[.2rem]">
@@ -1126,7 +1194,7 @@ function copyStack() {
             @endforeach
 
             @if (extra)
-              <section class="overflow-hidden card">
+              <section class="issue-card">
                 <div class="card-head">Additional data</div>
                 <pre class="jsonblock"><code>{!! extraHtml !!}</code></pre>
               </section>
@@ -1134,16 +1202,14 @@ function copyStack() {
 
           </aside>
 
-        </div>
       </div>
 
     @endif
 
-    <footer class="mt-10 text-center text-subtle text-xs">
-      Error tracking · powered by Stacks + Postgres · bughq.org
-    </footer>
-
   </div>
+  </div>
+
+  <div class="app-footer-wrap">@include('SiteFooter')</div>
 </div>
 
 

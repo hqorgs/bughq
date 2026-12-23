@@ -69,6 +69,23 @@ export async function hourlySparks(ids: string[], max: number): Promise<Map<stri
 }
 
 /**
+ * One issue's last 24 hours for the issue page's chart: bar heights scaled to
+ * `max`, plus the raw total and the busiest hour for the caption beside it.
+ */
+export async function issueHourly(issueId: string, max: number): Promise<{ bars: number[], total: number, peak: number }> {
+  const keys = hourKeys()
+  const rows = ((await db.unsafe(
+    `SELECT substr(timestamp, 1, 13) AS hour, COUNT(*)::int AS n
+       FROM error_events WHERE issue_id = $1 AND timestamp >= $2
+      GROUP BY hour`,
+    [issueId, `${keys[0]}:00:00.000Z`],
+  )) as unknown as Array<{ hour: string, n: number }>) ?? []
+  const byHour = new Map(rows.map(r => [String(r.hour), Number(r.n)]))
+  const counts = keys.map(k => byHour.get(k) ?? 0)
+  return { bars: toBars(counts, max), total: counts.reduce((a, b) => a + b, 0), peak: Math.max(0, ...counts) }
+}
+
+/**
  * The stat cards' 14-day trends. Fixed to the last 14 days whatever the range
  * tabs say: a trend has to keep one window to be read as a trend, and each
  * card's caption says which window its figure covers.

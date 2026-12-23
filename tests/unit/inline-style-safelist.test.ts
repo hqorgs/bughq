@@ -31,8 +31,7 @@ const BEHIND_THE_GATE: Record<string, string[]> = {
     'tracking-[-0.01em]', 'opacity-[.35]', 'opacity-45', 'bg-[var(--border)]',
   ],
   'issue/[id].stx': [
-    'max-w-[78rem]', 'text-[1.7rem]', 'leading-[1.15]', 'font-extrabold', 'tracking-[-0.01em]',
-    'grid-cols-[minmax(0,1fr)]', '[grid-auto-rows:min-content]', 'justify-between',
+    '[grid-auto-rows:min-content]', 'justify-between',
     '!px-[.55rem]', '!py-1', 'border-b', 'border-line', 'p-2', '!border-[var(--border-2)]',
     'shadow-none', 'border-t', 'border-[var(--border-2)]', '!pt-[.6rem]', '!pb-[.2rem]', 'h-[.6rem]',
   ],

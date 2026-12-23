@@ -171,13 +171,12 @@ describe('the buttons compose the shared one', () => {
       expect({ site, pairedWithOutline: site.includes('btn-outline') }).toEqual({ site, pairedWithOutline: false })
   })
 
-  test('the two-column grid is a utility, exactly on the old breakpoint', async () => {
-    // The second block was one rule: `@media (min-width: 1024px)`, which is
-    // what `lg:` already means.
-    expect(SRC).toContain('lg:grid-cols-[minmax(0,1fr)_20rem]')
+  test('the two-column grid opens on the old breakpoint', async () => {
+    // Design G moved the grid into a named rule beside the rest of the page's
+    // layout. The columns still open at 1024px, what `lg:` meant before.
+    expect(SRC).toContain('<div class="issue-grid">')
     expect(SRC).not.toContain('bughq-cols')
     const css = await generate()
-    expect(css).toContain('@media (min-width: 1024px)')
-    expect(has(css, 'grid-template-columns: minmax(0,1fr) 20rem;')).toBe(true)
+    expect(css).toMatch(/@media \(min-width: 1024px\) \{\s*\.issue-grid \{ grid-template-columns: minmax\(0, 1fr\) 21rem; \}/)
   })
 })
