@@ -7,29 +7,38 @@ export const localPath = $props.localPath ?? ''
 export const issueUrl = $props.issueUrl ?? ''
 export const compact = Boolean($props.compact)
 export const palette = $props.palette ?? null
-defineClientPayload({ palette, event, issue, issueUrl, localPath, projectName, projectSlug })
+export const onNotice = typeof $props.onNotice === 'function' ? $props.onNotice : null
+defineClientPayload({ palette, event, issue, issueUrl, localPath, onNotice, projectName, projectSlug })
 </script>
 
 <script client>
 import type { AiCliTool, AntigravityNeonModel, PreferredEditor } from '../native/bug-client'
 import {
   buildAiCliCommand,
+  buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
+  buildAiReviewPrompt,
   buildMarkdownBugReport,
   cycleAntigravityModel,
   cyclePreferredEditor,
   fetchLocalCapabilities,
   fetchLocalSourceSnippet,
+  formatAiCliName,
   formatAntigravityModelShort,
   formatEditorName,
   getAntigravityModel,
   getPreferredEditor,
+  getPrimaryAiProvider,
+  getReviewAiProvider,
   launchLocalAiCli,
+  onAiProviderChange,
   onAntigravityModelChange,
   onPreferredEditorChange,
   openExternalUrl,
   openFileInEditor,
   parseStackTrace,
+  setPrimaryAiProvider,
+  setReviewAiProvider,
   topAppFrame,
 } from '../native/bug-client'
 import { copyToClipboard } from '../native/desktop-sync'
@@ -41,24 +50,62 @@ const propProjectName = useReactiveProp('projectName', {{ projectName }})
 const propProjectSlug = useReactiveProp('projectSlug', {{ projectSlug }})
 const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
+const propOnNotice = useReactiveProp('onNotice', {{ onNotice }})
 
 const copiedKind = state('')
 const launchNotice = state('')
+const crossCheckOpen = state(false)
 const installedClis = state<AiCliTool[]>([])
 const installedEditors = state<PreferredEditor[]>([])
 const antigravityAppInstalled = state(false)
 const terminalName = state('')
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const activeNeonModel = state<AntigravityNeonModel>(getAntigravityModel())
+const primaryProvider = state<AiCliTool>(getPrimaryAiProvider())
+const reviewProvider = state<AiCliTool>(getReviewAiProvider())
 const resetCopied = useTimeout(() => {
   copiedKind.set('')
   launchNotice.set('')
 }, 2800)
 resetCopied.stop()
 
+const configuredProviders = derived<AiCliTool[]>(() => {
+  const list: AiCliTool[] = []
+  if (installedClis().includes('agy') || antigravityAppInstalled())
+    list.push('agy')
+  if (installedClis().includes('claude'))
+    list.push('claude')
+  if (installedClis().includes('codex'))
+    list.push('codex')
+  return list.length > 0 ? list : ['agy', 'claude', 'codex']
+})
+
+const effectivePrimary = derived<AiCliTool>(() => {
+  const avail = configuredProviders()
+  return avail.includes(primaryProvider()) ? primaryProvider() : (avail[0] ?? 'agy')
+})
+
+const effectiveReviewer = derived<AiCliTool>(() => {
+  const avail = configuredProviders()
+  const prim = effectivePrimary()
+  if (avail.includes(reviewProvider()) && reviewProvider() !== prim)
+    return reviewProvider()
+  return avail.find(p => p !== prim) ?? (prim === 'claude' ? 'codex' : 'claude')
+})
+
+const hasPeerReviewer = derived(() => configuredProviders().filter(p => p !== effectivePrimary()).length > 0)
+const activeProviderLabel = derived(() => {
+  const p = effectivePrimary()
+  return p === 'agy' ? formatAntigravityModelShort(activeNeonModel()) : formatAiCliName(p)
+})
+
 onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   const stopModel = onAntigravityModelChange(m => activeNeonModel.set(m))
+  const stopPair = onAiProviderChange((pair) => {
+    primaryProvider.set(pair.primary)
+    reviewProvider.set(pair.reviewer)
+  })
   void fetchLocalCapabilities().then((caps) => {
     if (!caps)
       return
@@ -71,6 +118,7 @@ onMount(() => {
   return () => {
     stopEditor()
     stopModel()
+    stopPair()
   }
 })
 
@@ -111,8 +159,87 @@ function promptInput() {
 
 function flashCopied(kind: string, notice = ''): void {
   copiedKind.set(kind)
-  launchNotice.set(notice)
+  const cb = propOnNotice()
+  if (typeof cb === 'function' && notice) {
+    cb(notice)
+    launchNotice.set('')
+  }
+  else {
+    launchNotice.set(notice)
+  }
   resetCopied.start()
+}
+
+function cyclePrimaryProvider(): void {
+  const avail = configuredProviders()
+  const cur = effectivePrimary()
+  const next = avail[(avail.indexOf(cur) + 1) % avail.length] ?? 'agy'
+  primaryProvider.set(next)
+  setPrimaryAiProvider(next)
+  flashCopied('provider', `Primary AI set to ${formatAiCliName(next)}.`)
+}
+
+function cycleReviewerProvider(): void {
+  const avail = configuredProviders().filter(p => p !== effectivePrimary())
+  if (avail.length === 0)
+    return
+  const cur = effectiveReviewer()
+  const next = avail[(avail.indexOf(cur) + 1) % avail.length] ?? avail[0]!
+  reviewProvider.set(next)
+  setReviewAiProvider(next)
+  flashCopied('reviewer', `Peer reviewer set to ${formatAiCliName(next)}.`)
+}
+
+async function copyConsensusPrompt(): Promise<void> {
+  const input = promptInput()
+  if (!input)
+    return
+  const fr = primaryFrame()
+  const snippet = fr?.file
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 5).catch(() => null)
+    : null
+  const prompt = buildAiConsensusHandoffPrompt({
+    ...input,
+    fixer: effectivePrimary(),
+    reviewer: effectiveReviewer(),
+    model: activeNeonModel(),
+    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null, recentCommits: snippet.recentCommits } : {}),
+  })
+  if (await copyToClipboard(prompt))
+    flashCopied('consensus', `Copied ${formatAiCliName(effectivePrimary())} → ${formatAiCliName(effectiveReviewer())} handoff prompt.`)
+}
+
+async function runOrCopyPeerReview(): Promise<void> {
+  const input = promptInput()
+  if (!input)
+    return
+  const reviewer = effectiveReviewer()
+  const fixer = effectivePrimary()
+  const fr = primaryFrame()
+  const snippet = fr?.file
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 5).catch(() => null)
+    : null
+  const reviewPrompt = buildAiReviewPrompt({
+    ...input,
+    fixer,
+    reviewer,
+    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null } : {}),
+  })
+  const canLaunch = reviewer === 'agy' ? canLaunchAntigravity() : installedClis().includes(reviewer)
+  if (canLaunch) {
+    const launched = await launchLocalAiCli({
+      tool: reviewer,
+      prompt: reviewPrompt,
+      ...(reviewer === 'agy' ? { model: activeNeonModel() } : {}),
+      localPath: input.localPath || undefined,
+    })
+    if (launched.ok) {
+      flashCopied('review:launched', `Launched ${formatAiCliName(reviewer)} to peer-review ${formatAiCliName(fixer)}'s fix.`)
+      return
+    }
+  }
+  if (await copyToClipboard(reviewPrompt))
+    flashCopied('review', `Copied ${formatAiCliName(reviewer)} peer-review prompt.`)
 }
 
 async function buildEnrichedPrompt(contextLines = 5): Promise<string | null> {
@@ -246,13 +373,13 @@ function markdownButtonLabel(): string {
 <View :if="propIssue()" class="flex-col gap-[8px] p-[11px] border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
   <View class="flex-row gap-[8px] items-center justify-between">
     <View class="flex-row gap-[6px] items-center">
-      <Icon symbol="sparkles" class="h-[12px] w-[12px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Icon symbol="sparkles" class="h-[12px] w-[12px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       <Text class="font-semibold text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'AI FIX'" />
     </View>
     <View class="flex-row gap-[6px] items-center">
-      <Pressable testID="neon-model-cycle" class="flex-row gap-[3px] items-center justify-center px-[7px] h-[21px] rounded-full" :style="colors()?.tint ?? 'background-color: #dc262614'" @click="nextNeonModel()">
-        <Text class="h-[12px] font-semibold text-[10px] text-center" :style="colors()?.link ?? 'color: #dc2626'" :text="neonShortLabel()" />
-        <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Pressable testID="ai-provider-cycle" accessibilityLabel="Switch primary AI provider" tooltip="Switch AI provider" class="flex-row gap-[3px] items-center justify-center px-[8px] h-[21px] border rounded-full" :style="colors()?.button ?? 'background-color: controlBackground; border-color: separator'" @click="cyclePrimaryProvider()">
+        <Text class="h-[12px] font-medium text-[10px] text-center" :style="colors()?.text ?? 'color: label'" :text="activeProviderLabel()" />
+        <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </Pressable>
       <Pressable accessibilityLabel="Copy Markdown bug report" tooltip="Copy Markdown" class="flex-row gap-[3px] items-center justify-center px-[6px] h-[21px] rounded-[5px]" @click="copyReport()">
         <Icon :if="copiedKind() === 'report'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
@@ -260,18 +387,18 @@ function markdownButtonLabel(): string {
         <Text class="h-[12px] font-medium text-[10px]" :style="copiedKind() === 'report' ? (colors()?.good ?? 'color: #059669') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="markdownButtonLabel()" />
       </Pressable>
       <Pressable :if="propIssueUrl()" accessibilityLabel="Open PR Autofix on web" tooltip="PR Autofix" class="flex-row gap-[3px] items-center justify-center px-[6px] h-[21px] rounded-[5px]" @click="openWebAutofix()">
-        <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #dc2626'" />
-        <Text class="h-[12px] font-semibold text-[10px]" :style="colors()?.link ?? 'color: #dc2626'" :text="'PR Autofix'" />
+        <Icon symbol="wand.and.stars" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+        <Text class="h-[12px] font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'PR Autofix'" />
       </Pressable>
     </View>
   </View>
 
-  <!-- Single calm action row (tinted AI CTA so Resolve stays the sole solid crimson primary CTA) -->
+  <!-- Single calm action row: 1 active provider + Copy Prompt + multi-provider Cross-Check toggle -->
   <View class="flex-row gap-[6px] items-center">
-    <Pressable testID="ai-run-neon" class="flex-row gap-[5px] items-center justify-center px-[12px] h-[29px] border rounded-[7px]" :style="colors()?.selected ?? 'background-color: #dc262614; border-color: #dc262640'" @click="runOrCopyCli('agy')">
-      <Icon :if="copiedKind().startsWith('agy')" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Icon :if="!copiedKind().startsWith('agy')" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
-      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="copiedKind().startsWith('agy') ? (colors()?.good ?? 'color: #059669') : (colors()?.link ?? 'color: #dc2626')" :text="neonButtonLabel()" />
+    <Pressable testID="ai-run-primary" class="flex-row gap-[5px] items-center justify-center px-[12px] h-[29px] border rounded-[7px]" :style="colors()?.selected ?? 'background-color: #dc262614; border-color: #dc262640'" @click="runOrCopyCli(effectivePrimary())">
+      <Icon :if="copiedKind().startsWith(effectivePrimary())" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.good ?? 'color: #059669'" />
+      <Icon :if="!copiedKind().startsWith(effectivePrimary())" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="copiedKind().startsWith(effectivePrimary()) ? (colors()?.good ?? 'color: #059669') : (colors()?.link ?? 'color: #dc2626')" :text="'Fix with ' + formatAiCliName(effectivePrimary())" />
     </Pressable>
     <Pressable testID="ai-copy-prompt" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="copyPrompt()">
       <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
@@ -279,17 +406,30 @@ function markdownButtonLabel(): string {
       <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind() === 'prompt' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'prompt' ? 'Copied' : 'Copy Prompt'" />
     </Pressable>
     <View class="flex-1" />
-    <Pressable testID="ai-run-claude" class="flex-row gap-[3px] items-center justify-center px-[9px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('claude')">
-      <Icon :if="copiedKind().startsWith('claude')" symbol="checkmark" class="h-[9px] w-[9px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('claude') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind().startsWith('claude') ? 'Started' : 'Claude'" />
-    </Pressable>
-    <Pressable testID="ai-run-codex" class="flex-row gap-[3px] items-center justify-center px-[9px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyCli('codex')">
-      <Icon :if="copiedKind().startsWith('codex')" symbol="checkmark" class="h-[9px] w-[9px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith('codex') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind().startsWith('codex') ? 'Started' : 'Codex'" />
+    <Pressable testID="ai-crosscheck-toggle" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[29px] border rounded-[7px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="crossCheckOpen.set(!crossCheckOpen())">
+      <Icon symbol="checkmark.shield" class="h-[11px] w-[11px]" :style="crossCheckOpen() ? (colors()?.link ?? 'color: #dc2626') : (colors()?.secondary ?? 'color: secondaryLabel')" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="colors()?.text ?? 'color: label'" :text="'Cross-Check'" />
     </Pressable>
   </View>
 
-  <Text :if="launchNotice()" class="font-medium text-[10px]" :style="colors()?.good ?? 'color: #059669'" :text="launchNotice()" />
+  <!-- Expandable Peer-Review Handoff Strip (Fixer → Reviewer) -->
+  <View :if="crossCheckOpen()" class="flex-row gap-[6px] items-center justify-between pt-[8px] border-t" :style="colors()?.line ?? 'border-color: separator'">
+    <View class="flex-row gap-[5px] items-center min-w-0">
+      <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="formatAiCliName(effectivePrimary()) + ' →'" />
+      <Pressable testID="ai-reviewer-cycle" class="flex-row gap-[3px] items-center px-[7px] h-[22px] border rounded-[6px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="cycleReviewerProvider()">
+        <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="formatAiCliName(effectiveReviewer())" />
+        <Icon symbol="chevron.up.chevron.down" class="h-[7px] w-[7px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+      </Pressable>
+    </View>
+    <View class="flex-row gap-[5px] items-center shrink-0">
+      <Pressable testID="ai-copy-consensus" class="items-center justify-center px-[8px] h-[24px] border rounded-[6px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="copyConsensusPrompt()">
+        <Text class="font-medium text-[10px]" :style="copiedKind() === 'consensus' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'consensus' ? 'Copied' : 'Copy Handoff'" />
+      </Pressable>
+      <Pressable testID="ai-run-review" class="items-center justify-center px-[9px] h-[24px] border rounded-[6px]" :style="colors()?.button ?? 'border-color: separator; background-color: controlBackground'" @click="runOrCopyPeerReview()">
+        <Text class="font-semibold text-[10px]" :style="copiedKind().startsWith('review') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="hasPeerReviewer() ? ('Review with ' + formatAiCliName(effectiveReviewer())) : 'Copy Review'" />
+      </Pressable>
+    </View>
+  </View>
 </View>
 @else
 <div :if="propIssue()" class="p-3 space-y-2.5 bg-zinc-50/70 dark:bg-zinc-900/60 border border-zinc-200 rounded-xl dark:border-zinc-800">

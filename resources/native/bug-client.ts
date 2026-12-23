@@ -2,7 +2,9 @@ import type { LocalDiscoverySnapshot } from './desktop-sync'
 import {
   ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
+  buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
+  buildAiReviewPrompt,
   buildCurlReplayCommand,
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
@@ -16,6 +18,7 @@ import {
   extractEventContext,
   extractReleaseBreakdown,
   extractTopCrashingFiles,
+  formatAiCliName,
   formatAntigravityModelShort,
   formatCodeSnippetCopyText,
   formatCount,
@@ -105,7 +108,9 @@ export interface ProjectIngestRules {
 export {
   ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
+  buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
+  buildAiReviewPrompt,
   buildCurlReplayCommand,
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
@@ -119,6 +124,7 @@ export {
   extractEventContext,
   extractReleaseBreakdown,
   extractTopCrashingFiles,
+  formatAiCliName,
   formatAntigravityModelShort,
   formatCodeSnippetCopyText,
   formatCount,
@@ -245,9 +251,63 @@ const STORAGE_KEY = 'bughq.native.profiles.v1'
 const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
 const CUSTOM_EDITOR_CMD_KEY = 'bughq.native.customEditorCommand.v1'
 const AGY_MODEL_KEY = 'bughq.native.antigravityModel.v1'
+const AI_PROVIDER_KEY = 'bughq.native.primaryAiProvider.v1'
+const AI_REVIEWER_KEY = 'bughq.native.reviewAiProvider.v1'
 
 const editorListeners = new Set<(editor: PreferredEditor) => void>()
 const agyModelListeners = new Set<(model: AntigravityNeonModel) => void>()
+const aiProviderListeners = new Set<(pair: { primary: AiCliTool, reviewer: AiCliTool }) => void>()
+
+function isAiCliTool(value: unknown): value is AiCliTool {
+  return value === 'agy' || value === 'claude' || value === 'codex'
+}
+
+export function getPrimaryAiProvider(): AiCliTool {
+  const raw = readCraftStorage(AI_PROVIDER_KEY)
+  return isAiCliTool(raw) ? raw : 'agy'
+}
+
+export function getReviewAiProvider(): AiCliTool {
+  const raw = readCraftStorage(AI_REVIEWER_KEY)
+  const primary = getPrimaryAiProvider()
+  if (isAiCliTool(raw) && raw !== primary)
+    return raw
+  if (primary === 'claude')
+    return 'codex'
+  if (primary === 'codex')
+    return 'claude'
+  return 'claude'
+}
+
+export function setPrimaryAiProvider(tool: AiCliTool): void {
+  writeCraftStorage(AI_PROVIDER_KEY, tool)
+  const reviewer = getReviewAiProvider()
+  for (const l of aiProviderListeners) {
+    try { l({ primary: tool, reviewer }) } catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'ai-provider', primary: tool, reviewer })
+}
+
+export function setReviewAiProvider(tool: AiCliTool): void {
+  writeCraftStorage(AI_REVIEWER_KEY, tool)
+  const primary = getPrimaryAiProvider()
+  for (const l of aiProviderListeners) {
+    try { l({ primary, reviewer: tool }) } catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'ai-provider', primary, reviewer: tool })
+}
+
+export function onAiProviderChange(listener: (pair: { primary: AiCliTool, reviewer: AiCliTool }) => void): () => void {
+  aiProviderListeners.add(listener)
+  return () => aiProviderListeners.delete(listener)
+}
+
+export function notifyAiProviderSync(): void {
+  const pair = { primary: getPrimaryAiProvider(), reviewer: getReviewAiProvider() }
+  for (const l of aiProviderListeners) {
+    try { l(pair) } catch {}
+  }
+}
 let detectedDefaultEditor: PreferredEditor | null = null
 let detectedHomeDir = ''
 let detectedTzOffsetMinutes: number | null = null

@@ -965,6 +965,93 @@ export function formatCodeSnippetCopyText(snippet: AiPromptSourceSnippet): strin
   return `${header}\n${body}`
 }
 
+export function formatAiCliName(tool: AiCliTool): string {
+  if (tool === 'agy')
+    return 'Neon'
+  if (tool === 'codex')
+    return 'Codex'
+  return 'Claude'
+}
+
+export function buildAiReviewPrompt(
+  input: AiPromptInput & {
+    fixer: AiCliTool
+    reviewer: AiCliTool
+    handoffSummary?: string
+  },
+): string {
+  const { issue, event, projectName, projectSlug, localPath, issueUrl, sourceSnippet, blame, fixer, reviewer, handoffSummary } = input
+  const stack = event?.stackTrace || ''
+  const exceptions = parseStackTrace(stack, issue.errorType, event?.message || issue.title)
+  const primary = topAppFrame(exceptions)
+  const lines: string[] = [
+    `Peer review the proposed fix implemented by ${formatAiCliName(fixer)} for this BugHQ issue (acting as independent reviewer: ${formatAiCliName(reviewer)}):`,
+    '',
+    '## Original Issue',
+    `- Title: ${issue.title}`,
+    `- Type: ${issue.errorType || 'Error'} (${(issue.level || 'error').toUpperCase()})`,
+    `- Occurrences: ${issue.count} (last seen ${formatRelativeTime(issue.lastSeen)})`,
+    ...(projectName || projectSlug ? [`- Project: ${projectName || projectSlug}`] : []),
+    ...(localPath ? [`- Local repo: ${localPath}`] : []),
+    ...(primary?.file ? [`- Crashing frame: ${primary.func} at ${resolveLocalFramePath(primary.file, localPath)}${primary.line ? `:${primary.line}` : ''}`] : []),
+    ...(issueUrl ? [`- BugHQ URL: ${issueUrl}`] : []),
+  ]
+  if (blame?.shortHash)
+    lines.push(`- Suspect commit: \`${blame.shortHash}\` (${blame.author}) — ${blame.summary}`)
+  if (handoffSummary?.trim())
+    lines.push('', `## ${formatAiCliName(fixer)} Handoff Summary`, handoffSummary.trim())
+  if (sourceSnippet && sourceSnippet.lines.length > 0) {
+    const lang = sourceSnippet.language && sourceSnippet.language !== 'plain' ? sourceSnippet.language : ''
+    lines.push(
+      '',
+      `## Original Source (${sourceSnippet.displayPath}:${sourceSnippet.line})`,
+      `\`\`\`${lang}`,
+      ...sourceSnippet.lines.map(ln => `${ln.isError ? '>' : ' '} ${String(ln.number).padStart(4, ' ')} | ${ln.text}`),
+      '```',
+    )
+  }
+  lines.push(
+    '',
+    '## Review Checklist',
+    '1. Run `git diff` (and `git status`) to inspect the actual changes.',
+    '2. Verify the fix eliminates the root cause (not just masking the symptom or swallowing the error).',
+    '3. Check for edge cases, type safety, concurrency/resource leaks, and unintended side effects.',
+    '4. Confirm a targeted regression test exists and passes.',
+    '5. Respond with a strict structured verdict:',
+    '   - `VERDICT: PASS` or `VERDICT: NEEDS_CHANGES`',
+    '   - Concrete findings (file:line) and exact minimal follow-up changes if needed.',
+  )
+  return lines.join('\n')
+}
+
+export function buildAiConsensusHandoffPrompt(
+  input: AiPromptInput & {
+    fixer: AiCliTool
+    reviewer: AiCliTool
+    model?: AntigravityNeonModel
+  },
+): string {
+  const base = buildAiFixPrompt(input)
+  const fixerName = formatAiCliName(input.fixer)
+  const reviewerName = formatAiCliName(input.reviewer)
+  const reviewCli = input.reviewer === 'agy'
+    ? `agy --model ${isAntigravityNeonModel(input.model) ? input.model : DEFAULT_ANTIGRAVITY_MODEL}`
+    : input.reviewer
+  return [
+    base,
+    '',
+    `## Multi-Provider Cross-Check Protocol (${fixerName} → ${reviewerName})`,
+    `1. As ${fixerName}, implement the minimal root-cause fix and add a focused regression test.`,
+    '2. Run the relevant tests and confirm they pass.',
+    '3. End with a concise **Handoff Summary** block listing:',
+    '   - Root cause',
+    '   - Files modified',
+    '   - Test command & pass/fail result',
+    '   - Any remaining risk or assumption',
+    `4. Hand off to ${reviewerName} (\`${reviewCli}\`) to independently review \`git diff\` against this summary and return \`VERDICT: PASS\` or \`VERDICT: NEEDS_CHANGES\`.`,
+  ].join('\n')
+}
+
 export function buildAiCliCommand(
   tool: AiCliTool,
   input: AiPromptInput,

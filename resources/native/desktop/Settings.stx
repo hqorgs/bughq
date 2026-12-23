@@ -1,5 +1,5 @@
 <script client>
-import type { AntigravityNeonModel, BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
+import type { AiCliTool, AntigravityNeonModel, BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
   abbreviateLocalPath,
   activeProfile,
@@ -9,11 +9,14 @@ import {
   DEFAULT_BUG_URL,
   EDITOR_OPTIONS,
   fetchLocalCapabilities,
+  formatAiCliName,
   formatAntigravityModelShort,
   formatEditorName,
   getAntigravityModel,
   getCustomEditorCommand,
   getPreferredEditor,
+  getPrimaryAiProvider,
+  getReviewAiProvider,
   loadProfiles,
   maskBugKey,
   openExternalUrl,
@@ -26,6 +29,8 @@ import {
   setAntigravityModel,
   setCustomEditorCommand,
   setPreferredEditor,
+  setPrimaryAiProvider,
+  setReviewAiProvider,
   startBrowserConnect,
   syncLocalBugProjects,
   testBugConnection,
@@ -117,6 +122,13 @@ const refreshIntervalSec = state(getRefreshIntervalSec())
 const preferredEditor = state<PreferredEditor>(getPreferredEditor())
 const customEditorCmd = state(getCustomEditorCommand())
 const antigravityModel = state<AntigravityNeonModel>(getAntigravityModel())
+const primaryAi = state<AiCliTool>(getPrimaryAiProvider())
+const reviewAi = state<AiCliTool>(getReviewAiProvider())
+const aiProviderOptions: ReadonlyArray<{ id: AiCliTool, label: string }> = [
+  { id: 'agy', label: 'Neon' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'codex', label: 'Codex' },
+]
 const editorOptions = EDITOR_OPTIONS
 const neonModelOptions = ANTIGRAVITY_MODEL_OPTIONS
 const triageTokenInput = state('')
@@ -251,6 +263,19 @@ function chooseNeonModel(model: AntigravityNeonModel): void {
   antigravityModel.set(model)
   setAntigravityModel(model)
   statusNotice.set(`Antigravity AI model set to ${formatAntigravityModelShort(model)}.`)
+}
+
+function choosePrimaryAi(tool: AiCliTool): void {
+  primaryAi.set(tool)
+  setPrimaryAiProvider(tool)
+  reviewAi.set(getReviewAiProvider())
+  statusNotice.set(`Primary AI provider set to ${formatAiCliName(tool)}.`)
+}
+
+function chooseReviewAi(tool: AiCliTool): void {
+  reviewAi.set(tool)
+  setReviewAiProvider(tool)
+  statusNotice.set(`Peer reviewer set to ${formatAiCliName(tool)}.`)
 }
 
 function saveTriageToken(): void {
@@ -854,8 +879,34 @@ onMount(() => {
           </SettingsRow>
         </SettingsGroup>
 
-        <SettingsGroup header="Antigravity AI">
-          <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when clicking Fix with Neon or pressing Cmd+Shift+N." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+        <SettingsGroup header="AI Providers & Cross-Check">
+          <SettingsRow label="Primary Fixer AI" description="Default provider shown in the Issue Detail AI Fix card." setting="primary-ai" keywords="ai provider neon claude codex primary fixer">
+            <View class="flex-row gap-[4px] items-center">
+              <Pressable
+                :for="p in aiProviderOptions"
+                :key="'ai-p-' + p.id"
+                class="items-center justify-center px-[9px] h-[25px] border rounded-[6px]"
+                :style="primaryAi() === p.id ? theme().primary : theme().button"
+                @click="choosePrimaryAi(p.id)"
+              >
+                <Text class="h-[13px] font-medium text-[11px] text-center" :style="primaryAi() === p.id ? theme().onPrimary : theme().text" :text="p.label" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow label="Peer Reviewer AI" description="Second configured provider used when clicking Cross-Check to verify diffs and tests." setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
+            <View class="flex-row gap-[4px] items-center">
+              <Pressable
+                :for="p in aiProviderOptions"
+                :key="'ai-r-' + p.id"
+                class="items-center justify-center px-[9px] h-[25px] border rounded-[6px]"
+                :style="reviewAi() === p.id ? theme().primary : theme().button"
+                @click="chooseReviewAi(p.id)"
+              >
+                <Text class="h-[13px] font-medium text-[11px] text-center" :style="reviewAi() === p.id ? theme().onPrimary : theme().text" :text="p.label" />
+              </Pressable>
+            </View>
+          </SettingsRow>
+          <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when Neon is active." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
             <View class="flex-row gap-[4px] items-center">
               <Pressable
                 :for="m in neonModelOptions"
