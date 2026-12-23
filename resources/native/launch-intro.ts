@@ -61,8 +61,8 @@ export function playLaunch(
   const reduced = Boolean(usePreferredReducedMotion()?.matches)
   const holdFullMs = options.holdFullMs ?? 750
   const collapseMs = options.collapseMs ?? 660
-  const minMs = Math.max(holdFullMs + collapseMs + 380, options.minDurationMs ?? 2200)
-  const maxMs = Math.max(minMs, options.maxDurationMs ?? 3000)
+  const minMs = Math.max(holdFullMs + collapseMs + 180, options.minDurationMs ?? 1800)
+  const maxMs = Math.max(minMs, options.maxDurationMs ?? 2600)
   const fadeMs = reduced ? 140 : 320
   const startedAt = Date.now()
   let cancelled = false
