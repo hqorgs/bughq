@@ -2678,11 +2678,31 @@ onMount(() => {
     class="absolute inset-0 items-center justify-center bg-[#3e0e14]"
     :style="{ backgroundColor: launchSplashBg(), opacity: launchOpacity(), zIndex: 9999 }"
   >
+    <!-- Frame-0 static flex-row lockup (zero absolute/zIndex overlap): physically impossible for AppIcon to appear without BugHQ -->
     <View
-      :if="launchExit() === 0"
+      :if="launchCollapse() === 0"
+      class="flex-row items-center w-[248px] h-[84px]"
+    >
+      <View class="items-center justify-center shrink-0 -ml-[4px] h-[80px] w-[80px]">
+        <Image
+          source="bundle://AppIcon"
+          class="h-[72px] w-[72px] rounded-[16px]"
+        />
+      </View>
+      <View class="flex-row items-center shrink-0 ml-[10px] w-[162px] h-[84px]">
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]">B</Text>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]">u</Text>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]">g</Text>
+        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]">H</Text>
+        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]">Q</Text>
+      </View>
+    </View>
+    <!-- Sliding-icon sweep stage (exact same 0px / 86px coordinates as frame-0 lockup) -->
+    <View
+      :if="launchCollapse() > 0 && launchExit() === 0"
       class="relative w-[248px] h-[84px]"
     >
-      <!-- Static 5-glyph wordmark with fixed dimensions (no :if/:for/auto-width) so [AppIcon] BugHQ always renders together on frame 0 -->
+      <!-- Static 5-glyph wordmark with fixed dimensions -->
       <View
         class="absolute left-[86px] top-0 flex-row items-center w-[162px] h-[84px]"
         :style="{ left: launchWordmarkLeft(), top: 0, zIndex: 1 }"
