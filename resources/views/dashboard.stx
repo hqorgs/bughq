@@ -164,6 +164,18 @@ function pageUrl(overrides: DashboardQuery): string {
 // because page 7 of the app you just left means nothing in the app you picked.
 const switchTarget = pageUrl({ page: 1 })
 
+// The app switcher's rows, shaped here so the template only prints strings.
+// `meta` is the platform plus whether the app is shared with you or archived.
+interface ProjectMenuItem { id: string, name: string, initial: string, meta: string, current: boolean }
+const projectItems: ProjectMenuItem[] = projects.map((p) => {
+  const name = String(p.name || 'Untitled app')
+  const meta = [p.platform || 'app', p.is_owner === false ? 'shared' : '', p.is_active === false ? 'archived' : '']
+    .filter(Boolean)
+    .join(' · ')
+  return { id: String(p.id), name, initial: name.slice(0, 1).toUpperCase(), meta, current: p.id === projectId }
+})
+const activeInitial = String(activeProject?.name || 'A').slice(0, 1).toUpperCase()
+
 // Release health for app projects: crash-free sessions per release over the
 // last 30 days, from the sessions mobile and desktop apps report (app_sessions). Empty,
 // and the panel hidden, for a project that sends none.
@@ -601,7 +613,7 @@ function signedIn(): boolean {
   return user != null
 }
 const viewerEmail: string = String(user?.email || 'Account settings')
-defineClientPayload({ issueStatuses, issueSummaries, attentionSummaries, pendingInviteCount, statusFilter, activeProjectName })
+defineClientPayload({ issueStatuses, issueSummaries, attentionSummaries, pendingInviteCount, statusFilter, activeProjectName, switchTarget })
 </script>
 
 <script client>
@@ -674,10 +686,23 @@ const joining = state('')
 // same URL with a different cookie. With reload the router is bypassed
 // altogether and the browser performs a real document load, which is what
 // re-reads the cookie server-side.
-function switchProject(e: Event): void {
-  const el = e.target as HTMLSelectElement
-  useStore('session').project.set(el.value)
-  navigate(el.dataset.target || '/dashboard', { reload: true })
+// The app switcher. The app you are already in closes the menu (its row calls
+// closeProjectMenu); any other one is written to the session store (the bughq_project cookie the
+// server reads) and the page reloads on the current filters, back at page 1.
+function closeProjectMenu(e: Event): void {
+  const d = (e.currentTarget as HTMLElement).closest('details')
+  if (d) d.removeAttribute('open')
+}
+function projectMenuKey(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return
+  const d = e.currentTarget as HTMLElement
+  d.removeAttribute('open')
+  const s = d.querySelector('summary')
+  if (s) s.focus()
+}
+function pickProject(id: string): void {
+  useStore('session').project.set(id)
+  navigate(switchTarget || '/dashboard', { reload: true })
 }
 
 function dismissInvite(token: string): void {
@@ -975,28 +1000,51 @@ fetch('/api/me', { credentials: 'same-origin' })
         @if (projectId)
           <span class="app-divider" aria-hidden="true"></span>
           <div class="dashboard-project-switcher">
-          @if (projects.length > 1)
-            {{-- data-target is a precomputed string, not a call. Written as an
-                 inline pageUrl(...) invocation the braces of its object argument
-                 closed the interpolation early, so the attribute rendered as the
-                 literal source text and switching apps navigated to that and
-                 404'd. Every other href on this page is precomputed the same way
-                 (pager.prevHref, f.href); this attribute was the exception. --}}
-            <select @change="switchProject" aria-label="Switch project" data-target="{{ switchTarget }}"
-                    class="px-3 py-1.5 text-muted text-sm hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border))] mono panel">
-              @foreach (projects as p)
-                <option value="{{ p.id }}" {{ p.id === projectId ? 'selected' : '' }}>{{ p.name }}{{ p.is_active === false ? ' (archived)' : '' }}</option>
-              @endforeach
-            </select>
-          @else
-            {{-- Optional-chained because the checker cannot see that this branch
-                 only renders when a project resolved. It is inside @if (projectId),
-                 and projectId is derived from activeProject, so the guard is real
-                 — but it is two hops away and template expressions are checked in
-                 isolation. Cheaper than asserting non-null and lying about it. --}}
-            <span class="text-muted text-sm mono">{{ activeProject?.name }}{{ activeProject?.is_active === false ? ' (archived)' : '' }}</span>
-          @endif
-        </div>
+            {{-- A details popover, the same open/close the period picker uses:
+                 the summary toggles it, the transparent drp-backdrop closes it on
+                 a click elsewhere, Escape closes it from the keyboard. Each app is
+                 a button rather than a link because the choice lives in the
+                 bughq_project cookie the session store writes, not the URL. --}}
+            <details class="proj-menu" @keydown="projectMenuKey">
+              <summary class="proj-trigger" aria-haspopup="true" title="Switch app">
+                <span class="proj-tile" aria-hidden="true">{{ activeInitial }}</span>
+                <span class="proj-name">{{ activeProjectName }}</span>
+                <i class="proj-chev i-hugeicons-unfold-more" aria-hidden="true"></i>
+              </summary>
+              <div class="drp-backdrop" @click="closeProjectMenu" aria-hidden="true"></div>
+              <div class="proj-pop">
+                <div class="proj-pop-head"><span>Switch app</span><span class="proj-count">{{ projectItems.length }}</span></div>
+                <ul class="proj-list" role="list">
+                  @foreach (projectItems as it)
+                    <li>
+                      @if (it.current)
+                        <button type="button" class="proj-opt is-current" aria-current="true" @click="closeProjectMenu">
+                          <span class="proj-tile" aria-hidden="true">{{ it.initial }}</span>
+                          <span class="proj-opt-text">
+                            <span class="proj-opt-name">{{ it.name }}</span>
+                            <span class="proj-opt-meta">{{ it.meta }}</span>
+                          </span>
+                          <i class="proj-check i-hugeicons-tick-02" aria-hidden="true"></i>
+                        </button>
+                      @else
+                        <button type="button" class="proj-opt" @click="pickProject('{{ it.id }}')">
+                          <span class="proj-tile" aria-hidden="true">{{ it.initial }}</span>
+                          <span class="proj-opt-text">
+                            <span class="proj-opt-name">{{ it.name }}</span>
+                            <span class="proj-opt-meta">{{ it.meta }}</span>
+                          </span>
+                        </button>
+                      @endif
+                    </li>
+                  @endforeach
+                </ul>
+                <div class="proj-pop-foot">
+                  <StxLink to="/projects"><i class="i-hugeicons-dashboard-square-01" aria-hidden="true"></i>All apps</StxLink>
+                  <StxLink to="/projects/new"><i class="i-hugeicons-add-01" aria-hidden="true"></i>New app</StxLink>
+                </div>
+              </div>
+            </details>
+          </div>
         @endif
         @if (projectId)
           <nav class="app-nav" aria-label="App">

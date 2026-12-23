@@ -59,15 +59,17 @@ describe('mobile layout contracts', () => {
      *   .tag-snoozed  lost `color` to the `tag` shortcut (var(--text-3))
      *   select.panel:hover  lost `border-color` to the `panel` shortcut
      *
-     * The first is a shortcut with a bang; the second moved to the element as a
-     * hover utility. Neither failure would have shown up as anything but a
+     * The first is a shortcut with a bang; the second was the project select,
+     * since replaced by the .proj-menu popover with its own named rule. Neither failure would have shown up as anything but a
      * slightly wrong colour, so they are asserted by effect.
      */
     const css = await dashboardCss()
     expect(css).toContain('.tag-snoozed')
     expect(css).toMatch(/\.tag-snoozed\s*\{[^}]*color:\s*var\(--text-2\)\s*!important/)
-    expect(dashboard).toContain('hover:border-[color-mix(in_srgb,var(--accent)_40%,var(--border))]')
-    expect(css).toMatch(/border-color:\s*color-mix\(in srgb,\s*var\(--accent\) 40%,\s*var\(--border\)\)/)
+    // The project select those lines covered is now a details popover
+    // (.proj-menu); its hover border is a named rule, asserted the same way.
+    expect(dashboard).toContain('proj-menu')
+    expect(css).toMatch(/\.proj-trigger:hover[^{]*\{[^}]*border-color:\s*color-mix\(in srgb,\s*var\(--accent\) 45%,\s*var\(--border\)\)/)
   })
 
   test('settings tabs scroll inside their own strip', async () => {
