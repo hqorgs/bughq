@@ -86,7 +86,6 @@ import {
   selectedCompactSidebar,
   selectedShortcutHintMode,
   selectedSidebarIconMode,
-  selectedSidebarPosition,
   selectedTheme,
   selectedTintWindow,
   sidebarIconFrameStyle,
@@ -94,6 +93,20 @@ import {
   sidebarIconScreenStyle,
   sidebarIconStroke,
 } from './appearance'
+import type { InterfacePrefs, PointerSpot, ToolbarLayout } from './interface'
+import {
+  dressTheme,
+  INTERFACE_MESSAGE,
+  interfaceCommand,
+  isHorizontal,
+  loadInterfacePrefs,
+  parseInterfacePrefs,
+  pointerZone,
+  saveInterfacePrefs,
+  tabIconMode,
+  TOOLBAR_SIZE,
+  viewMenuItems,
+} from './interface'
 import { quotaSummary } from './quota'
 
 const destinations = [
@@ -125,10 +138,64 @@ const iconMode = state(selectedSidebarIconMode())
 const shortcutHintMode = state(selectedShortcutHintMode())
 const compactSidebar = state(selectedCompactSidebar())
 const tintWindow = state(selectedTintWindow())
-const sidebarPosition = state(selectedSidebarPosition())
+const prefs = state<InterfacePrefs>(loadInterfacePrefs())
 const showShortcutHints = derived(() => shortcutHintMode() === 'always' || (shortcutHintMode() === 'command' && commandHeld()))
-const theme = derived(() => desktopTheme(scheme(), themeId()))
-const canvasStyle = derived(() => (tintWindow() ? theme().canvas : { backgroundColor: scheme() === 'dark' ? '#1c1c1e' : '#f2f2f7' }))
+const theme = derived(() => dressTheme(desktopTheme(scheme(), themeId()), scheme(), {
+  style: prefs().style,
+  paneMaterial: prefs().paneMaterial,
+  tint: tintWindow(),
+}))
+
+// The toolbar: docked beside the page, or floating over it while it is revealed.
+const horizontal = derived(() => isHorizontal(prefs().layout))
+const autoHides = derived(() => prefs().behavior !== 'always')
+const toolbarRevealed = state(false)
+const toolbarShown = derived(() => (autoHides() ? toolbarRevealed() : sidebarVisible()))
+const toolbarDocked = derived(() => toolbarShown() && !autoHides())
+// macOS keeps the window buttons at the top left, whatever is under them.
+const lightsOverPage = derived(() => !toolbarDocked() || prefs().layout === 'right' || prefs().layout === 'below')
+// The toolbar is pinned to its edge and the page is inset by its size: the host
+// lays boxes out in document order only, so `flex-row-reverse` would do nothing.
+const paneStyle = derived(() => {
+  const inset = (side: ToolbarLayout) => (toolbarDocked() && prefs().layout === side ? TOOLBAR_SIZE[side] : 8)
+  return {
+    ...theme().pane,
+    marginTop: inset('above'),
+    marginLeft: inset('left'),
+    marginRight: inset('right'),
+    marginBottom: inset('below'),
+  }
+})
+const toolbarStyle = derived(() => {
+  const layout = prefs().layout
+  const pinned = {
+    position: 'absolute',
+    zIndex: 15,
+    ...(layout === 'below' ? {} : { top: 0 }),
+    ...(layout === 'above' ? {} : { bottom: 0 }),
+    ...(layout === 'right' ? {} : { left: 0 }),
+    ...(layout === 'left' ? {} : { right: 0 }),
+  }
+  if (!autoHides())
+    return pinned
+  return {
+    ...pinned,
+    backgroundColor: theme().popover.backgroundColor,
+    boxShadow: [
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: scheme() === 'dark' ? '#ffffff24' : '#0000001f' },
+      { offsetX: 0, offsetY: 0, blurRadius: 24, color: '#00000038' },
+    ],
+  }
+})
+const switcherStyle = derived(() => {
+  const at = {
+    above: { top: 46, left: 118 },
+    left: { top: 78, left: 10 },
+    right: { top: 78, right: 10 },
+    below: { bottom: 44, left: 44 },
+  }[prefs().layout]
+  return { ...theme().popover, ...at }
+})
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
 const loading = state(false)
@@ -625,6 +692,8 @@ const selectedCount = derived(() => formatCount(selectedIssue()?.count || 0))
 const selectedLastSeen = derived(() => formatRelativeTime(selectedIssue()?.lastSeen))
 
 function navigate(section: Section): void {
+  if (prefs().behavior === 'hidden')
+    toolbarRevealed.set(false)
   closeSwitcher()
   activeSection.set(section)
   if (section === 'observability')
@@ -936,15 +1005,78 @@ async function syncAndRefresh(forceRescan = false): Promise<void> {
     issues.set([])
 }
 
+// Under "Show on hover" the window follows the pointer and works out where it is.
+// A strip to enter would vanish under the toolbar it reveals and lose the pointer.
+let pointerOnToolbar = false
+const hideToolbarSoon = useTimeout(() => {
+  if (prefs().behavior === 'hover' && !pointerOnToolbar && !switcherOpen())
+    toolbarRevealed.set(false)
+}, 300)
+hideToolbarSoon.stop()
+
+function onPointerMove(spot: PointerSpot): void {
+  if (prefs().behavior !== 'hover')
+    return
+  const zone = pointerZone(prefs().layout, spot)
+  if (zone === 'edge' && !toolbarRevealed())
+    toolbarRevealed.set(true)
+  const was = pointerOnToolbar
+  pointerOnToolbar = toolbarRevealed() && zone !== 'page'
+  if (pointerOnToolbar)
+    hideToolbarSoon.stop()
+  else if (was)
+    hideToolbarSoon.start()
+}
+
+function onPointerHover(event: { hovered?: boolean }): void {
+  if (event?.hovered === true || prefs().behavior !== 'hover')
+    return
+  pointerOnToolbar = false
+  hideToolbarSoon.start()
+}
+
+function toggleToolbar(): void {
+  closeSwitcher()
+  if (autoHides()) {
+    pointerOnToolbar = false
+    toolbarRevealed.set(!toolbarRevealed())
+  }
+  else
+    sidebarVisible.set(!sidebarVisible())
+}
+
+function showToolbar(): void {
+  if (autoHides())
+    toolbarRevealed.set(true)
+  else
+    sidebarVisible.set(true)
+}
+
+function applyInterface(next: InterfacePrefs): void {
+  const moved = next.layout !== prefs().layout || next.behavior !== prefs().behavior
+  batch(() => {
+    prefs.set(next)
+    if (moved) {
+      closeSwitcher()
+      pointerOnToolbar = false
+      toolbarRevealed.set(false)
+      sidebarVisible.set(true)
+    }
+  })
+  installMenus()
+}
+
 function closeSwitcher(): void {
   switcherOpen.set(false)
   projectSearch.set('')
+  if (prefs().behavior === 'hover' && toolbarRevealed() && !pointerOnToolbar)
+    hideToolbarSoon.start()
 }
 
 function toggleSwitcher(): void {
   if (switcherOpen())
     return closeSwitcher()
-  sidebarVisible.set(true)
+  showToolbar()
   if (profiles().length === 0) {
     openSettings('workspaces')
     return
@@ -1161,7 +1293,7 @@ const splash = derived(() => computeLaunchSplashVisuals({
   glyphs: LAUNCH_GLYPHS,
   stageWidth: 248,
 }))
-const dashboardShellStyle = derived(() => splash().dashboardStyle(canvasStyle()))
+const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas))
 
 async function prefetchLaunchData(): Promise<void> {
   try {
@@ -1191,13 +1323,10 @@ async function prefetchLaunchData(): Promise<void> {
   catch {}
 }
 
-onMount(() => {
-  void setNativeAppearance(appearanceMode())
-  const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
-  const stopScheme = onDesktopScheme((next) => {
-    systemScheme.set(next)
-  })
+/** Sent whole each time: the host replaces a menu by its title, and the checks move. */
+function installMenus(): void {
   setNativeAppMenus([
+    { label: 'View', items: viewMenuItems(prefs()) },
     {
       label: 'Go',
       items: [
@@ -1221,6 +1350,15 @@ onMount(() => {
       ],
     },
   ])
+}
+
+onMount(() => {
+  void setNativeAppearance(appearanceMode())
+  const stopModifiers = onDesktopCommandKey(held => commandHeld.set(held))
+  const stopScheme = onDesktopScheme((next) => {
+    systemScheme.set(next)
+  })
+  installMenus()
   void getDesktopUpdateStatus().then((st) => {
     hasPendingUpdate.set(Boolean(st.selfUpdating && (st.state === 'available' || st.state === 'installed')))
   })
@@ -1228,8 +1366,17 @@ onMount(() => {
     hasPendingUpdate.set(Boolean(st.selfUpdating && (st.state === 'available' || st.state === 'installed')))
   })
   const stopCommands = onDesktopCommand((id) => {
-    if (id === 'escape' && switcherOpen())
+    const change = interfaceCommand(id)
+    if (change)
+      applyInterface(saveInterfacePrefs(change))
+    else if (id === 'escape' && switcherOpen())
       closeSwitcher()
+    else if (id === 'escape' && autoHides() && toolbarRevealed())
+      toolbarRevealed.set(false)
+    else if (id === 'toggle-toolbar')
+      toggleToolbar()
+    else if (id === 'reveal-toolbar')
+      showToolbar()
     else if (id === 'settings')
       openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
     else if (id === 'refresh')
@@ -1281,6 +1428,8 @@ onMount(() => {
       }, { ready: readyPromise })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
+    if (msg.type === INTERFACE_MESSAGE)
+      applyInterface(parseInterfacePrefs(msg.prefs))
     if (msg.type === 'bughq:theme') {
       if (msg.scheme === 'light' && typeof msg.id === 'string')
         lightThemeId.set(msg.id)
@@ -1296,8 +1445,6 @@ onMount(() => {
         compactSidebar.set(msg.compactSidebar)
       if (typeof msg.tintWindow === 'boolean')
         tintWindow.set(msg.tintWindow)
-      if (msg.sidebarPosition === 'left' || msg.sidebarPosition === 'right')
-        sidebarPosition.set(msg.sidebarPosition)
     }
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
@@ -1342,10 +1489,10 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="bughq-main">
-  <DesktopLayout :class="sidebarPosition() === 'right' ? 'flex-row-reverse' : ''" :style="dashboardShellStyle()">
-    <DesktopSidebar :if="sidebarVisible()" testID="sidebar">
-      <DesktopSidebarHeader style="margin-right: -1px">
-        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" symbol="sidebar.left" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="closeSwitcher(); sidebarVisible.set(false)" />
+  <DesktopLayout testID="shell" :style="dashboardShellStyle()" @pointermove="onPointerMove($event)" @hoverchange="onPointerHover($event)">
+    <DesktopSidebar :if="toolbarShown() && !horizontal()" testID="sidebar" :style="toolbarStyle()">
+      <DesktopSidebarHeader :style="{ marginRight: -1, paddingLeft: prefs().layout === 'right' ? 0 : 80 }">
+        <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" :symbol="prefs().layout === 'right' ? 'sidebar.right' : 'sidebar.left'" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="toggleToolbar()" />
         <View class="flex-1" />
         <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[13.5px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
         <Button variant="toolbar" iconOnly title="Switch project" symbol="command" class="h-[30px] w-[30px] text-[13.5px]" :style="theme().sidebarText" @click="toggleSwitcher()" />
@@ -1367,10 +1514,10 @@ onMount(() => {
           :style="activeSection() === item.id ? theme().selection : theme().plain"
           @click="navigate(item.id)"
         >
-          <View class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
-            <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode())">
+          <View :if="prefs().showIcons" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
+            <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), themeId(), tabIconMode(iconMode(), prefs().iconColor, activeSection() === item.id))">
               <svg :testID="'sidebar-icon-' + item.id" viewBox="0 0 24 24" class="h-[10px] w-[10px]">
-                <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode())" :stroke-width="item.id === 'issues' ? 1.9 : 2.15" stroke-linecap="round" stroke-linejoin="round" />
+                <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), tabIconMode(iconMode(), prefs().iconColor, activeSection() === item.id))" :stroke-width="item.id === 'issues' ? 1.9 : 2.15" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </View>
           </View>
@@ -1389,10 +1536,46 @@ onMount(() => {
       </DesktopSidebarFooter>
     </DesktopSidebar>
 
-    <DesktopPane testID="workspace" :style="theme().pane">
+    <View :if="toolbarShown() && horizontal()" testID="topbar" class="flex-row gap-[4px] items-center shrink-0 pr-[8px] h-[46px]" :style="{ ...toolbarStyle(), paddingLeft: prefs().layout === 'above' ? 84 : 10, paddingTop: prefs().layout === 'above' ? 4 : 0 }">
+      <Button testID="hide-topbar" variant="toolbar" iconOnly title="Hide toolbar" :symbol="prefs().layout === 'above' ? 'menubar.rectangle' : 'dock.rectangle'" class="h-[30px] w-[30px] text-[13px]" :style="theme().sidebarText" @click="toggleToolbar()" />
+      <Pressable testID="topbar-project" class="flex-row gap-[4px] items-center shrink-0 px-[8px] h-[28px] max-w-[130px] rounded-full" accessibilityLabel="Switch project" :style="theme().plain" @click="toggleSwitcher()">
+        <Text class="font-medium text-[12px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
+        <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="theme().caption" />
+      </Pressable>
+      <View testID="topbar-navigation" class="flex-1 flex-row gap-[2px] items-center px-[4px] h-[42px] min-w-0">
+        <Pressable
+          :for="item in destinations"
+          :key="item.id"
+          :testID="'tab-' + item.id"
+          class="flex-row gap-[5px] items-center justify-center px-[10px] h-[30px] rounded-[15px]"
+          :class="prefs().fillTabs ? 'flex-1 min-w-0' : 'shrink min-w-0'"
+          :accessibilityLabel="item.label"
+          :accessibilityState="{ selected: activeSection() === item.id }"
+          :style="activeSection() === item.id ? theme().selection : theme().plain"
+          @click="navigate(item.id)"
+        >
+          <View :if="prefs().showIcons" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
+            <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), themeId(), tabIconMode(iconMode(), prefs().iconColor, activeSection() === item.id))">
+              <svg :testID="'topbar-icon-' + item.id" viewBox="0 0 24 24" class="h-[10px] w-[10px]">
+                <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), tabIconMode(iconMode(), prefs().iconColor, activeSection() === item.id))" :stroke-width="item.id === 'issues' ? 1.9 : 2.15" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </View>
+          </View>
+          <Text class="mb-[2px] text-[13px]" :numberOfLines="1" :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
+          <Text :if="showShortcutHints()" class="mb-[1px] text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
+          <Text :if="!showShortcutHints() && item.id === 'issues' && counts().unresolved > 0" testID="tab-issue-count" class="mb-[1px] font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
+        </Pressable>
+      </View>
+      <Button variant="toolbar" iconOnly title="Open dashboard in browser" symbol="eye" class="h-[30px] w-[30px] text-[13.5px]" :style="theme().sidebarText" @click="openExternalUrl(profileDashboardUrl())" />
+      <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[13.5px]" :style="theme().sidebarText" @click="openSettings('connect')" />
+      <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
+      <Button testID="topbar-settings" variant="toolbar" iconOnly title="Settings" symbol="line.3.horizontal.circle" class="h-[30px] w-[30px] text-[15px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'interface')" />
+    </View>
+
+    <DesktopPane testID="workspace" :style="paneStyle()">
       <DesktopToolbar testID="workspace-toolbar" class="gap-[2px] pr-[7px]">
-        <View :if="!sidebarVisible()" class="w-[80px]" />
-        <Button :if="!sidebarVisible()" testID="show-sidebar" variant="toolbar" iconOnly title="Show sidebar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="sidebarVisible.set(true)" />
+        <View :if="lightsOverPage()" class="w-[70px]" />
+        <Button :if="!toolbarShown()" testID="show-sidebar" variant="toolbar" iconOnly title="Show toolbar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="showToolbar()" />
         <DesktopToolbarIcon :symbol="currentPage().icon" :style="theme().text" />
         <DesktopToolbarTitle testID="page-title" class="ml-[2px]" :style="theme().text" :text="currentPage().label" />
         <Pressable :if="activeSection() === 'hotspots'" testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center px-[6px] h-[22px] rounded-full" @click="cycleHeaderEditor()">
@@ -2502,8 +2685,9 @@ onMount(() => {
         </View>
       </DesktopPage>
     </DesktopPane>
+    <DesktopDismissLayer :if="prefs().behavior === 'hidden' && toolbarRevealed()" testID="toolbar-dismiss" @click="toolbarRevealed.set(false)" />
     <DesktopDismissLayer :if="switcherOpen()" testID="project-switcher-dismiss" @click="closeSwitcher()" />
-    <DesktopSidebarPopover :if="switcherOpen()" testID="project-switcher-panel" :style="theme().popover">
+    <View :if="switcherOpen()" testID="project-switcher-panel" class="absolute z-20 flex-col p-[8px] w-[220px] border rounded-[10px]" :style="switcherStyle()">
       <View class="flex-row gap-[6px] items-center px-[8px] h-[30px] border rounded-[8px]" :style="theme().card">
         <Icon symbol="magnifyingglass" class="h-[11px] w-[11px]" :style="theme().secondary" />
         <TextInput
@@ -2555,7 +2739,7 @@ onMount(() => {
         <Icon symbol="gearshape" class="h-[11px] w-[11px]" :style="theme().secondary" />
         <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Projects…'" />
       </Pressable>
-    </DesktopSidebarPopover>
+    </View>
   </DesktopLayout>
   <NativeLaunchSplash :splash="splash()" baseBgClass="bg-[#3e0e14]" :stageWidth="248" :wordmarkWidth="162" />
 </DesktopWindow>

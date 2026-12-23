@@ -149,9 +149,9 @@ export function openNativeSettingsWindow(appName: string, pane?: string): boolea
         title: `${appName} Settings`,
         titlebarStyle: 'transparent',
         trafficLights: [18, 18],
-        width: 900,
+        width: 800,
         height: 540,
-        minWidth: 800,
+        minWidth: 740,
         minHeight: 460,
         ...(pane ? { params: { pane } } : {}),
       })
