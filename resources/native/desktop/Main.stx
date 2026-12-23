@@ -1138,11 +1138,11 @@ const LAUNCH_ICON_END_X = (LAUNCH_STAGE_WIDTH - LAUNCH_ICON_SIZE) / 2 // 88px (d
 const LAUNCH_WORDMARK_START_X = 86
 const LAUNCH_WORDMARK_DRIFT_X = 76 // wordmark glides gently left while icon sweeps right over it
 const LAUNCH_GLYPHS = [
-  { char: 'B', color: '#fff7f7', cx: 15, tailStart: 0.62, tailEnd: 0.92 },
-  { char: 'u', color: '#fff7f7', cx: 41, tailStart: 0.62, tailEnd: 0.92 },
-  { char: 'g', color: '#fff7f7', cx: 67, tailStart: 0.60, tailEnd: 0.92 },
-  { char: 'H', color: '#ff7b82', cx: 98, tailStart: 0.56, tailEnd: 0.90 },
-  { char: 'Q', color: '#ff7b82', cx: 131, tailStart: 0.42, tailEnd: 0.84 },
+  { char: 'B', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 15 },
+  { char: 'u', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 41 },
+  { char: 'g', base: [255, 247, 247] as const, muted: [110, 48, 56] as const, cx: 67 },
+  { char: 'H', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, cx: 98 },
+  { char: 'Q', base: [255, 123, 130] as const, muted: [128, 38, 45] as const, cx: 131 },
 ] as const
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
@@ -1150,29 +1150,46 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t)
 }
 
+function mixHex(a: readonly [number, number, number], b: readonly [number, number, number], t: number): string {
+  const u = Math.max(0, Math.min(1, t))
+  const r = Math.round(a[0] + (b[0] - a[0]) * u)
+  const g = Math.round(a[1] + (b[1] - a[1]) * u)
+  const bl = Math.round(a[2] + (b[2] - a[2]) * u)
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${bl.toString(16).padStart(2, '0')}`
+}
+
 const launchIconLeft = derived(() => Math.round(LAUNCH_ICON_START_X + (LAUNCH_ICON_END_X - LAUNCH_ICON_START_X) * launchCollapse()))
 const launchWordmarkLeft = derived(() => Math.round(LAUNCH_WORDMARK_START_X - LAUNCH_WORDMARK_DRIFT_X * launchCollapse()))
-const launchGlyphOpacities = derived(() => {
+const launchGlyphStyles = derived(() => {
   const p = launchCollapse()
   if (p <= 0.001)
-    return LAUNCH_GLYPHS.map(() => 1)
+    return LAUNCH_GLYPHS.map(g => ({ color: mixHex(g.base, g.muted, 0), opacity: 1 }))
   if (p >= 0.999)
-    return LAUNCH_GLYPHS.map(() => 0)
+    return LAUNCH_GLYPHS.map(g => ({ color: mixHex(g.muted, g.base, 0), opacity: 0 }))
   const iconCenter = launchIconLeft() + LAUNCH_ICON_SIZE / 2
   const wordLeft = launchWordmarkLeft()
-  const wakeGlobalFade = 1 - smoothstep(0.54, 0.94, p)
-  const finalCutoff = 1 - smoothstep(0.86, 0.995, p)
+  const sweepRamp = smoothstep(0.0, 0.22, p)
+  const finalCutoff = 1 - smoothstep(0.80, 0.99, p)
+  const wakeGlobalFade = 1 - smoothstep(0.45, 0.88, p)
   return LAUNCH_GLYPHS.map((g) => {
     const letterX = wordLeft + g.cx
     const delta = letterX - iconCenter
-    // Subtle lingering wake behind the icon (left side) matching Polymarket's swept-over letters.
-    const behindOpacity = delta < 0
-      ? Math.max(0, 0.36 * (1 + delta / 68)) * wakeGlobalFade
-      : 1
-    // Soft right-edge dissolve so trailing letters fade smoothly as the icon glides across.
-    const tailOpacity = 1 - smoothstep(g.tailStart, g.tailEnd, p)
-    const raw = (delta < 0 ? behindOpacity : 1) * tailOpacity * finalCutoff
-    return Math.round(Math.max(0, Math.min(1, raw)) * 100) / 100
+    // Polymarket left-to-right gradient during the sweep:
+    // letters near/behind the icon are muted & dim; brightness and crispness ramp UP toward the right.
+    if (delta < 0) {
+      const wake = Math.max(0, 0.24 * (1 + delta / 56)) * wakeGlobalFade
+      return {
+        color: mixHex(g.base, g.muted, 0.85 * sweepRamp),
+        opacity: Math.round(Math.max(0, wake * finalCutoff) * 100) / 100,
+      }
+    }
+    const rightProgress = Math.max(0, Math.min(1, delta / 118))
+    const tintAmt = (1 - smoothstep(0.05, 0.92, rightProgress)) * sweepRamp
+    const gradOpacity = 1 - (1 - (0.28 + 0.72 * rightProgress)) * sweepRamp
+    return {
+      color: mixHex(g.base, g.muted, tintAmt * 0.78),
+      opacity: Math.round(Math.max(0, Math.min(1, gradOpacity * finalCutoff)) * 100) / 100,
+    }
   })
 })
 const launchWordmarkVisible = derived(() => launchCollapse() < 0.995)
@@ -1301,7 +1318,7 @@ onMount(() => {
           launchOpacity.set(frame.opacity)
           launchExit.set(frame.exit)
         })
-      }, { ready: readyPromise, holdFullMs: 1000, collapseMs: 920, minDurationMs: 2700, maxDurationMs: 3500 })
+      }, { ready: readyPromise, holdFullMs: 750, collapseMs: 660, minDurationMs: 2200, maxDurationMs: 3000 })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
@@ -2623,7 +2640,7 @@ onMount(() => {
           :for="(g, gi) in LAUNCH_GLYPHS"
           :key="g.char"
           class="font-bold text-[40px] tracking-[-1px]"
-          :style="{ color: g.color, opacity: launchGlyphOpacities()[gi] }"
+          :style="launchGlyphStyles()[gi]"
           :text="g.char"
         ></Text>
       </View>
