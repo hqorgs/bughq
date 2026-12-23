@@ -633,6 +633,35 @@ function pageCss(): string {
   .link-quiet { padding: 8px 6px; border: 0; background: none; color: var(--text-3); font: 500 13px/1 var(--sans, ui-sans-serif); cursor: pointer; }
   .link-quiet:hover { color: var(--text); }
 
+  /* App switcher: a details popover in place of the native select. */
+  .proj-menu { position: relative; }
+  .proj-menu > summary { list-style: none; }
+  .proj-menu > summary::-webkit-details-marker { display: none; }
+  .proj-trigger { display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 17rem; padding: 4px 10px 4px 5px; border-radius: 11px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; user-select: none; transition: border-color 0.15s ease, background-color 0.15s ease; }
+  .proj-trigger:hover, .proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+  .proj-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .proj-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-chev { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--text-3); }
+  .proj-tile { display: inline-grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 16%, var(--panel)); color: var(--accent); font-size: 13px; font-weight: 700; }
+  .proj-pop { position: absolute; left: 0; top: calc(100% + 8px); z-index: 40; width: min(20rem, calc(100vw - 2.5rem)); padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--panel); box-shadow: 0 18px 50px color-mix(in srgb, var(--text) 12%, transparent); transform-origin: top left; animation: proj-pop-in 0.14s ease-out; }
+  @keyframes proj-pop-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .proj-pop { animation: none; } }
+  .proj-pop-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 6px; color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+  .proj-count { font-family: var(--mono); letter-spacing: 0; }
+  .proj-list { display: flex; flex-direction: column; gap: 2px; max-height: min(22rem, 60dvh); margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+  .proj-opt { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: background-color 0.12s ease; }
+  .proj-opt:hover, .proj-opt:focus-visible { background: var(--panel-2); outline: none; }
+  .proj-opt.is-current { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .proj-opt.is-current .proj-tile { background: var(--accent); color: var(--accent-ink); }
+  .proj-opt-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .proj-opt-name { overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-opt-meta { overflow: hidden; color: var(--text-3); font-family: var(--mono); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .proj-check { flex: none; width: 16px; height: 16px; margin-left: auto; color: var(--accent); }
+  .proj-pop-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .proj-pop-foot a { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; }
+  .proj-pop-foot a:hover { background: var(--panel-2); color: var(--text); }
+  .proj-pop-foot i { width: 15px; height: 15px; }
+
   .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
   .page-title { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
   .page-sub { margin: 6px 0 0; color: var(--text-2); font-size: 15px; }
@@ -1067,7 +1096,12 @@ summary::-webkit-details-marker { display: none; }
   .dashboard-appbar .app-brand span { display: none; }
   .dashboard-appbar .app-divider { display: none; }
   .dashboard-project-switcher { min-width: 0; }
-  .dashboard-project-switcher select { width: 100%; min-width: 0; }
+  /* The menu hangs from the whole bar on phones, inset like the page, so it
+     never runs off the right edge from the switcher's narrow column. */
+  .dashboard-appbar { position: relative; }
+  .dashboard-appbar .proj-menu { position: static; }
+  .dashboard-appbar .proj-trigger { max-width: none; }
+  .dashboard-appbar .proj-pop { left: 20px; right: 20px; width: auto; }
   .dashboard-utilities { grid-column: 3; grid-row: 1; margin-left: 0; }
   .dashboard-appbar .app-nav { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; }
   .dashboard-appbar .link-quiet { display: none; }
@@ -1117,7 +1151,7 @@ summary::-webkit-details-marker { display: none; }
   padding: 0 0.72rem;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: var(--surface);
+  background: var(--panel);
   color: var(--text-2);
   font: 600 0.8125rem/1 var(--sans, ui-sans-serif);
   text-decoration: none;
@@ -1149,6 +1183,8 @@ summary:focus-visible {
 .date-menu { position: relative; }
 .date-menu > summary { list-style: none; }
 .date-menu > summary::-webkit-details-marker { display: none; }
+/* --panel, not --surface: --surface is defined only on marketing pages, so
+   this popover used to paint with no background at all. */
 .date-popover {
   position: absolute;
   right: 0;
@@ -1158,7 +1194,7 @@ summary:focus-visible {
   padding: 0.75rem;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--panel);
   box-shadow: 0 18px 50px color-mix(in srgb, var(--text) 10%, transparent);
 }
 /* Period picker: presets down the left, two months on the right. The range is
