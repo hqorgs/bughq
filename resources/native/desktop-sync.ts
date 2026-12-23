@@ -195,11 +195,9 @@ export function onDesktopMessage(handler: (message: Record<string, any>, from: s
 
 export async function getLaunchAtLogin(): Promise<boolean> {
   try {
-    const desktop = craftHandle()?.desktop
-    if (typeof desktop?.getLaunchAtLogin === 'function') {
-      const res = await desktop.getLaunchAtLogin()
-      return Boolean(res === true || res?.enabled === true)
-    }
+    const login = craftHandle()?.desktop?.launchAtLogin
+    if (typeof login?.get === 'function')
+      return (await login.get())?.enabled === true
   }
   catch {}
   return false
@@ -207,11 +205,9 @@ export async function getLaunchAtLogin(): Promise<boolean> {
 
 export async function setLaunchAtLogin(enabled: boolean): Promise<boolean> {
   try {
-    const desktop = craftHandle()?.desktop
-    if (typeof desktop?.setLaunchAtLogin === 'function') {
-      const res = await desktop.setLaunchAtLogin(enabled)
-      return Boolean(res === true || res?.enabled === true)
-    }
+    const login = craftHandle()?.desktop?.launchAtLogin
+    if (typeof login?.set === 'function')
+      return (await login.set(enabled))?.enabled === true
   }
   catch {}
   return false
