@@ -297,9 +297,20 @@ async function attachEventFacets(): Promise<void> {
       // only worth saying once there is an earlier release it could have
       // predated.
       newInRelease: Boolean(releasesSeen > 1 && release && latestRelease && release === latestRelease && Number(f?.release_count ?? 0) === 1),
+      spark: [],
     }
   })
+
+  // The row's last-24-hours sparkline. Same bounded id list, same index.
+  const sparks = await hourlySparks(ids, 22)
+  issues = issues.map(issue => ({ ...issue, spark: sparks.get(String(issue.id)) ?? [] }))
 }
+
+// Trend bars, sparklines and the attention picks: app/Support/dashboard-trends.
+const { EMPTY_TREND, hourlySparks, loadTrendsAndAttention, loadViewer, sparkSpans } = await import('../../app/Support/dashboard-trends')
+let trend = EMPTY_TREND
+let attention: DashboardAttention[] = []
+
 let live = false
 let pager = { from: 0, to: 0, total: 0, page: 1, pages: 1, hasPrev: false, hasNext: false, prevHref: '', nextHref: '' }
 
@@ -437,6 +448,15 @@ async function loadData() {
   ))?.[0]
   counts = { total: Number(c?.total ?? 0), unresolved: Number(c?.unresolved ?? 0), events: Number(c?.events ?? 0) }
   live = true
+
+  // Last, and on its own: these only decorate the page, so a failure here must
+  // not take the issue list down with it.
+  try {
+    ({ trend, attention } = await loadTrendsAndAttention(projectId))
+  }
+  catch {
+    attention = []
+  }
 }
 
 try {
@@ -475,11 +495,44 @@ function fromNow(iso: string | null): string {
   return Math.floor(s / 86400) + 'd ago'
 }
 
-const stats = [
-  { label: 'Open issues', value: counts.unresolved.toLocaleString() },
-  { label: 'Total issues', value: counts.total.toLocaleString() },
-  { label: 'Events captured', value: counts.events.toLocaleString() },
+// The figures follow the range tabs; the bars under them are always the last
+// 14 days (see `trend`), and each caption names its own window.
+const stats: DashboardStat[] = [
+  {
+    label: 'Open issues',
+    value: counts.unresolved.toLocaleString(),
+    sub: trend.new24 ? `${trend.new24.toLocaleString()} new in the last 24 hours` : 'Nothing new in the last 24 hours',
+    bars: trend.newPerDay,
+  },
+  {
+    label: 'Events captured',
+    value: counts.events.toLocaleString(),
+    sub: `${trend.events24.toLocaleString()} in the last 24 hours`,
+    bars: trend.eventsPerDay,
+  },
+  {
+    label: 'Users affected',
+    value: trend.users14.toLocaleString(),
+    sub: 'Distinct users, last 14 days',
+    bars: trend.usersPerDay,
+  },
+  {
+    label: 'Total issues',
+    value: counts.total.toLocaleString(),
+    sub: rangeLabel === 'All time' ? 'All time' : `Seen in ${rangeLabel}`,
+    bars: [],
+  },
 ]
+
+// Name, initials and photo for the account button: app/Support/dashboard-trends.
+const { viewerLabel, viewerInitials, viewerAvatar } = user ? await loadViewer(Number(user.id), String(user.email || '')) : { viewerLabel: 'Account', viewerInitials: 'A', viewerAvatar: '' }
+
+// The line under the page heading. Words, not digits, for the attention count:
+// it is never more than three.
+const ATTENTION_WORDS = ['', 'One needs you today.', 'Two need you today.', 'Three need you today.']
+const headline = `${counts.unresolved.toLocaleString()} unresolved in ${String(activeProject?.name || 'this app')}.${attention.length ? ` ${ATTENTION_WORDS[attention.length]}` : ''}`
+
+
 
 // The banner rows are server-rendered one per invite, and each one hides itself
 // against `dismissed`. The empty state only needs to know whether every row was
@@ -524,8 +577,31 @@ const issueSummaries: Record<string, { id: string, title: string, culprit: strin
     lastSeen: i.last_seen ? String(i.last_seen) : null,
   }]),
 )
+// The attention cards' issues, for the AI fix prompt. Kept apart from
+// issueSummaries so the digest still copies exactly the list on screen.
+const attentionSummaries: typeof issueSummaries = Object.fromEntries(
+  attention.map(a => [a.id, {
+    id: a.id,
+    title: a.title,
+    culprit: a.culprit,
+    errorType: a.errorType,
+    level: a.level,
+    status: 'unresolved',
+    count: a.count,
+    lastSeen: a.lastSeen,
+  }]),
+)
 const activeProjectName = String(activeProject?.name || activeProject?.id || 'BugHQ')
-defineClientPayload({ issueStatuses, issueSummaries, pendingInviteCount, statusFilter, activeProjectName })
+// The template asks signedIn() rather than testing `user` itself. Every
+// template expression is type-checked in one module body, and narrowing a
+// variable walks back through every branch before it; with this page's
+// template that walk passed TypeScript's limit (TS2563). A function call is
+// not narrowed, so it costs nothing however long the page grows.
+function signedIn(): boolean {
+  return user != null
+}
+const viewerEmail: string = String(user?.email || 'Account settings')
+defineClientPayload({ issueStatuses, issueSummaries, attentionSummaries, pendingInviteCount, statusFilter, activeProjectName })
 </script>
 
 <script client>
@@ -680,6 +756,14 @@ function hasQuickFilters(): boolean {
   return levelFilter() !== 'all' || quickSearch().trim().length > 0
 }
 
+// An attention card goes once its issue leaves Unresolved from anywhere on the
+// page, and comes back when Undo returns it there. Not rowHidden: the list's
+// level and text filters are about the list.
+function cardHidden(id: string): boolean {
+  const to = triaged()[id]
+  return !!to && to !== 'unresolved'
+}
+
 function rowHidden(id: string): boolean {
   const to = triaged()[id]
   if (to) {
@@ -704,7 +788,7 @@ function rowHidden(id: string): boolean {
 }
 
 async function copyRowAiPrompt(id: string): Promise<void> {
-  const summary = issueSummaries[id]
+  const summary = issueSummaries[id] || attentionSummaries[id]
   if (!summary)
     return
   const prompt = [
@@ -883,57 +967,14 @@ fetch('/api/me', { credentials: 'same-origin' })
      spills the remainder onto the page — which is exactly what the first
      attempt at this comment did. Describe the delimiters; never type them. --}}
 
-<div class="pb-10 pt-5 px-5 md:px-10 min-h-[100dvh]">
-  <div class="mx-auto max-w-5xl">
-    @if (user)
-      <nav class="flex gap-2 items-center justify-end mb-6" aria-label="Account">
-        <StxLink to="/account" class="chrome-account chrome-btn" aria-label="Account settings" title="{{ user.email || 'Account settings' }}">
-          <span class="inline-flex items-center justify-center shrink-0 h-7 w-7 font-semibold text-xs text-accent bg-accent-soft rounded-full" aria-hidden="true">{{ (user.email || 'A').slice(0, 1).toUpperCase() }}</span>
-          Account
-        </StxLink>
-        <button type="button" @click="signOut" class="chrome-btn chrome-logout">Log out</button>
-      </nav>
-    @endif
-
-    @if (!user)
-      <div id="auth-pending" class="py-24 text-center text-sm text-subtle">Loading…</div>
-    @endif
-
-    @if (user && needsOnboarding)
-      <div class="py-24 text-center text-sm text-subtle">Setting up your workspace…</div>
-      <script>
-        // A pre-paint bounce into onboarding. navigate() is not in scope: a plain
-        // <script> receives no auto-imports, and this has to beat first paint.
-        // stx-strict-ignore-next-line window.location location.replace()
-        window.location.replace('/projects/new')
-      </script>
-    @endif
-
-    @if (user && !needsOnboarding)
-    <script type="module" src="/launch-intro.js" data-dashboard-launch async></script>
-
-    @if (pendingInvites.length)
-      {{-- Each row's token is interpolated into its own directives, so there is
-           no delegated listener walking up from the click target and no
-           classList sniffing to work out which button was hit. --}}
-      <div class="mb-7">
-        @foreach (pendingInvites as inv)
-          <div class="flex flex-wrap gap-3 items-center mb-2.5 px-5 py-3.5 !bg-[color-mix(in_srgb,var(--accent)_6%,var(--panel))] !border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] panel" @if="!dismissed().includes('{{ inv.token }}')">
-            <span class="text-sm">🎉 You've been invited to <span class="font-semibold">{{ inv.project_name }}</span>.</span>
-            <div class="flex gap-2 items-center ml-auto">
-              <Button variant="ghost" @click="joinInvite('{{ inv.token }}')" :loading="joining() === '{{ inv.token }}'" className="btn-join">Join</Button>
-              <button @click="dismissInvite('{{ inv.token }}')" class="px-3 py-1.5 text-sm text-subtle border border-line pill" title="Hide for now">Dismiss</button>
-            </div>
-          </div>
-        @endforeach
-      </div>
-    @endif
-
-    @if (projectId)
-    <header class="flex flex-wrap gap-5 items-end justify-between mb-10">
-      <div class="gap-3 items-center dashboard-appbar md:flex">
-        <StxLink to="/projects" class="wordmark-link"><h1 class="leading-none inline-flex gap-2 items-center whitespace-nowrap text-2xl md:text-[28px] wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="shrink-0">BugHQ</h1></StxLink>
-        <div class="dashboard-project-switcher">
+<div class="flex flex-col min-h-[100dvh]">
+    @if (signedIn())
+    <header class="app-topbar">
+      <div class="app-topbar-inner dashboard-appbar">
+        <StxLink to="/projects" class="app-brand wordmark-link" aria-label="BugHQ, all apps"><img src="/brand-mark.svg" width="28" height="28" alt="" class="shrink-0"><span>BugHQ</span></StxLink>
+        @if (projectId)
+          <span class="app-divider" aria-hidden="true"></span>
+          <div class="dashboard-project-switcher">
           @if (projects.length > 1)
             {{-- data-target is a precomputed string, not a call. Written as an
                  inline pageUrl(...) invocation the braces of its object argument
@@ -956,13 +997,12 @@ fetch('/api/me', { credentials: 'same-origin' })
             <span class="text-muted text-sm mono">{{ activeProject?.name }}{{ activeProject?.is_active === false ? ' (archived)' : '' }}</span>
           @endif
         </div>
-        <StxLink to="/projects" class="px-3 py-1.5 font-medium text-muted text-sm border border-line dashboard-all-apps dashboard-app-action pill">All apps</StxLink>
-        <StxLink to="/projects/new" class="px-3 py-1.5 font-medium text-muted text-sm border border-line dashboard-app-action dashboard-new-app pill">+ New app</StxLink>
-        <div class="flex gap-3 items-center dashboard-utilities">
-          <button class="icon-btn theme-btn" :data-t="theme()" @click="toggleTheme" title="Toggle theme" aria-label="Toggle theme">
-            <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-            <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
-          </button>
+        @endif
+        @if (projectId)
+          <nav class="app-nav" aria-label="App">
+            <StxLink to="/dashboard" class="is-current">Issues</StxLink>
+            <StxLink to="/projects">All apps</StxLink>
+            <StxLink to="/projects/new">New app</StxLink>
           {{-- Owners only. Everything on /settings is an owner action — rotate
                the key, invite, delete, wire up alerts — and the page scopes its
                project list to owner_id, so a member who followed this gear owned
@@ -974,12 +1014,73 @@ fetch('/api/me', { credentials: 'same-origin' })
                derived value and TypeScript cannot narrow through it. Same
                shape as the activeProject?.name beside it. Behaviour is
                unchanged -- undefined !== false is still true. --}}
-          @if (activeProject?.is_owner !== false)
-          <StxLink to="/settings" class="icon-btn" title="Settings" aria-label="Settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            @if (activeProject?.is_owner !== false)
+              <StxLink to="/settings">Settings</StxLink>
+            @endif
+          </nav>
+        @endif
+        <div class="app-tools dashboard-utilities">
+            <button class="icon-btn theme-btn" :data-t="theme()" @click="toggleTheme" title="Toggle theme" aria-label="Toggle theme">
+            <svg class="ic-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+            <svg class="ic-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <StxLink to="/account" class="account-pill" aria-label="Account settings" title="{{ viewerEmail }}">
+            <span class="user-avatar" aria-hidden="true">
+              @if (viewerAvatar)
+                <img src="{{ viewerAvatar }}" alt="" width="30" height="30" referrerpolicy="no-referrer">
+              @else
+                {{ viewerInitials }}
+              @endif
+            </span>
+            <span class="account-name">{{ viewerLabel }}</span>
           </StxLink>
-          @endif
+          <button type="button" @click="signOut" class="link-quiet">Log out</button>
         </div>
+      </div>
+    </header>
+    @endif
+
+  <div class="flex-1 pb-12 pt-8 px-5 md:px-10">
+  <div class="mx-auto max-w-6xl">
+    @if (!signedIn())
+      <div id="auth-pending" class="py-24 text-center text-sm text-subtle">Loading…</div>
+    @endif
+
+    @if (signedIn() && needsOnboarding)
+      <div class="py-24 text-center text-sm text-subtle">Setting up your workspace…</div>
+      <script>
+        // A pre-paint bounce into onboarding. navigate() is not in scope: a plain
+        // <script> receives no auto-imports, and this has to beat first paint.
+        // stx-strict-ignore-next-line window.location location.replace()
+        window.location.replace('/projects/new')
+      </script>
+    @endif
+
+    @if (signedIn() && !needsOnboarding)
+    <script type="module" src="/launch-intro.js" data-dashboard-launch async></script>
+
+    @if (pendingInvites.length)
+      {{-- Each row's token is interpolated into its own directives, so there is
+           no delegated listener walking up from the click target and no
+           classList sniffing to work out which button was hit. --}}
+      <div class="mb-7">
+        @foreach (pendingInvites as inv)
+          <div class="flex flex-wrap gap-3 items-center mb-2.5 px-5 py-3.5 !bg-[color-mix(in_srgb,var(--accent)_6%,var(--panel))] !border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] panel" @if="!dismissed().includes('{{ inv.token }}')">
+            <span class="text-sm">🎉 You've been invited to <span class="font-semibold">{{ inv.project_name }}</span>.</span>
+            <div class="flex gap-2 items-center ml-auto">
+              <Button variant="ghost" @click="joinInvite('{{ inv.token }}')" :loading="joining() === '{{ inv.token }}'" className="btn-join">Join</Button>
+              <button @click="dismissInvite('{{ inv.token }}')" class="px-3 py-1.5 text-sm text-subtle border border-line pill" title="Hide for now">Dismiss</button>
+            </div>
+          </div>
+        @endforeach
+      </div>
+    @endif
+
+    @if (projectId)
+    <header class="page-head">
+      <div>
+        <h1 class="page-title">Issues</h1>
+        <p class="page-sub">{{ headline }}</p>
       </div>
       {{-- StxLink, not a plain anchor. interceptAllLinks is false, so an
            unmarked anchor is a full document load — these tabs and the pager
@@ -987,25 +1088,24 @@ fetch('/api/me', { credentials: 'same-origin' })
            the one interaction on this page you use repeatedly. They are in-app
            navigations to /dashboard, and they live inside <main>, so the swap
            re-renders them with their own active state. --}}
-      <nav class="flex flex-wrap gap-1.5 items-center">
-        @foreach (statusTabs as f)
-          <StxLink to="{{ f.href }}"
-             class="px-3.5 py-1.5 font-medium text-sm border pill"
-             style="{{ f.key === statusFilter ? 'color: var(--accent-ink); background: var(--accent); border-color: var(--accent)' : 'color: var(--text-2); border-color: var(--border)' }}">{{ f.label }}</StxLink>
-        @endforeach
-        <span class="shrink-0 mx-1.5 h-4 w-px bg-line" aria-hidden="true"></span>
-        @foreach (rangeTabs as r)
-          <StxLink to="{{ r.href }}"
-             class="px-3 py-1.5 font-medium text-xs border mono pill"
-             style="{{ !isCustom && r.key === rangeFilter ? 'color: var(--accent); border-color: var(--accent)' : 'color: var(--text-3); border-color: var(--border)' }}">{{ r.label }}</StxLink>
-        @endforeach
+      <div class="page-controls">
+        <nav class="seg-tabs" aria-label="Status">
+          @foreach (statusTabs as f)
+            <StxLink to="{{ f.href }}" class="{{ f.key === statusFilter ? 'is-current' : '' }}">{{ f.label }}</StxLink>
+          @endforeach
+        </nav>
+        <nav class="seg-sm seg-tabs" aria-label="Last seen">
+          @foreach (rangeTabs as r)
+            <StxLink to="{{ r.href }}" class="{{ !isCustom && r.key === rangeFilter ? 'is-current' : '' }}">{{ r.label }}</StxLink>
+          @endforeach
+        </nav>
         <DateRangePicker :summary="rangeLabel" :active="isCustom" />
         @if (issues.length > 0)
           <button type="button" @click="copyDashboardDigest" aria-label="Copy issues digest"
              class="px-3 py-1.5 font-medium text-muted text-xs border border-line mono pill"
              :text="digestCopied() ? 'Digest Copied' : 'Copy Digest'"></button>
         @endif
-      </nav>
+      </div>
     </header>
 
     @if (!live)
@@ -1014,12 +1114,56 @@ fetch('/api/me', { credentials: 'same-origin' })
       </div>
     @endif
 
-    <!-- Stats: hairline-separated, mono numerics, no heavy card chrome -->
-    <div class="grid grid-cols-3 mb-8 border-line divide-x dashboard-stats panel reveal">
+    {{-- Only when something qualifies: a fatal that fired today, an issue first
+         seen today, or one running at three times its week. An empty strip
+         would teach people to scroll past the place they most need to look. --}}
+    @if (attention.length)
+      <section class="attn" aria-labelledby="attn-heading">
+        <div class="attn-head">
+          <h2 id="attn-heading">Needs attention</h2>
+          <span>Fatal today, new today, or spiking against its week</span>
+        </div>
+        <div class="attn-grid">
+          @foreach (attention as a)
+            <article class="attn-card attn-{{ a.tone }}" @if="!cardHidden('{{ a.id }}')">
+              <div class="attn-meta">
+                <span class="attn-chip">{{ a.reason }}</span>
+                <span class="ml-auto">{{ a.seen }}</span>
+              </div>
+              <StxLink to="/issue/{{ a.id }}" class="attn-title">{{ a.title }}</StxLink>
+              <span class="attn-file">{{ a.culprit }}</span>
+              <div class="spark" aria-hidden="true">
+                {!! sparkSpans(a.spark) !!}
+              </div>
+              <div class="attn-foot">
+                <span class="count">{{ a.countLabel }}</span>
+                <button type="button" class="act act-ai" aria-label="AI Fix: copy prompt" @click="copyRowAiPrompt('{{ a.id }}')">
+                  <i class="i-hugeicons-sparkles" aria-hidden="true"></i>
+                  <span aria-live="polite" :text="copiedAiId() === '{{ a.id }}' ? 'Copied' : 'AI Fix'">AI Fix</span>
+                </button>
+                <button type="button" class="act act-resolve" aria-label="Resolve" data-tip="Resolve until it recurs" :disabled="triaging() === '{{ a.id }}'" @click="triage('{{ a.id }}', 'resolved')">
+                  <i class="i-hugeicons-tick-02" aria-hidden="true"></i>
+                </button>
+              </div>
+            </article>
+          @endforeach
+        </div>
+      </section>
+    @endif
+
+    <div class="dashboard-stats reveal stat-grid">
       @foreach (stats as s)
-        <div class="px-5 py-5 border-line">
-          <div class="mb-2 font-medium text-subtle text-xs tracking-wider uppercase">{{ s.label }}</div>
-          <div class="font-semibold text-3xl tracking-tight mono">{{ s.value }}</div>
+        <div class="stat-card">
+          <div class="stat-name">{{ s.label }}</div>
+          <div class="stat-row">
+            <div class="stat-value">{{ s.value }}</div>
+            @if (s.bars.length)
+              <div class="spark spark-stat" aria-hidden="true" title="Last 14 days">
+                {!! sparkSpans(s.bars) !!}
+              </div>
+            @endif
+          </div>
+          <div class="stat-sub">{{ s.sub }}</div>
         </div>
       @endforeach
     </div>
@@ -1068,6 +1212,7 @@ fetch('/api/me', { credentials: 'same-origin' })
              numbers are labelled rather than left to be guessed at. The count
              was previously an unlabelled figure floating between the culprit
              and the timestamp. --}}
+        <span class="col-head spark-heading">Last 24h</span>
         <span class="col-head w-16 text-right events-heading">Events</span>
         <span class="hidden sm:block col-head w-14 text-right">Users</span>
         <span class="hidden sm:block col-head w-20 text-right">Last seen</span>
@@ -1130,6 +1275,9 @@ fetch('/api/me', { credentials: 'same-origin' })
                auto-width block with users stacked under the count, so the
                numbers sat at a different x on every row and any row with a user
                count was taller than its neighbours. --}}
+          <div class="spark spark-row" data-level="{{ issue.level }}" aria-hidden="true" title="Last 24 hours">
+            {!! sparkSpans(issue.spark) !!}
+          </div>
           <div class="flex gap-1.5 items-center shrink-0 event-count" title="{{ Number(issue.count).toLocaleString() }} {{ issue.count === 1 ? 'occurrence' : 'occurrences' }}">
             <svg class="col-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
             <span class="font-semibold tabular-nums mono">{{ Number(issue.count).toLocaleString() }}</span>
@@ -1346,10 +1494,13 @@ fetch('/api/me', { credentials: 'same-origin' })
 
     @endif
 
-    <footer class="mt-12 text-center text-subtle text-xs">
-      Error tracking on Stacks and Postgres. <span class="mono">bughq.org</span>
-    </footer>
+  </div>
+  </div>
 
+  {{-- The same footer as the marketing site, so a signed-in visitor is never
+       more than one click from docs, pricing or the status of the product. --}}
+  <div class="app-footer-wrap">
+    @include('SiteFooter')
   </div>
 </div>
 

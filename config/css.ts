@@ -604,6 +604,90 @@ a.cell:hover .cell-more { color: var(--accent); gap: 0.55rem; }
 
 function pageCss(): string {
   return [
+    // The dashboard's top bar, attention strip, stat cards and sparklines.
+    // Named rules rather than utilities for the reason inline-style-safelist
+    // gives: this markup sits behind `@if (user)`, and a utility that only
+    // appears there is not reliably generated. Tokens only, so both themes
+    // follow from the palette.
+    `
+  .app-topbar { border-bottom: 1px solid var(--border); background: var(--bg); }
+  /* One column for the bar, the page and the footer: the page is max-w-6xl
+     (72rem) inside px-5 / md:px-10, so each frame is 72rem plus that padding. */
+  .app-topbar-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; max-width: calc(72rem + 40px); margin: 0 auto; padding: 12px 20px; }
+  .app-footer-wrap .site-footer { width: auto; max-width: calc(72rem + 40px); padding: 2.5rem 20px; }
+  @media (min-width: 768px) {
+    .app-topbar-inner { max-width: calc(72rem + 80px); padding: 12px 40px; }
+    .app-footer-wrap .site-footer { max-width: calc(72rem + 80px); padding: 2.5rem 40px; }
+  }
+  .app-brand { display: inline-flex; align-items: center; gap: 10px; color: var(--text); font-weight: 700; font-size: 19px; letter-spacing: -0.02em; text-decoration: none; }
+  .app-divider { width: 1px; height: 22px; background: var(--border); }
+  .app-nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .app-nav a { padding: 8px 12px; border-radius: 9px; color: var(--text-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 0.15s ease, background-color 0.15s ease; }
+  .app-nav a:hover { color: var(--text); background: var(--panel-2); }
+  .app-nav a.is-current { color: var(--text); background: var(--panel-2); }
+  .app-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .account-pill { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px 4px 4px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 13px; font-weight: 500; text-decoration: none; transition: border-color 0.15s ease; }
+  .account-pill:hover { border-color: var(--accent); }
+  .user-avatar { display: inline-grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 999px; overflow: hidden; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; }
+  .user-avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .link-quiet { padding: 8px 6px; border: 0; background: none; color: var(--text-3); font: 500 13px/1 var(--sans, ui-sans-serif); cursor: pointer; }
+  .link-quiet:hover { color: var(--text); }
+
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
+  .page-title { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; }
+  .page-sub { margin: 6px 0 0; color: var(--text-2); font-size: 15px; }
+  .page-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .seg-tabs { display: inline-flex; flex-wrap: wrap; padding: 3px; gap: 2px; border-radius: 12px; border: 1px solid var(--border); background: var(--panel); }
+  /* Selected state is a class: StxLink passes class and style through but
+     drops aria-current. */
+  .seg-tabs a { padding: 7px 12px; border-radius: 9px; color: var(--text-2); font-size: 13px; font-weight: 500; text-decoration: none; transition: color 0.15s ease, background-color 0.15s ease; }
+  .seg-tabs a:hover { color: var(--text); }
+  .seg-tabs a.is-current { background: var(--accent); color: var(--accent-ink); }
+  .seg-tabs.seg-sm a { padding: 6px 10px; font-family: var(--mono); font-size: 12px; }
+
+  .attn { margin-bottom: 28px; }
+  .attn-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-bottom: 12px; }
+  .attn-head h2 { margin: 0; color: var(--text-2); font-size: 14px; font-weight: 600; }
+  .attn-head span { color: var(--text-3); font-size: 12px; }
+  .attn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+  .attn-card { --tone: var(--accent); display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); }
+  .attn-fatal { --tone: var(--warn); }
+  .attn-new { --tone: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+  .attn-spike { --tone: color-mix(in srgb, #f59e0b 58%, var(--text)); }
+  .attn-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-3); }
+  .attn-chip { padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--tone) 16%, transparent); color: var(--tone); font-weight: 600; }
+  .attn-title { color: var(--text); font-size: 16px; font-weight: 600; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere; }
+  .attn-title:hover { color: var(--accent); }
+  .attn-file { overflow: hidden; color: var(--text-3); font-family: var(--mono); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .attn-foot { display: flex; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--border-2); }
+  .attn-foot .count { margin-right: auto; color: var(--text-2); font-family: var(--mono); font-size: 13px; }
+
+  .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 28px; }
+  .stat-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 18px 20px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); }
+  .stat-name { color: var(--text-2); font-size: 13px; font-weight: 500; }
+  .stat-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; min-height: 36px; }
+  .stat-value { font-family: var(--mono); font-size: 30px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; overflow-wrap: anywhere; }
+  .stat-sub { color: var(--text-3); font-size: 12px; }
+
+  .spark { --tone: var(--accent); display: flex; align-items: flex-end; gap: 2px; height: 32px; }
+  .spark span { flex: 1 1 0; min-width: 2px; border-radius: 2px; background: var(--tone); }
+  .spark span.zero { background: var(--border); }
+  .spark-stat { flex: none; width: 112px; height: 30px; gap: 3px; }
+  .spark-stat span { background: color-mix(in srgb, var(--accent) 55%, var(--panel)); }
+  .spark-row { flex: none; width: 96px; height: 24px; }
+  .spark-row[data-level="fatal"] { --tone: var(--warn); }
+  .spark-row[data-level="warning"] { --tone: color-mix(in srgb, #f59e0b 58%, var(--text)); }
+  .spark-row[data-level="error"] { --tone: color-mix(in srgb, var(--accent) 80%, var(--text)); }
+  .issue-columns .spark-heading { flex: none; width: 96px; }
+  @media (max-width: 839px) {
+    .spark-row, .issue-columns .spark-heading { display: none; }
+  }
+  @media (max-width: 639px) {
+    .page-title { font-size: 26px; }
+    .account-pill .account-name { display: none; }
+    .account-pill { padding-right: 4px; }
+  }
+    `,
     // The /compare/* tables, which declared this identically in eight pages.
     //
     // Only `.cmp-note` lives here. The column highlight is a `cmp-hl` shortcut
@@ -773,6 +857,14 @@ function pageCss(): string {
     gap: 2rem 2.5rem;
     padding: 1rem 0 2.25rem;
   }
+  /* Its frame, unscoped so the same footer works under the app shell too,
+     where the marketing block's .shell, .footer and .brand do not reach. */
+  .site-footer { width: min(1180px, calc(100% - 48px)); margin: 0 auto; padding: 2.5rem 0; }
+  .site-footer-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding-top: 1.5rem; border-top: 1px solid var(--border); color: var(--text-3); font-size: 0.88rem; }
+  .site-footer-brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--text); font-weight: 700; font-size: 1.12rem; letter-spacing: -0.02em; text-decoration: none; }
+  .site-footer-stacks { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+  .site-footer-stacks:hover { color: var(--accent); }
+  .app-footer-wrap { margin-top: 2rem; border-top: 1px solid var(--border); }
   .footer-col { display: flex; flex-direction: column; gap: 0.6rem; }
   .footer-col h2 {
     margin: 0 0 0.35rem; font-family: var(--mono); font-size: 0.7rem;
@@ -972,25 +1064,19 @@ summary::-webkit-details-marker { display: none; }
     align-items: center;
     width: 100%;
   }
+  .dashboard-appbar .app-brand span { display: none; }
+  .dashboard-appbar .app-divider { display: none; }
   .dashboard-project-switcher { min-width: 0; }
   .dashboard-project-switcher select { width: 100%; min-width: 0; }
-  .dashboard-utilities { grid-column: 3; grid-row: 1; }
-  .dashboard-app-action {
-    display: flex;
-    justify-content: center;
-    min-height: 40px;
-  }
-  .dashboard-all-apps { grid-column: 1 / 3; grid-row: 2; }
-  .dashboard-new-app { grid-column: 3; grid-row: 2; }
+  .dashboard-utilities { grid-column: 3; grid-row: 1; margin-left: 0; }
+  .dashboard-appbar .app-nav { grid-column: 1 / -1; grid-row: 2; flex-wrap: nowrap; overflow-x: auto; }
+  .dashboard-appbar .link-quiet { display: none; }
 
-  /* Two compact summary tiles followed by one full-width total keeps large
-     event counts legible instead of squeezing them into a narrow column. */
-  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .dashboard-stats > :nth-child(3) {
-    grid-column: 1 / -1;
-    border-top: 1px solid var(--border);
-    border-left-width: 0;
-  }
+  /* Two cards a row. The trend bars give way so large counts keep the width. */
+  .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dashboard-stats .stat-card { padding: 14px; }
+  .dashboard-stats .stat-value { font-size: 24px; }
+  .dashboard-stats .spark-stat { display: none; }
 
   /* Issue metadata and triage move below the title on phones. The title owns
      the full content width and every action remains easy to tap. */
