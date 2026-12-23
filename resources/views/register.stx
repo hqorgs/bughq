@@ -1,5 +1,5 @@
 <script server>
-import { connectReturn } from '@stacksjs/hq/connect-return'
+import { authReturnPath } from '../functions/return-path'
 
 // Show a provider's sign-in button only when it's actually configured, so the
 // buttons stay hidden until credentials are set (then reappear automatically —
@@ -21,8 +21,8 @@ const anyOauth = githubEnabled || googleEnabled
 let inviteEmail = ''
 let isInvite = false
 // Somebody sent here from the `buddy hq:connect` approve page who already has an
-// account is handed on to sign-in with the same return; `connectReturn` answers
-// that page and nothing else, so no other destination is ever passed on.
+// account is handed on to sign-in with the same return; `authReturnPath` answers
+// that page or one of this app's signed-in pages, and nothing else, so no other destination is ever passed on.
 let returnTo = ''
 try {
   const u = typeof requestContext !== 'undefined' && requestContext.url ? requestContext.url() : ''
@@ -30,7 +30,7 @@ try {
     const q = new URL(u).searchParams
     inviteEmail = q.get('email') || ''
     isInvite = !!q.get('invite')
-    returnTo = connectReturn(q.get('next'))
+    returnTo = authReturnPath(q.get('next'))
   }
 }
 catch {
@@ -38,13 +38,23 @@ catch {
   isInvite = false
   returnTo = ''
 }
+
+// Already signed in: a 302 to where they were going, or the dashboard, before
+// any of the form is sent. The guarded pages do the same the other way round.
+{
+  const { pageViewer } = await import('../../app/Support/page-guard')
+  if (await pageViewer(typeof requestContext !== 'undefined' ? requestContext : undefined)) {
+    setResponseStatus(302)
+    setResponseHeader('Location', returnTo || '/dashboard')
+  }
+}
 const signInHref = returnTo ? `/login?next=${encodeURIComponent(returnTo)}` : '/login'
 
 useHead({ title: 'Create your account - bughq' })
 </script>
 
 <script client>
-import { connectReturn } from '@stacksjs/hq/connect-return'
+import { authReturnPath } from '../functions/return-path'
 import { answerMessage } from '../functions/auth-answer'
 import { createHoneypot } from '../functions/honeypot'
 
@@ -161,7 +171,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
     const invited = new URLSearchParams(typeof location !== 'undefined' ? location.search : '').get('invite')
     // Somebody who came from a terminal's connect link goes back to it: approving
     // it is what creates their first app.
-    navigate(connectReturn(route.query.next) || (invited ? '/dashboard' : '/projects/new'))
+    navigate(authReturnPath(route.query.next) || (invited ? '/dashboard' : '/projects/new'))
   }
   catch {
     error.set('Something went wrong. Please try again.')

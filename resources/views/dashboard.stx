@@ -102,6 +102,14 @@ if (__token) {
   }
   catch { user = null }
 }
+// Signed out: a 302 to sign-in, carrying this page as `next`, before anything
+// renders. The page's own client-side bounce stays as a fallback.
+if (!user) {
+  const { pagePath } = await import('../../app/Support/page-guard')
+  const { signInPath } = await import('../../resources/functions/return-path')
+  setResponseStatus(302)
+  setResponseHeader('Location', signInPath(pagePath(typeof requestContext !== 'undefined' ? requestContext : undefined)))
+}
 
 // Load the user's OWN projects and pick the active one (owner-scoped).
 let projects: DashboardProject[] = []
