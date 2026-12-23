@@ -97,13 +97,22 @@ const unresolved: string[] = []
 const unreachable: string[] = []
 let checked = 0
 for (const route of ROUTES) {
+  // A failed server script can still return 200 and a plausible error card, so
+  // the guest issue page is the canary that a page's server script really ran:
+  // without a cookie it skips the database and answers with a 302 to sign-in,
+  // carrying the page as `next`. Read that redirect instead of following it.
+  if (route === guestIssue) {
+    const res = await fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'manual', signal: AbortSignal.timeout(45_000) })
+    await res.arrayBuffer()
+    const location = res.headers.get('location') || ''
+    if (res.status !== 302 || !location.endsWith(`/login?next=${encodeURIComponent(route)}`))
+      unreachable.push(`${route} did not redirect a guest to sign-in (${res.status} ${location || 'no Location'})`)
+    checked += 1
+    continue
+  }
   const res = await fetch(`http://127.0.0.1:${port}${route}`, { headers: { accept: 'text/html' }, signal: AbortSignal.timeout(45_000) })
   const html = await res.text()
   if (!res.ok) { unreachable.push(`${route} responded ${res.status}`); continue }
-  // A failed server script can still return 200 and a plausible error card.
-  // Without a cookie this route skips the database and renders the access message.
-  if (route === guestIssue && !html.includes('The issue may have been removed'))
-    unreachable.push(`${route} did not render the guest access message`)
   checked += 1
   for (const leftover of unresolvedAttributes(html))
     unresolved.push(`${route}  ${leftover}`)
