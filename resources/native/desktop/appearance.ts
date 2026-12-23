@@ -80,11 +80,11 @@ export const SIDEBAR_ICON_PATHS: Readonly<Record<string, string>> = {
   "discovery": "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35",
   "editor-ai": "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z M19 16v4 M17 18h4",
   "general": "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09A1.65 1.65 0 0 0 10 3.09V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
-  "hotspots": "M12 22c-3.87 0-7-2.91-7-6.5 0-2.55 1.64-4.7 3.2-6.12.24 1.38.94 2.34 1.8 2.62.2-2.4 1.28-4.78 2.86-6.86C14.8 7.5 19 10.6 19 15.5c0 3.59-3.13 6.5-7 6.5z",
-  "issues": "M9 8V7a3 3 0 0 1 6 0v1 M12 11v9 M7.5 10.5C7.5 9.12 8.62 8 10 8h4c1.38 0 2.5 1.12 2.5 2.5V15a4.5 4.5 0 0 1-9 0v-4.5z M4 10l3.5 1.5 M3.5 14.5H7.5 M4.5 19l3.5-1.5 M20 10l-3.5 1.5 M20.5 14.5h-4 M19.5 19L16 17.5",
-  "observability": "M3 12h4l2.5-7 4 14 2.5-7H21",
-  "overview": "M4 5.5A1.5 1.5 0 0 1 5.5 4H10v6H4V5.5z M14 4h4.5A1.5 1.5 0 0 1 20 5.5V10h-6V4z M4 14h6v6H5.5A1.5 1.5 0 0 1 4 18.5V14z M14 14h6v4.5a1.5 1.5 0 0 1-1.5 1.5H14v-6z",
-  "quotas": "M5 17a7.5 7.5 0 1 1 14 0 M12 14l3.8-4.2 M12 14a1 1 0 1 1-2 0 1 1 0 0 1 2 0",
+  "hotspots": "M12 3c2.4 3.2 6.5 6.4 6.5 11.2a6.5 6.5 0 1 1-13 0C5.5 10.7 8 8.3 9.5 6.5c.3 1.4 1.1 2.4 2.1 2.8-.1-2.4.2-4.6.4-6.3z",
+  "issues": "M9 6.5a3 3 0 0 1 6 0 M7 10.5c0-1.5 1.3-2.5 2.8-2.5h4.4C15.7 8 17 9 17 10.5V14a5 5 0 0 1-10 0v-3.5z M12 10v9 M2.5 11H7 M17 11h4.5 M3.5 16.5l3.5-1.5 M20.5 16.5L17 15",
+  "observability": "M2.5 12h4l2.5-6.5 4 13 2.5-6.5h6",
+  "overview": "M4 4h6.5v6.5H4z M13.5 4H20v6.5h-6.5z M4 13.5h6.5V20H4z M13.5 13.5H20V20h-6.5z",
+  "quotas": "M4.5 17.5a8 8 0 1 1 15 0 M12 15l4-4.5 M12 15a0.75 0.75 0 1 0 0.01 0",
   "workspaces": "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z",
 }
 
@@ -105,63 +105,139 @@ export function sidebarIconPath(id: string): string {
   return SIDEBAR_ICON_PATHS[id] ?? ''
 }
 
-export function sidebarIconStroke(
+/**
+ * Outer metallic bezel + white cushion frame matching Rex.app's exact
+ * 22×18 pt sidebar mini-screen proportions (measured @2x: 42×34 px outer,
+ * 1pt silver rim, pure white inner cushion mat, subtle floating drop shadow).
+ */
+export function sidebarIconFrameStyle(
   scheme: DesktopScheme,
   themeId: string,
   mode?: DesktopSidebarIconMode,
   active = false,
+): Record<string, unknown> {
+  const dark = scheme === 'dark'
+  if (dark) {
+    return {
+      backgroundColor: '#1b1414',
+      borderColor: active ? '#ffffff42' : '#ffffff2c',
+      borderWidth: 0.75,
+      boxShadow: [{ offsetX: 0, offsetY: 1, blurRadius: 2, color: '#00000059' }],
+    }
+  }
+  return {
+    backgroundColor: '#ffffff',
+    borderColor: active ? '#d0d2d6' : '#d8dadd',
+    borderWidth: 0.75,
+    boxShadow: [{ offsetX: 0, offsetY: 0.75, blurRadius: 1.5, color: '#00000018' }],
+  }
+}
+
+/**
+ * Inner 18×14 pt glossy miniature screen (exact 1.286 aspect ratio from Rex.app).
+ * Uses native AppKit CAGradientLayer + inset specular rim + deep bottom cavity.
+ * Identical physical badge across active and inactive rows — row pill marks selection.
+ */
+export function sidebarIconScreenStyle(
+  scheme: DesktopScheme,
+  themeId: string,
+  mode?: DesktopSidebarIconMode,
+  active = false,
+): Record<string, unknown> {
+  const resolvedMode = mode ?? appearance.selectedSidebarIconMode()
+  const resolvedId = appearance.paletteFor(scheme, themeId).id
+  const dark = scheme === 'dark'
+
+  // Classic Rex Green & Monochrome modes use the exact measured Rex graphite glass screen.
+  if (resolvedMode === 'rex-green' || resolvedMode === 'monochrome') {
+    return {
+      gradientDirection: 'to-b',
+      gradientFrom: '#6b6e75',
+      gradientVia: '#41444b',
+      gradientTo: '#2c2f35',
+      borderColor: dark ? '#1f2126' : '#35383e',
+      borderWidth: 0.5,
+      boxShadow: [
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff3d' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+      ],
+    }
+  }
+
+  // BugHQ default Light & Dark pairs: rich glossy crimson-red mini-screen (WCAG AA+ with white glyphs).
+  if (resolvedId === 'ivory-gallery' || resolvedId === 'oxblood-library') {
+    if (dark) {
+      return {
+        gradientDirection: 'to-b',
+        gradientFrom: '#d14343',
+        gradientVia: '#9e2121',
+        gradientTo: '#621414',
+        borderColor: '#470d0d',
+        borderWidth: 0.5,
+        boxShadow: [
+          { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff44' },
+          { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000059' },
+        ],
+      }
+    }
+    return {
+      gradientDirection: 'to-b',
+      gradientFrom: '#e04848',
+      gradientVia: '#be1e1e',
+      gradientTo: '#841919',
+      borderColor: '#6d1414',
+      borderWidth: 0.5,
+      boxShadow: [
+        { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: '#ffffff4a' },
+        { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#00000040' },
+      ],
+    }
+  }
+
+  // Any other selected Rex theme: exact glossy slate mini-screen tinted by theme + luminous accent glyph.
+  return {
+    gradientDirection: 'to-b',
+    gradientFrom: dark ? '#5b5f68' : '#6b6e75',
+    gradientVia: dark ? '#373a41' : '#41444b',
+    gradientTo: dark ? '#23262b' : '#2c2f35',
+    borderColor: dark ? '#181a1f' : '#35383e',
+    borderWidth: 0.5,
+    boxShadow: [
+      { inset: true, offsetX: 0, offsetY: 1, blurRadius: 1, color: active ? '#ffffff48' : '#ffffff34' },
+      { inset: true, offsetX: 0, offsetY: -1, blurRadius: 1.5, color: '#0000004d' },
+    ],
+  }
+}
+
+export function sidebarIconStroke(
+  scheme: DesktopScheme,
+  themeId: string,
+  mode?: DesktopSidebarIconMode,
+  _active = false,
 ): string {
   const resolvedMode = mode ?? appearance.selectedSidebarIconMode()
-  if (resolvedMode === 'theme' && scheme === 'light') {
-    if (active)
-      return '#ffffff'
-    const resolvedId = appearance.paletteFor(scheme, themeId).id
-    if (resolvedId === 'ivory-gallery')
-      return '#cf222e'
-  }
-  if (resolvedMode === 'theme' && scheme === 'dark' && active)
-    return '#ffffff'
   if (resolvedMode === 'rex-green')
-    return scheme === 'dark' ? '#7bea84' : '#15803d'
+    return '#a3efa1'
   if (resolvedMode === 'monochrome')
-    return active ? (scheme === 'dark' ? '#111827' : '#ffffff') : (scheme === 'dark' ? '#e5e7eb' : '#374151')
+    return '#f1f5f9'
+  const resolvedId = appearance.paletteFor(scheme, themeId).id
+  if (resolvedId === 'ivory-gallery' || resolvedId === 'oxblood-library')
+    return '#ffffff'
   return sidebarIconColor(appearance.paletteFor(scheme, themeId), resolvedMode)
 }
 
-export function sidebarIconTile(scheme: DesktopScheme, themeId?: string, active = false): string {
+export function sidebarIconTile(scheme: DesktopScheme, themeId?: string, _active = false): string {
   const resolvedMode = appearance.selectedSidebarIconMode()
   const resolvedId = themeId ? appearance.paletteFor(scheme, themeId).id : ''
-  if (scheme === 'light') {
-    if (resolvedMode === 'monochrome')
-      return active ? '#1f2937' : '#f3f4f6'
-    if (resolvedMode === 'rex-green')
-      return active ? '#16a34a' : '#f0fdf4'
-    if (resolvedId === 'ivory-gallery')
-      return active ? '#dc2626' : '#fef2f2'
-    return active ? (appearance.paletteFor(scheme, themeId).accentSolid || '#dc2626') : '#ffffff'
-  }
-  if (active) {
-    if (resolvedMode === 'rex-green')
-      return '#16a34a'
-    if (resolvedMode === 'monochrome')
-      return '#e5e7eb'
-    return resolvedId === 'oxblood-library' ? '#d9483f' : '#2d3138'
-  }
+  if (resolvedMode === 'rex-green' || resolvedMode === 'monochrome')
+    return '#3b3e45'
+  if (resolvedId === 'ivory-gallery')
+    return '#be1e1e'
+  if (resolvedId === 'oxblood-library')
+    return '#9e2121'
   return stxSidebarIconTile(scheme, themeId ? appearance.paletteFor(scheme, themeId) : undefined)
 }
 
-export function sidebarIconBorder(scheme: DesktopScheme, themeId: string, active = false): string {
-  const resolvedMode = appearance.selectedSidebarIconMode()
-  if (active)
-    return '#00000000'
-  if (scheme === 'light') {
-    if (resolvedMode === 'rex-green')
-      return '#16a34a40'
-    if (resolvedMode === 'monochrome')
-      return '#0000001f'
-    if (appearance.paletteFor(scheme, themeId).id === 'ivory-gallery')
-      return '#dc262638'
-    return '#00000022'
-  }
-  return '#ffffff26'
+export function sidebarIconBorder(scheme: DesktopScheme, themeId: string, _active = false): string {
+  return scheme === 'dark' ? '#ffffff2c' : '#d4d6da'
 }

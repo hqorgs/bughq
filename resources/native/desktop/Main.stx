@@ -82,10 +82,10 @@ import {
   selectedSidebarPosition,
   selectedTheme,
   selectedTintWindow,
-  sidebarIconBorder,
+  sidebarIconFrameStyle,
   sidebarIconPath,
+  sidebarIconScreenStyle,
   sidebarIconStroke,
-  sidebarIconTile,
 } from './appearance'
 import { quotaSummary } from './quota'
 
@@ -1260,12 +1260,19 @@ onMount(() => {
           :style="activeSection() === item.id ? theme().selection : theme().plain"
           @click="navigate(item.id)"
         >
-          <svg :testID="'sidebar-icon-' + item.id" viewBox="0 0 24 24" class="shrink-0 h-[20px] w-[20px]">
-            <rect x="0.75" y="0.75" width="22.5" height="22.5" rx="6.5" :fill="sidebarIconTile(scheme(), themeId(), activeSection() === item.id)" :stroke="sidebarIconBorder(scheme(), themeId(), activeSection() === item.id)" stroke-width="1" />
-            <g transform="translate(4 4) scale(0.667)">
-              <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === item.id)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
-            </g>
-          </svg>
+          <View
+            class="items-center justify-center shrink-0 h-[18px] w-[22px] rounded-[5px]"
+            :style="sidebarIconFrameStyle(scheme(), themeId(), iconMode(), activeSection() === item.id)"
+          >
+            <View
+              class="items-center justify-center h-[14px] w-[18px] rounded-[3px]"
+              :style="sidebarIconScreenStyle(scheme(), themeId(), iconMode(), activeSection() === item.id)"
+            >
+              <svg :testID="'sidebar-icon-' + item.id" viewBox="0 0 24 24" class="h-[10px] w-[10px]">
+                <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), themeId(), iconMode(), activeSection() === item.id)" :stroke-width="item.id === 'issues' ? 1.9 : 2.15" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </View>
+          </View>
           <DesktopSidebarLabel :style="activeSection() === item.id ? theme().text : theme().sidebarText" :text="item.label" />
           <Text :if="showShortcutHints()" :testID="'hint-' + item.id" class="text-[11px]" :style="theme().secondary" :text="'⌘' + item.key" />
           <Text :if="!showShortcutHints() && item.id === 'issues' && counts().unresolved > 0" testID="issue-count" class="font-medium text-[11px]" :style="theme().secondary" :text="formatCount(counts().unresolved)" />
