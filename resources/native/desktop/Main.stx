@@ -1233,7 +1233,7 @@ onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   const readyPromise = prefetchLaunchData()
   const stopLaunch = launchPhase() !== 'done'
-    ? playLaunch(phase => launchPhase.set(phase), { ready: readyPromise, minDurationMs: 1850, maxDurationMs: 2800 })
+    ? playLaunch(phase => launchPhase.set(phase), { ready: readyPromise, minDurationMs: 2450, maxDurationMs: 3300 })
     : (() => {})
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === 'bughq:theme') {
@@ -2542,49 +2542,22 @@ onMount(() => {
     testID="launch-intro"
     :accessibilityHidden="true"
     class="absolute inset-0 items-center justify-center bg-[#230609] dark:bg-[#100406]"
-    :style="{
-      opacity: launchPhase() === 'fade' ? 0 : 1,
-      transform: launchPhase() === 'fade' ? [{ scale: 1.025 }] : [{ scale: 1 }],
-      transitionDuration: 360,
-    }"
+    :style="{ opacity: launchPhase() === 'fade' ? 0 : 1 }"
   >
     <View class="flex-row items-center justify-center h-[84px]">
+      <Image
+        transitionID="launch-app-icon"
+        source="bundle://AppIcon"
+        class="shrink-0 h-[72px] w-[72px] rounded-[16px]"
+        :style="{ zIndex: 2 }"
+      />
       <View
-        class="items-center justify-center h-[72px] w-[72px] rounded-[16px]"
-        :style="{
-          zIndex: 2,
-          transform: launchPhase() === 'icon'
-            ? [{ translateX: 76 }, { scale: 1.06 }]
-            : [{ translateX: 0 }, { scale: 1 }],
-          transitionDuration: 520,
-        }"
+        :if="launchPhase() !== 'icon'"
+        class="flex-row items-center pl-[14px] overflow-hidden"
+        :style="{ zIndex: 1 }"
       >
-        <Image
-          source="bundle://AppIcon"
-          class="h-[72px] w-[72px] rounded-[16px]"
-        />
-      </View>
-      <View
-        class="h-[60px] justify-center overflow-hidden"
-        :style="{
-          zIndex: 1,
-          width: 152,
-          overflow: 'hidden',
-        }"
-      >
-        <View
-          class="flex-row items-center pl-[14px]"
-          :style="{
-            opacity: launchPhase() === 'icon' ? 0 : 1,
-            transform: launchPhase() === 'icon'
-              ? [{ translateX: -140 }]
-              : [{ translateX: 0 }],
-            transitionDuration: 520,
-          }"
-        >
-          <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :text="'Bug'"></Text>
-          <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px] pr-[6px]" :text="'HQ'"></Text>
-        </View>
+        <Text class="font-bold text-[#fff7f7] text-[40px] tracking-[-1px]" :text="'Bug'"></Text>
+        <Text class="font-bold text-[#ff7b82] text-[40px] tracking-[-1px]" :text="'HQ'"></Text>
       </View>
     </View>
   </View>

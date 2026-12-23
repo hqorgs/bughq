@@ -23,21 +23,21 @@ export interface PlayLaunchOptions {
 
 /**
  * 3-shot Polymarket-style launch story:
- *   1. `icon`   (0 → 560ms):    Only the centered AppIcon floats on the brand canvas.
- *   2. `reveal` (560 → 1080ms): AppIcon glides left while the wordmark wipes out from behind it.
- *   3. `hold`   (1080ms → min/ready): Full balanced lockup holds while data prefetches in the background.
- *   4. `fade`   (→ +380ms):     Smooth crossfade into the already-hydrated dashboard (`done`).
- *
- * View transitions are driven directly by native `transitionDuration` (Core Animation),
- * avoiding overlapping `craft.animation.next()` snapshot transactions.
+ *   1. `icon`   (0 → 1150ms):    Only the centered AppIcon floats dead-center on the brand canvas.
+ *                                (~640ms of window creation/first-paint happens first, so
+ *                                 the user sees ~500ms of clean centered AppIcon onscreen.)
+ *   2. `reveal` (1150 → 1770ms): AppIcon smoothly glides left via Core Animation while the
+ *                                wordmark wipes/fades out from behind it.
+ *   3. `hold`   (1770ms → min/ready): Full balanced lockup holds while data prefetches.
+ *   4. `fade`   (→ +420ms):      Smooth crossfade into the already-hydrated dashboard (`done`).
  */
 export function playLaunch(
   show: (phase: LaunchPhase) => void,
   options: PlayLaunchOptions = {},
 ) {
   const reduced = Boolean(usePreferredReducedMotion()?.matches)
-  const minMs = options.minDurationMs ?? 1850
-  const maxMs = Math.max(minMs, options.maxDurationMs ?? 2800)
+  const minMs = options.minDurationMs ?? 2450
+  const maxMs = Math.max(minMs, options.maxDurationMs ?? 3300)
   const startedAt = Date.now()
   let cancelled = false
   let fading = false
@@ -52,12 +52,25 @@ export function playLaunch(
     return id
   }
 
+  const animate = (phase: LaunchPhase, durationSec: number, curve: 'easeInOut' | 'easeOut' | 'spring' = 'easeOut') => {
+    if (cancelled)
+      return
+    if (!reduced) {
+      try {
+        const host = (globalThis as { craft?: { animation?: { next?: (options: { duration: number, curve: string }) => void } } }).craft
+        host?.animation?.next?.({ duration: durationSec, curve })
+      }
+      catch {}
+    }
+    show(phase)
+  }
+
   const beginFade = () => {
     if (cancelled || fading)
       return
     fading = true
-    show('fade')
-    schedule(() => show('done'), reduced ? 160 : 380)
+    animate('fade', reduced ? 0.14 : 0.38, 'easeOut')
+    schedule(() => show('done'), reduced ? 160 : 420)
   }
 
   if (reduced) {
@@ -65,18 +78,18 @@ export function playLaunch(
     show('hold')
   }
   else {
-    // Shot 1: centered AppIcon alone.
+    // Shot 1: centered AppIcon alone (dead center via flexbox layout!).
     show('icon')
-    // Shot 2: icon glides left as wordmark wipes out from behind it.
+    // Shot 2: icon glides left as wordmark emerges smoothly beside it.
     schedule(() => {
       if (!fading)
-        show('reveal')
-    }, 560)
+        animate('reveal', 0.56, 'easeOut')
+    }, 1150)
     // Shot 3: crisp full lockup hold while data finishes prefetching.
     schedule(() => {
       if (!fading)
         show('hold')
-    }, 1080)
+    }, 1770)
   }
 
   // Wait for BOTH minimum brand-story duration AND prefetch promise (bounded by maxMs).
