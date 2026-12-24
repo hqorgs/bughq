@@ -19,6 +19,7 @@ import {
   getReviewAiProvider,
   loadProfiles,
   maskBugKey,
+  maskProjectSentryDsn,
   openExternalUrl,
   pollBrowserConnect,
   readEventText,
@@ -247,16 +248,21 @@ const connectPoller = useInterval(async () => {
   const res = await pollBrowserConnect(session)
   if (res.status === 'approved' && res.profile) {
     stopPolling()
-    connectCode.set('')
-    profile.set(res.profile)
-    profiles.set(loadProfiles().profiles)
-    connectNotice.set(`Connected to ${res.profile.name}.`)
-    currentPane.set('workspaces')
+    batch(() => {
+      connectCode.set('')
+      profile.set(res.profile!)
+      profiles.set(loadProfiles().profiles)
+      localPathInput.set(res.profile!.localPath || '')
+      connectNotice.set(`Connected to ${res.profile!.name}.`)
+      currentPane.set('workspaces')
+    })
   }
   else if (res.status === 'expired') {
     stopPolling()
-    connectCode.set('')
-    connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
+    batch(() => {
+      connectCode.set('')
+      connectNotice.set('Browser sign-in expired. Click Sign In to try again.')
+    })
   }
 }, 2200)
 connectPoller.pause()
@@ -316,6 +322,7 @@ async function copyIntegrationText(kind: string, value: string): Promise<void> {
 }
 
 const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
+const maskedSentryDsnText = derived(() => maskProjectSentryDsn(profile()))
 const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
 
 function chooseEditor(ed: PreferredEditor): void {
@@ -358,10 +365,12 @@ function saveTriageToken(): void {
     return
   const updated = saveProfileTriageToken(p.id, triageTokenInput())
   if (updated) {
-    profile.set(updated)
-    profiles.set(loadProfiles().profiles)
-    triageTokenInput.set('')
-    statusNotice.set(updated.triageToken ? 'Saved triage API token for this project.' : 'Cleared triage API token.')
+    batch(() => {
+      profile.set(updated)
+      profiles.set(loadProfiles().profiles)
+      triageTokenInput.set('')
+      statusNotice.set(updated.triageToken ? 'Saved triage API token for this project.' : 'Cleared triage API token.')
+    })
   }
 }
 
@@ -371,10 +380,12 @@ function saveLocalRepoPath(): void {
     return
   const updated = saveProfileLocalPath(p.id, localPathInput())
   if (updated) {
-    profile.set(updated)
-    profiles.set(loadProfiles().profiles)
-    localPathInput.set(updated.localPath || '')
-    statusNotice.set(updated.localPath ? `Linked local repo ${updated.localPath}.` : 'Cleared custom local repo path.')
+    batch(() => {
+      profile.set(updated)
+      profiles.set(loadProfiles().profiles)
+      localPathInput.set(updated.localPath || '')
+      statusNotice.set(updated.localPath ? `Linked local repo ${updated.localPath}.` : 'Cleared custom local repo path.')
+    })
   }
 }
 
@@ -539,15 +550,20 @@ async function relaunchForUpdate(): Promise<void> {
 }
 
 async function saveManualKey(): Promise<void> {
-  connectNotice.set('')
-  connectBusy.set(true)
+  batch(() => {
+    connectNotice.set('')
+    connectBusy.set(true)
+  })
   try {
     const res = await verifyAndSaveKey(formUrl(), formProject(), formKey(), formName())
-    profile.set(res.profile)
-    profiles.set(loadProfiles().profiles)
-    formKey.set('')
-    connectNotice.set(`Connected to ${res.profile.name} (${res.profile.project}).`)
-    currentPane.set('workspaces')
+    batch(() => {
+      profile.set(res.profile)
+      profiles.set(loadProfiles().profiles)
+      localPathInput.set(res.profile.localPath || '')
+      formKey.set('')
+      connectNotice.set(`Connected to ${res.profile.name} (${res.profile.project}).`)
+      currentPane.set('workspaces')
+    })
   }
   catch (err) {
     connectNotice.set(err instanceof Error ? err.message : 'Could not verify BugHQ project.')
@@ -578,8 +594,10 @@ onMount(() => {
   void getLaunchAtLogin().then(val => launchAtLogin.set(val))
   void getDesktopUpdateStatus().then(val => updateStatus.set(val))
   void fetchLocalCapabilities().then((caps) => {
-    localCaps.set(caps)
-    preferredEditor.set(getPreferredEditor())
+    batch(() => {
+      localCaps.set(caps)
+      preferredEditor.set(getPreferredEditor())
+    })
   }).catch(() => {})
   const stopScheme = onDesktopScheme(next => systemScheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
@@ -595,37 +613,43 @@ onMount(() => {
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
       currentPane.set(msg.pane)
     if (msg.type === 'bughq:theme') {
-      if (typeof msg.id === 'string') {
-        if (msg.scheme === 'light') lightId.set(msg.id)
-        else if (msg.scheme === 'dark') darkId.set(msg.id)
-      }
-      if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
-        iconMode.set(msg.iconMode)
-      if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
-        appearanceMode.set(msg.appearanceMode)
-      if (typeof msg.extendedPalette === 'boolean')
-        extendedPalette.set(msg.extendedPalette)
-      if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
-        shortcutHintMode.set(msg.shortcutHintMode)
-      if (typeof msg.tintWindow === 'boolean')
-        tintWindow.set(msg.tintWindow)
-      if (typeof msg.compactSidebar === 'boolean')
-        compactSidebar.set(msg.compactSidebar)
+      batch(() => {
+        if (typeof msg.id === 'string') {
+          if (msg.scheme === 'light') lightId.set(msg.id)
+          else if (msg.scheme === 'dark') darkId.set(msg.id)
+        }
+        if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
+          iconMode.set(msg.iconMode)
+        if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
+          appearanceMode.set(msg.appearanceMode)
+        if (typeof msg.extendedPalette === 'boolean')
+          extendedPalette.set(msg.extendedPalette)
+        if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
+          shortcutHintMode.set(msg.shortcutHintMode)
+        if (typeof msg.tintWindow === 'boolean')
+          tintWindow.set(msg.tintWindow)
+        if (typeof msg.compactSidebar === 'boolean')
+          compactSidebar.set(msg.compactSidebar)
+      })
     }
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
-        preferredEditor.set(getPreferredEditor())
-        customEditorCmd.set(getCustomEditorCommand())
+        batch(() => {
+          preferredEditor.set(getPreferredEditor())
+          customEditorCmd.set(getCustomEditorCommand())
+        })
         return
       }
       if (msg.reason === 'ai-model') {
         antigravityModel.set(getAntigravityModel())
         return
       }
-      profiles.set(loadProfiles().profiles)
       const next = activeProfile()
-      profile.set(next)
-      localPathInput.set(next?.localPath || '')
+      batch(() => {
+        profiles.set(loadProfiles().profiles)
+        profile.set(next)
+        localPathInput.set(next?.localPath || '')
+      })
     }
   })
   return () => {
@@ -739,7 +763,7 @@ onMount(() => {
           <SettingsRow
             :if="profile()"
             label="Sentry Drop-In DSN"
-            description="Point any Sentry SDK straight at BugHQ with zero code changes."
+            :description="maskedSentryDsnText() || 'Point any Sentry SDK straight at BugHQ with zero code changes.'"
             setting="sentry-dsn"
             keywords="sentry dsn envelope drop-in sdk"
           >

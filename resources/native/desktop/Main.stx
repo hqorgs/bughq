@@ -294,6 +294,7 @@ function showToast(message: string): void {
 function cycleHeaderEditor(): void {
   const next = cyclePreferredEditor(installedEditors())
   activeEditor.set(next)
+  showToast(`Code editor set to ${formatEditorName(next)}.`)
 }
 
 const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
@@ -1652,6 +1653,7 @@ function installMenus(): void {
         { id: 'next-issue', label: 'Next Issue', shortcut: 'cmd+down', icon: 'chevron.down' },
         { separator: true },
         { id: 'open-editor', label: 'Open Crashing File in Editor', shortcut: 'cmd+shift+e', icon: 'chevron.left.forwardslash.chevron.right' },
+        { id: 'cycle-editor', label: 'Cycle Code Editor', shortcut: 'cmd+shift+j', icon: 'arrow.triangle.2.circlepath' },
         { id: 'fix-with-neon', label: 'Fix Issue with Antigravity Neon', shortcut: 'cmd+shift+n', icon: 'bolt.fill' },
         { id: 'copy-ai-prompt', label: 'Copy AI Fix Prompt', shortcut: 'cmd+shift+c', icon: 'sparkles' },
         { id: 'toggle-resolve', label: 'Resolve / Reopen Issue', shortcut: 'cmd+shift+r', icon: 'checkmark.circle' },
@@ -1708,6 +1710,8 @@ onMount(() => {
       void fixIssueWithNeon()
     else if (id === 'open-editor')
       openSelectedCrashInEditor()
+    else if (id === 'cycle-editor')
+      cycleHeaderEditor()
     else if (id === 'toggle-resolve')
       toggleSelectedStatus()
     else if (id === 'snooze-issue')
@@ -1750,20 +1754,22 @@ onMount(() => {
     if (msg.type === INTERFACE_MESSAGE)
       applyInterface(parseInterfacePrefs(msg.prefs))
     if (msg.type === 'bughq:theme') {
-      if (msg.scheme === 'light' && typeof msg.id === 'string')
-        lightThemeId.set(msg.id)
-      if (msg.scheme === 'dark' && typeof msg.id === 'string')
-        darkThemeId.set(msg.id)
-      if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
-        iconMode.set(msg.iconMode)
-      if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
-        appearanceMode.set(msg.appearanceMode)
-      if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
-        shortcutHintMode.set(msg.shortcutHintMode)
-      if (typeof msg.compactSidebar === 'boolean')
-        compactSidebar.set(msg.compactSidebar)
-      if (typeof msg.tintWindow === 'boolean')
-        tintWindow.set(msg.tintWindow)
+      batch(() => {
+        if (msg.scheme === 'light' && typeof msg.id === 'string')
+          lightThemeId.set(msg.id)
+        if (msg.scheme === 'dark' && typeof msg.id === 'string')
+          darkThemeId.set(msg.id)
+        if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
+          iconMode.set(msg.iconMode)
+        if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
+          appearanceMode.set(msg.appearanceMode)
+        if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
+          shortcutHintMode.set(msg.shortcutHintMode)
+        if (typeof msg.compactSidebar === 'boolean')
+          compactSidebar.set(msg.compactSidebar)
+        if (typeof msg.tintWindow === 'boolean')
+          tintWindow.set(msg.tintWindow)
+      })
     }
     if (msg.type === 'hq:sync') {
       if (msg.reason === 'editor') {
@@ -1780,17 +1786,25 @@ onMount(() => {
         return
       }
       const store = loadProfiles()
-      profiles.set(store.profiles)
       const nextActive = activeProfile()
       const changed = nextActive?.id !== profile()?.id
-      profile.set(nextActive)
       if (changed)
-        selectedIssue.set(null)
+        issueDetailCache.clear()
+      batch(() => {
+        profiles.set(store.profiles)
+        profile.set(nextActive)
+        if (changed) {
+          selectedIssue.set(null)
+          ingestRules.set(null)
+        }
+        if (!nextActive)
+          issues.set([])
+      })
+      if (changed && nextActive)
+        hydrateCachedProfile(nextActive)
       resetAutoRefreshTimer()
       if (nextActive)
-        void refresh()
-      else
-        issues.set([])
+        void refresh(false)
     }
   })
   return () => {
@@ -1819,6 +1833,7 @@ onMount(() => {
         <Button variant="toolbar" iconOnly title="Connect project" symbol="plus" class="h-[30px] w-[30px] text-[13.5px]" :style="theme().sidebarText" @click="openSettings('connect')" />
       </DesktopSidebarHeader>
       <Pressable testID="project-switcher" class="flex-row gap-[6px] items-center shrink-0 mb-[2px] pb-[1px] pl-[8px] pr-[10px] h-[28px]" accessibilityLabel="Switch project" @click="toggleSwitcher()">
+        <View :if="profile()" class="shrink-0 h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: healthColor() }" />
         <Text class="flex-1 font-medium text-[11px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
         <Text :if="showShortcutHints()" testID="hint-switcher" class="text-[11px]" :style="theme().secondary" :text="'⌘K'" />
         <Icon :if="switcherOpen()" symbol="chevron.up" class="h-[9px] w-[9px]" :style="theme().caption" />
@@ -1858,7 +1873,8 @@ onMount(() => {
 
     <View :if="toolbarShown() && horizontal()" testID="topbar" class="flex-row gap-[4px] items-center shrink-0 pr-[8px] h-[46px]" :style="{ ...toolbarStyle(), paddingLeft: prefs().layout === 'above' ? 84 : 10, paddingTop: prefs().layout === 'above' ? 4 : 0 }">
       <Button testID="hide-topbar" variant="toolbar" iconOnly title="Hide toolbar" :symbol="prefs().layout === 'above' ? 'menubar.rectangle' : 'dock.rectangle'" class="h-[30px] w-[30px] text-[13px]" :style="theme().sidebarText" @click="toggleToolbar()" />
-      <Pressable testID="topbar-project" class="flex-row gap-[4px] items-center shrink-0 px-[8px] h-[28px] max-w-[130px] rounded-full" accessibilityLabel="Switch project" :style="theme().plain" @click="toggleSwitcher()">
+      <Pressable testID="topbar-project" class="flex-row gap-[5px] items-center shrink-0 px-[8px] h-[28px] max-w-[146px] rounded-full" accessibilityLabel="Switch project" :style="theme().plain" @click="toggleSwitcher()">
+        <View :if="profile()" class="shrink-0 h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: healthColor() }" />
         <Text class="font-medium text-[12px]" :style="theme().caption" :numberOfLines="1" :text="profile() ? profileName() : 'BugHQ'" />
         <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="theme().caption" />
       </Pressable>
@@ -3457,8 +3473,8 @@ onMount(() => {
         </Pressable>
       </View>
     </View>
-    <View :if="switcherOpen()" testID="project-switcher-panel" class="absolute z-20 flex-col p-[8px] w-[220px] border rounded-[10px]" :style="switcherStyle()">
-      <View class="flex-row gap-[6px] items-center px-[8px] h-[30px] border rounded-[8px]" :style="theme().card">
+    <View :if="switcherOpen()" testID="project-switcher-panel" class="absolute z-20 flex-col p-[8px] w-[236px] border rounded-[12px]" :style="switcherStyle()">
+      <View class="flex-row gap-[6px] items-center px-[10px] h-[30px] rounded-full" :style="theme().field">
         <Icon symbol="magnifyingglass" class="h-[11px] w-[11px]" :style="theme().secondary" />
         <TextInput
           testID="project-switcher-input"
@@ -3466,7 +3482,7 @@ onMount(() => {
           :style="theme().text"
           :bordered="false"
           :autoFocus="true"
-          placeholder="Switch project…"
+          placeholder="Switch project..."
           :value="projectSearch()"
           @input="projectSearch.set(readEventText($event))"
         />
@@ -3500,14 +3516,15 @@ onMount(() => {
         </View>
       </ScrollView>
 
-      <View class="my-[6px] h-[1px]" :style="theme().track" />
+      <View class="my-[6px] h-[1px]" :style="theme().line" />
       <Pressable
         class="flex-row gap-[6px] items-center px-[8px] h-[28px] rounded-[7px]"
         accessibilityLabel="Manage Projects"
         @click="openSettings('workspaces')"
       >
         <Icon symbol="gearshape" class="h-[11px] w-[11px]" :style="theme().secondary" />
-        <Text class="font-medium text-[11px]" :style="theme().text" :text="'Manage Projects…'" />
+        <Text class="flex-1 font-medium text-[11px]" :style="theme().text" :text="'Manage Projects...'" />
+        <Text class="font-mono text-[10px]" :style="theme().secondary" :text="profiles().length + ' total'" />
       </Pressable>
     </View>
   </DesktopLayout>
