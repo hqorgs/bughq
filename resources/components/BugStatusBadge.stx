@@ -33,7 +33,7 @@ const tone = derived(() => {
 </script>
 
 @if($native)
-<View class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="{ backgroundColor: tone().softBg }">
+<View class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="{ backgroundColor: tone().softBg }">
   <Text class="h-[14px] font-bold text-[11px] text-center" :style="{ color: tone().color }" :text="tone().label" />
 </View>
 @else

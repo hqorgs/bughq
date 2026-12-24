@@ -2323,23 +2323,23 @@ onMount(() => {
               </ScrollView>
 
               <!-- Severity and sorting stay with the list at the minimum split width. -->
-              <View testID="issues-tools" class="flex-row gap-[6px] items-center justify-between h-[20px]">
-                <View class="flex-row gap-[4px] items-center shrink-0">
-                  <Pressable class="items-center justify-center shrink-0 px-[8px] h-[20px] rounded-full" :style="levelFilter() === 'fatal' ? theme().dangerTint : theme().plain" @click="toggleLevelFilterSafe('fatal')">
+              <View testID="issues-tools" class="flex-row gap-[4px] items-center justify-between h-[20px]">
+                <View class="flex-1 flex-row gap-[3px] items-center min-w-0">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[20px] rounded-full" :style="levelFilter() === 'fatal' ? theme().dangerTint : theme().plain" @click="toggleLevelFilterSafe('fatal')">
                     <Text class="h-[13px] font-semibold text-[10px] text-center" :style="levelFilter() === 'fatal' ? theme().alert : theme().secondary" :text="'Fatal'" />
                   </Pressable>
-                  <Pressable class="items-center justify-center shrink-0 px-[8px] h-[20px] rounded-full" :style="levelFilter() === 'error' ? theme().selected : theme().plain" @click="toggleLevelFilterSafe('error')">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[20px] rounded-full" :style="levelFilter() === 'error' ? theme().selected : theme().plain" @click="toggleLevelFilterSafe('error')">
                     <Text class="h-[13px] font-semibold text-[10px] text-center" :style="levelFilter() === 'error' ? theme().link : theme().secondary" :text="'Error'" />
                   </Pressable>
-                  <Pressable class="items-center justify-center shrink-0 px-[8px] h-[20px] rounded-full" :style="levelFilter() === 'warning' ? theme().warningTint : theme().plain" @click="toggleLevelFilterSafe('warning')">
+                  <Pressable class="items-center justify-center shrink-0 px-[7px] h-[20px] rounded-full" :style="levelFilter() === 'warning' ? theme().warningTint : theme().plain" @click="toggleLevelFilterSafe('warning')">
                     <Text class="h-[13px] font-semibold text-[10px] text-center" :style="levelFilter() === 'warning' ? theme().caution : theme().secondary" :text="'Warn'" />
                   </Pressable>
-                  <Pressable :if="hasActiveIssueFilters()" class="items-center justify-center shrink-0 px-[7px] h-[20px] rounded-full" :style="theme().button" @click="clearIssueFilters()">
+                  <Pressable :if="hasActiveIssueFilters()" class="items-center justify-center shrink-0 px-[6px] h-[20px] rounded-full" :style="theme().button" @click="clearIssueFilters()">
                     <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().secondary" :text="'Reset'" />
                   </Pressable>
                 </View>
-                <View class="flex-row gap-[6px] items-center shrink-0">
-                  <Text :if="hasActiveIssueFilters()" class="font-mono text-[10px]" :style="theme().secondary" :text="formatCount(filteredIssues().length)" />
+                <View class="flex-row gap-[5px] items-center shrink-0">
+                  <Text :if="hasActiveIssueFilters()" class="shrink-0 font-mono text-[10px]" :style="theme().secondary" :text="formatCount(filteredIssues().length)" />
                   <Pressable testID="sort-toggle" class="items-center justify-center shrink-0 px-[8px] h-[20px] rounded-full" :style="theme().button" @click="cycleSortMode()">
                     <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().text" :text="sortByLabel()" />
                   </Pressable>
@@ -2371,7 +2371,7 @@ onMount(() => {
                     <View
                       class="shrink-0 rounded-full"
                       :class="selectedIssue()?.id === issue.id ? 'h-[18px] w-[3px]' : 'h-[7px] w-[7px]'"
-                      :style="selectedIssue()?.id === issue.id ? { backgroundColor: theme().accent } : (issue.status === 'resolved' ? theme().dotSuccess : (issue.level === 'warning' ? theme().dotWarning : theme().dotDanger))"
+                      :style="selectedIssue()?.id === issue.id ? { backgroundColor: theme().accent } : (issue.status === 'resolved' ? theme().dotSuccess : (issue.status === 'ignored' ? theme().dotMuted : ((issue.status === 'snoozed' || issue.level === 'warning') ? theme().dotWarning : theme().dotDanger)))"
                     />
                     <View class="flex-1 flex-col gap-[2px] min-w-0">
                       <View class="flex-row gap-[6px] items-center min-w-0">
@@ -2435,10 +2435,10 @@ onMount(() => {
             <ScrollView testID="issue-detail" :if="selectedIssue()" class="flex-1">
               <View class="flex-col gap-[10px] pb-[48px] pt-[6px] px-[12px]">
                 <View class="flex-row gap-[8px] items-center justify-between">
-                  <View class="flex-row gap-[6px] items-center">
+                  <View class="flex-1 flex-row flex-wrap gap-[6px] items-center min-w-0">
                     <BugStatusBadge :palette="theme()" kind="level" :value="selectedIssue()?.level || 'error'" />
                     <BugStatusBadge :palette="theme()" kind="status" :value="selectedStatus()" />
-                    <View :if="selectedEvents().length > 1" class="flex-row gap-[4px] items-center justify-center shrink-0 ml-[2px] px-[8px] h-[22px] min-w-[70px] rounded-full" :style="theme().button">
+                    <View :if="selectedEvents().length > 1" testID="event-stepper" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[6px] h-[22px] rounded-full" :style="theme().button">
                       <Pressable accessibilityLabel="Previous event" tooltip="Previous event" class="items-center justify-center shrink-0 h-[18px] w-[18px] rounded-full" @click="stepSelectedEvent(-1)">
                         <Icon symbol="chevron.left" class="h-[9px] w-[9px]" :style="selectedEventIndex() === 0 ? theme().caption : theme().text" />
                       </Pressable>
@@ -2448,7 +2448,7 @@ onMount(() => {
                       </Pressable>
                     </View>
                   </View>
-                  <View class="flex-row gap-[2px] items-center">
+                  <View class="flex-row gap-[2px] items-center shrink-0">
                     <Button :if="selectedIssueUrl()" variant="toolbar" iconOnly title="Copy issue link" symbol="link" class="h-[24px] w-[24px] text-[12px]" :style="theme().secondary" @click="copySelectedIssueLink()" />
                     <Button :if="selectedIssueUrl()" variant="toolbar" iconOnly title="Open issue on web" symbol="arrow.up.right.square" class="h-[24px] w-[24px] text-[12px]" :style="theme().secondary" @click="openExternalUrl(selectedIssueUrl())" />
                     <Button testID="close-issue" variant="toolbar" iconOnly title="Close issue" symbol="xmark" class="h-[24px] w-[24px] text-[12px]" :style="theme().secondary" @click="selectedIssue.set(null)" />
@@ -2460,12 +2460,12 @@ onMount(() => {
                   <Text class="text-[11.5px]" :style="theme().secondary" :text="selectedMeta() + (latestSelectedEvent()?.environment ? (' · ' + latestSelectedEvent()?.environment) : '') + (latestSelectedEvent()?.timestamp ? (' · ' + formatRelativeTime(latestSelectedEvent()?.timestamp)) : '')" />
                 </View>
 
-                <!-- Calm Triage Action Bar (1 primary CTA + compact secondary actions + IDE jump) -->
-                <View class="flex-row gap-[6px] items-center">
+                <!-- Calm Triage Action Bar (wraps cleanly at narrow split widths without clipping) -->
+                <View class="flex-row flex-wrap gap-[6px] items-center">
                   <Pressable
                     testID="btn-resolve"
                     :if="selectedStatus() !== 'resolved'"
-                    class="flex-row gap-[5px] items-center justify-center px-[12px] h-[25px] rounded-full"
+                    class="flex-row gap-[5px] items-center justify-center shrink-0 px-[12px] h-[25px] rounded-full"
                     :style="theme().primary"
                     @click="setSelectedStatus('resolved')"
                   >
@@ -2475,7 +2475,7 @@ onMount(() => {
                   <Pressable
                     testID="btn-reopen"
                     :if="selectedStatus() === 'resolved'"
-                    class="flex-row gap-[5px] items-center justify-center px-[12px] h-[25px] rounded-full"
+                    class="flex-row gap-[5px] items-center justify-center shrink-0 px-[12px] h-[25px] rounded-full"
                     :style="theme().primary"
                     @click="setSelectedStatus('unresolved')"
                   >
@@ -2484,7 +2484,7 @@ onMount(() => {
                   <Pressable
                     testID="btn-snooze"
                     :if="selectedStatus() !== 'ignored' && selectedStatus() !== 'snoozed'"
-                    class="items-center justify-center px-[11px] h-[25px] rounded-full"
+                    class="items-center justify-center shrink-0 px-[11px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="snoozeSelected('1d')"
                   >
@@ -2494,7 +2494,7 @@ onMount(() => {
                     :if="selectedStatus() !== 'ignored' && selectedStatus() !== 'snoozed'"
                     accessibilityLabel="Snooze for 1 hour"
                     tooltip="Snooze 1h"
-                    class="items-center justify-center px-[9px] h-[25px] rounded-full"
+                    class="items-center justify-center shrink-0 px-[9px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="snoozeSelected('1h')"
                   >
@@ -2503,7 +2503,7 @@ onMount(() => {
                   <Pressable
                     testID="btn-unsnooze"
                     :if="selectedStatus() === 'snoozed'"
-                    class="items-center justify-center px-[11px] h-[25px] rounded-full"
+                    class="items-center justify-center shrink-0 px-[11px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="snoozeSelected(null)"
                   >
@@ -2512,7 +2512,7 @@ onMount(() => {
                   <Pressable
                     testID="btn-ignore"
                     :if="selectedStatus() !== 'ignored'"
-                    class="items-center justify-center px-[11px] h-[25px] rounded-full"
+                    class="items-center justify-center shrink-0 px-[11px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="setSelectedStatus('ignored')"
                   >
@@ -2521,16 +2521,15 @@ onMount(() => {
                   <Pressable
                     testID="btn-unignore"
                     :if="selectedStatus() === 'ignored'"
-                    class="items-center justify-center px-[11px] h-[25px] rounded-full"
+                    class="items-center justify-center shrink-0 px-[11px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="setSelectedStatus('unresolved')"
                   >
                     <Text class="h-[14px] font-semibold text-[11.5px] text-center" :style="theme().text" :text="'Unignore'" />
                   </Pressable>
-                  <View class="flex-1" />
                   <Pressable
                     :if="selectedHasCrashFile()"
-                    class="flex-row gap-[4px] items-center justify-center px-[10px] h-[25px] rounded-full"
+                    class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[25px] rounded-full"
                     :style="theme().button"
                     @click="openSelectedCrashInEditor()"
                   >
@@ -2574,42 +2573,43 @@ onMount(() => {
                 <!-- Priority, Assignee, and Discussion Comments -->
                 <View class="flex-col gap-[8px] p-[10px] rounded-[10px]" :style="theme().card">
                   <View class="flex-row gap-[8px] items-center justify-between">
-                    <View class="flex-row gap-[6px] items-center">
+                    <View class="flex-row gap-[6px] items-center shrink-0">
                       <Icon symbol="person.crop.circle" class="h-[12px] w-[12px]" :style="theme().secondary" />
                       <Text class="font-semibold text-[12px]" :style="theme().text" :text="'Workflow & Discussion'" />
                     </View>
-                    <Text :if="selectedIssue()?.assigneeEmail" class="font-medium text-[10.5px]" :style="theme().link" :text="selectedIssue()?.assigneeEmail || ''" />
+                    <Text :if="selectedIssue()?.assigneeEmail" class="flex-1 min-w-0 font-medium text-[10.5px] text-right" :style="theme().link" :numberOfLines="1" :text="selectedIssue()?.assigneeEmail || ''" />
                   </View>
-                  <View class="flex-row gap-[5px] items-center">
-                    <Text class="text-[11px]" :style="theme().secondary" :text="'Priority'" />
-                    <View class="flex-1" />
-                    <Pressable testID="priority-low" class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'low' ? theme().track : theme().button" @click="setSelectedPriority('low')">
-                      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'low' ? theme().text : theme().secondary" :text="'Low'" />
-                    </Pressable>
-                    <Pressable testID="priority-medium" class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'medium' ? theme().selected : theme().button" @click="setSelectedPriority('medium')">
-                      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'medium' ? theme().link : theme().secondary" :text="'Medium'" />
-                    </Pressable>
-                    <Pressable testID="priority-high" class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'high' ? theme().warningTint : theme().button" @click="setSelectedPriority('high')">
-                      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'high' ? theme().caution : theme().secondary" :text="'High'" />
-                    </Pressable>
-                    <Pressable testID="priority-critical" class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'critical' ? theme().dangerTint : theme().button" @click="setSelectedPriority('critical')">
-                      <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'critical' ? theme().alert : theme().secondary" :text="'Critical'" />
-                    </Pressable>
+                  <View class="flex-row flex-wrap gap-[5px] items-center justify-between">
+                    <Text class="shrink-0 text-[11px]" :style="theme().secondary" :text="'Priority'" />
+                    <View class="flex-row flex-wrap gap-[4px] items-center">
+                      <Pressable testID="priority-low" class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'low' ? theme().track : theme().button" @click="setSelectedPriority('low')">
+                        <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'low' ? theme().text : theme().secondary" :text="'Low'" />
+                      </Pressable>
+                      <Pressable testID="priority-medium" class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'medium' ? theme().selected : theme().button" @click="setSelectedPriority('medium')">
+                        <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'medium' ? theme().link : theme().secondary" :text="'Medium'" />
+                      </Pressable>
+                      <Pressable testID="priority-high" class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'high' ? theme().warningTint : theme().button" @click="setSelectedPriority('high')">
+                        <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'high' ? theme().caution : theme().secondary" :text="'High'" />
+                      </Pressable>
+                      <Pressable testID="priority-critical" class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="selectedIssue()?.priority === 'critical' ? theme().dangerTint : theme().button" @click="setSelectedPriority('critical')">
+                        <Text class="h-[13px] font-semibold text-[10px] text-center" :style="selectedIssue()?.priority === 'critical' ? theme().alert : theme().secondary" :text="'Critical'" />
+                      </Pressable>
+                    </View>
                   </View>
                   <View class="flex-row gap-[6px] items-center">
                     <TextInput
                       :bordered="false"
                       testID="assignee-input"
-                      class="flex-1 px-[9px] h-[26px] text-[11.5px] rounded-[7px]"
+                      class="flex-1 min-w-0 px-[9px] h-[26px] text-[11.5px] rounded-[7px]"
                       :style="theme().field"
                       placeholder="Assign owner email (e.g. chris@bughq.org)..."
                       :value="assigneeDraft()"
                       @input="assigneeDraft.set(readEventText($event))"
                     />
-                    <Pressable testID="assignee-submit" class="items-center justify-center px-[10px] h-[26px] rounded-full" :style="theme().button" @click="saveSelectedAssignee()">
+                    <Pressable testID="assignee-submit" class="items-center justify-center shrink-0 px-[10px] h-[26px] rounded-full" :style="theme().button" @click="saveSelectedAssignee()">
                       <Text class="h-[13px] font-semibold text-[10.5px] text-center" :style="theme().text" :text="'Assign'" />
                     </Pressable>
-                    <Pressable :if="selectedIssue()?.assigneeEmail" class="items-center justify-center px-[9px] h-[26px] rounded-full" :style="theme().button" @click="saveSelectedAssignee(null)">
+                    <Pressable :if="selectedIssue()?.assigneeEmail" class="items-center justify-center shrink-0 px-[9px] h-[26px] rounded-full" :style="theme().button" @click="saveSelectedAssignee(null)">
                       <Text class="h-[13px] font-medium text-[10.5px] text-center" :style="theme().secondary" :text="'Clear'" />
                     </Pressable>
                   </View>
@@ -2619,8 +2619,8 @@ onMount(() => {
                         <Text class="font-bold text-[10px] text-center" :style="theme().text" :text="authorInitial(c.authorEmail)" />
                       </View>
                       <View class="flex-1 flex-col gap-[2px] min-w-0">
-                        <View class="flex-row items-center justify-between">
-                          <Text class="font-semibold text-[10.5px]" :style="theme().text" :numberOfLines="1" :text="c.authorEmail" />
+                        <View class="flex-row gap-[6px] items-center justify-between">
+                          <Text class="flex-1 min-w-0 font-semibold text-[10.5px]" :style="theme().text" :numberOfLines="1" :text="c.authorEmail" />
                           <Text class="shrink-0 text-[9.5px]" :style="theme().secondary" :text="formatRelativeTime(c.createdAt)" />
                         </View>
                         <Text class="text-[11.5px]" :style="theme().text" :text="c.body" />
@@ -2631,13 +2631,13 @@ onMount(() => {
                     <TextInput
                       :bordered="false"
                       testID="comment-input"
-                      class="flex-1 px-[9px] h-[28px] text-[11.5px] rounded-[7px]"
+                      class="flex-1 min-w-0 px-[9px] h-[28px] text-[11.5px] rounded-[7px]"
                       :style="theme().field"
                       placeholder="Add triage note or root-cause comment..."
                       :value="commentDraft()"
                       @input="commentDraft.set(readEventText($event))"
                     />
-                    <Pressable testID="comment-submit" class="items-center justify-center px-[12px] h-[28px] rounded-full" :style="theme().primary" @click="submitComment()">
+                    <Pressable testID="comment-submit" class="items-center justify-center shrink-0 px-[12px] h-[28px] rounded-full" :style="theme().primary" @click="submitComment()">
                       <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().onPrimary" :text="commentBusy() ? '...' : 'Comment'" />
                     </Pressable>
                   </View>
@@ -2647,10 +2647,10 @@ onMount(() => {
 
             <!-- Floating Toast (ZERO layout shift inside Issue Detail) -->
             <View :if="selectedIssue() && actionFeedback()" class="absolute bottom-[14px] left-[16px] right-[16px] items-center justify-center" pointerEvents="box-none">
-              <View class="flex-row gap-[8px] items-center px-[12px] h-[28px] border rounded-full" :style="theme().popover">
-                <Icon symbol="checkmark.circle.fill" class="h-[12px] w-[12px]" :style="theme().good" />
-                <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="actionFeedback()" />
-                <Pressable accessibilityLabel="Dismiss message" tooltip="Dismiss" class="items-center justify-center h-[16px] w-[16px] rounded-full" @click="actionFeedback.set('')">
+              <View class="flex-row gap-[8px] items-center px-[12px] h-[28px] max-w-[440px] border rounded-full" :style="theme().popover">
+                <Icon symbol="checkmark.circle.fill" class="shrink-0 h-[12px] w-[12px]" :style="theme().good" />
+                <Text class="flex-1 min-w-0 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="actionFeedback()" />
+                <Pressable accessibilityLabel="Dismiss message" tooltip="Dismiss" class="items-center justify-center shrink-0 h-[16px] w-[16px] rounded-full" @click="actionFeedback.set('')">
                   <Icon symbol="xmark" class="h-[8px] w-[8px]" :style="theme().secondary" />
                 </Pressable>
               </View>
@@ -3465,10 +3465,10 @@ onMount(() => {
     <DesktopDismissLayer :if="switcherOpen()" testID="project-switcher-dismiss" @click="closeSwitcher()" />
     <!-- Global Floating Toast for Overview / Hotspots / Quotas (zero layout shift) -->
     <View :if="actionFeedback() && activeSection() !== 'issues'" class="absolute bottom-[18px] z-20 items-center justify-center" :style="{ left: toolbarDocked() && prefs().layout === 'left' ? 256 : 24, right: toolbarDocked() && prefs().layout === 'right' ? 256 : 24 }" pointerEvents="box-none">
-      <View class="flex-row gap-[8px] items-center px-[12px] h-[28px] border rounded-full" :style="theme().popover">
-        <Icon symbol="checkmark.circle.fill" class="h-[12px] w-[12px]" :style="theme().good" />
-        <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="actionFeedback()" />
-        <Pressable accessibilityLabel="Dismiss message" tooltip="Dismiss" class="items-center justify-center h-[16px] w-[16px] rounded-full" @click="actionFeedback.set('')">
+      <View class="flex-row gap-[8px] items-center px-[12px] h-[28px] max-w-[460px] border rounded-full" :style="theme().popover">
+        <Icon symbol="checkmark.circle.fill" class="shrink-0 h-[12px] w-[12px]" :style="theme().good" />
+        <Text class="flex-1 min-w-0 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="actionFeedback()" />
+        <Pressable accessibilityLabel="Dismiss message" tooltip="Dismiss" class="items-center justify-center shrink-0 h-[16px] w-[16px] rounded-full" @click="actionFeedback.set('')">
           <Icon symbol="xmark" class="h-[8px] w-[8px]" :style="theme().secondary" />
         </Pressable>
       </View>
