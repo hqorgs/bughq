@@ -432,6 +432,107 @@ function canCallLocalDesktopEndpoints(): boolean {
   return false
 }
 
+const SNIPPET_CLIENT_CACHE_MAX = 48
+const SNIPPET_CLIENT_TTL_MS = 45_000
+const DIFF_CLIENT_CACHE_MAX = 24
+const CAPS_CLIENT_TTL_MS = 60_000
+const OBS_CLIENT_TTL_MS = 20_000
+const RULES_CLIENT_TTL_MS = 30_000
+const DASH_CACHE_PREFIX = 'bughq.native.dashCache.v1.'
+const DASH_CACHE_MAX_ISSUES = 120
+
+const clientSnippetCache = new Map<string, { at: number, value: LocalSourceSnippetResult | null }>()
+const clientSnippetInflight = new Map<string, Promise<LocalSourceSnippetResult | null>>()
+const clientDiffCache = new Map<string, LocalCommitDiffResult | null>()
+const clientDiffInflight = new Map<string, Promise<LocalCommitDiffResult | null>>()
+let clientCapsCache: { at: number, value: LocalDesktopCapabilities } | null = null
+let clientCapsInflight: Promise<LocalDesktopCapabilities | null> | null = null
+const clientObsCache = new Map<string, { at: number, value: BugObservabilitySnapshot }>()
+const clientObsInflight = new Map<string, Promise<BugObservabilitySnapshot>>()
+const clientRulesCache = new Map<string, { at: number, value: ProjectIngestRules | null }>()
+const clientRulesInflight = new Map<string, Promise<ProjectIngestRules | null>>()
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  if (map.has(key))
+    map.delete(key)
+  else if (map.size >= max) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined)
+      map.delete(oldest)
+  }
+  map.set(key, value)
+}
+
+export function clearNativeClientCaches(): void {
+  clientSnippetCache.clear()
+  clientDiffCache.clear()
+  clientObsCache.clear()
+  clientRulesCache.clear()
+  clientCapsCache = null
+}
+
+export interface CachedBugDashboard {
+  issues: BugIssue[]
+  usage: BugUsageMeter[]
+  counts: { total: number, unresolved: number, resolved: number, ignored: number, snoozed: number, events: number }
+  fetchedAt: string
+  cachedAt: number
+}
+
+export function loadCachedDashboard(profileId: string | null | undefined): CachedBugDashboard | null {
+  const id = String(profileId || '').trim()
+  if (!id)
+    return null
+  const raw = readCraftStorage(`${DASH_CACHE_PREFIX}${id}`)
+  if (!raw)
+    return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<CachedBugDashboard>
+    if (!Array.isArray(parsed.issues))
+      return null
+    const issues = parsed.issues as BugIssue[]
+    const usage = Array.isArray(parsed.usage) ? parsed.usage as BugUsageMeter[] : []
+    const counts = parsed.counts && typeof parsed.counts.total === 'number'
+      ? parsed.counts
+      : summarizeIssueCounts(issues)
+    return {
+      issues,
+      usage,
+      counts,
+      fetchedAt: String(parsed.fetchedAt || ''),
+      cachedAt: Number(parsed.cachedAt) || 0,
+    }
+  }
+  catch {
+    return null
+  }
+}
+
+export function saveCachedDashboard(
+  profileId: string | null | undefined,
+  data: {
+    issues: BugIssue[]
+    usage: BugUsageMeter[]
+    counts: { total: number, unresolved: number, resolved: number, ignored: number, snoozed: number, events: number }
+    fetchedAt: string
+  },
+): void {
+  const id = String(profileId || '').trim()
+  if (!id)
+    return
+  try {
+    const payload: CachedBugDashboard = {
+      issues: data.issues.slice(0, DASH_CACHE_MAX_ISSUES),
+      usage: data.usage,
+      counts: data.counts,
+      fetchedAt: data.fetchedAt,
+      cachedAt: Date.now(),
+    }
+    writeCraftStorage(`${DASH_CACHE_PREFIX}${id}`, JSON.stringify(payload))
+  }
+  catch {}
+}
+
 export async function fetchLocalSourceSnippet(
   filePath: string,
   line?: string | number | null,
@@ -440,25 +541,45 @@ export async function fetchLocalSourceSnippet(
 ): Promise<LocalSourceSnippetResult | null> {
   if (!filePath || !canCallLocalDesktopEndpoints())
     return null
-  try {
-    const res = await fetch('/__desktop/source/snippet', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({
-        file: filePath,
-        line: Number(line) || 1,
-        localPath: localPath || undefined,
-        contextLines,
-      }),
-    })
-    if (!res.ok)
+  const lineNum = Number(line) || 1
+  const cacheKey = `${filePath}|${lineNum}|${localPath || ''}|${contextLines}`
+  const cached = clientSnippetCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < SNIPPET_CLIENT_TTL_MS) {
+    setBoundedMap(clientSnippetCache, cacheKey, cached, SNIPPET_CLIENT_CACHE_MAX)
+    return cached.value
+  }
+  const inflight = clientSnippetInflight.get(cacheKey)
+  if (inflight)
+    return inflight
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/__desktop/source/snippet', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          file: filePath,
+          line: lineNum,
+          localPath: localPath || undefined,
+          contextLines,
+        }),
+      })
+      if (!res.ok)
+        return null
+      const body = await res.json().catch(() => null) as { found?: boolean, snippet?: LocalSourceSnippetResult } | null
+      const value = body?.found && body.snippet ? body.snippet : null
+      setBoundedMap(clientSnippetCache, cacheKey, { at: Date.now(), value }, SNIPPET_CLIENT_CACHE_MAX)
+      return value
+    }
+    catch {
       return null
-    const body = await res.json().catch(() => null) as { found?: boolean, snippet?: LocalSourceSnippetResult } | null
-    return body?.found && body.snippet ? body.snippet : null
-  }
-  catch {
-    return null
-  }
+    }
+    finally {
+      clientSnippetInflight.delete(cacheKey)
+    }
+  })()
+  clientSnippetInflight.set(cacheKey, promise)
+  return promise
 }
 
 export async function fetchLocalCommitDiff(
@@ -469,52 +590,84 @@ export async function fetchLocalCommitDiff(
 ): Promise<LocalCommitDiffResult | null> {
   if (!filePath || !hash || !canCallLocalDesktopEndpoints())
     return null
-  try {
-    const res = await fetch('/__desktop/source/commit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-      body: JSON.stringify({
-        file: filePath,
-        hash,
-        localPath: localPath || undefined,
-        maxLines,
-      }),
-    })
-    if (!res.ok)
+  const cacheKey = `${filePath}|${hash}|${localPath || ''}|${maxLines}`
+  if (clientDiffCache.has(cacheKey)) {
+    const hit = clientDiffCache.get(cacheKey) ?? null
+    setBoundedMap(clientDiffCache, cacheKey, hit, DIFF_CLIENT_CACHE_MAX)
+    return hit
+  }
+  const inflight = clientDiffInflight.get(cacheKey)
+  if (inflight)
+    return inflight
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/__desktop/source/commit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({
+          file: filePath,
+          hash,
+          localPath: localPath || undefined,
+          maxLines,
+        }),
+      })
+      if (!res.ok)
+        return null
+      const body = await res.json().catch(() => null) as { found?: boolean, commit?: LocalCommitDiffResult } | null
+      const value = body?.found && body.commit ? body.commit : null
+      setBoundedMap(clientDiffCache, cacheKey, value, DIFF_CLIENT_CACHE_MAX)
+      return value
+    }
+    catch {
       return null
-    const body = await res.json().catch(() => null) as { found?: boolean, commit?: LocalCommitDiffResult } | null
-    return body?.found && body.commit ? body.commit : null
-  }
-  catch {
-    return null
-  }
+    }
+    finally {
+      clientDiffInflight.delete(cacheKey)
+    }
+  })()
+  clientDiffInflight.set(cacheKey, promise)
+  return promise
 }
 
-export async function fetchLocalCapabilities(): Promise<LocalDesktopCapabilities | null> {
+export async function fetchLocalCapabilities(force = false): Promise<LocalDesktopCapabilities | null> {
   if (!canCallLocalDesktopEndpoints())
     return null
-  try {
-    const res = await fetch('/__desktop/capabilities', {
-      headers: { Accept: 'application/json' },
-    })
-    if (!res.ok)
-      return null
-    const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
-    if (!body || !Array.isArray(body.aiClis))
-      return null
-    if (typeof body.homeDir === 'string' && body.homeDir)
-      detectedHomeDir = body.homeDir
-    if (typeof body.tzOffsetMinutes === 'number' && Number.isFinite(body.tzOffsetMinutes))
-      detectedTzOffsetMinutes = body.tzOffsetMinutes
-    if (!hasSavedPreferredEditor() && Array.isArray(body.editors) && body.editors.length > 0 && isPreferredEditor(body.editors[0])) {
-      detectedDefaultEditor = body.editors[0]
-      notifyPreferredEditorSync(detectedDefaultEditor)
+  if (!force && clientCapsCache && Date.now() - clientCapsCache.at < CAPS_CLIENT_TTL_MS)
+    return clientCapsCache.value
+  if (!force && clientCapsInflight)
+    return clientCapsInflight
+
+  const promise = (async () => {
+    try {
+      const res = await fetch('/__desktop/capabilities', {
+        headers: { Accept: 'application/json' },
+      })
+      if (!res.ok)
+        return null
+      const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
+      if (!body || !Array.isArray(body.aiClis))
+        return null
+      if (typeof body.homeDir === 'string' && body.homeDir)
+        detectedHomeDir = body.homeDir
+      if (typeof body.tzOffsetMinutes === 'number' && Number.isFinite(body.tzOffsetMinutes))
+        detectedTzOffsetMinutes = body.tzOffsetMinutes
+      if (!hasSavedPreferredEditor() && Array.isArray(body.editors) && body.editors.length > 0 && isPreferredEditor(body.editors[0])) {
+        detectedDefaultEditor = body.editors[0]
+        notifyPreferredEditorSync(detectedDefaultEditor)
+      }
+      clientCapsCache = { at: Date.now(), value: body }
+      return body
     }
-    return body
-  }
-  catch {
-    return null
-  }
+    catch {
+      return null
+    }
+    finally {
+      clientCapsInflight = null
+    }
+  })()
+  clientCapsInflight = promise
+  return promise
 }
 
 export async function launchLocalAiCli(input: {
@@ -1261,6 +1414,28 @@ export function buildProjectSentryDsn(profile: BugProfile | null): string {
   }
 }
 
+export function maskProjectSentryDsn(profile: BugProfile | null): string {
+  if (!profile)
+    return ''
+  try {
+    const parsed = new URL(profile.url)
+    return `${parsed.protocol}//${maskBugKey(profile.readKey)}@${parsed.host}/${encodeURIComponent(profile.project)}`
+  }
+  catch {
+    return `${profile.url}/${profile.project}`
+  }
+}
+
+export function buildStacksEnvSnippet(profile: BugProfile | null): string {
+  if (!profile)
+    return ''
+  return [
+    `BUGHQ_URL=${profile.url.replace(/\/+$/, '')}`,
+    `BUGHQ_PROJECT_ID=${profile.project}`,
+    `BUGHQ_READ_KEY=${profile.readKey}`,
+  ].join('\n')
+}
+
 export function buildProjectMcpEndpoint(profile: BugProfile | null): string {
   const host = (profile?.url || DEFAULT_BUG_URL).replace(/\/+$/, '')
   return `${host}/mcp`
@@ -1332,48 +1507,102 @@ export async function updateIssueWorkflow(
 export async function fetchProjectObservability(
   profile: BugProfile,
   fetcher: typeof fetch = globalThis.fetch,
+  force = false,
 ): Promise<BugObservabilitySnapshot> {
-  const slug = encodeURIComponent(profile.project)
-  const [perf, crons, uptimes, replays, feedback] = await Promise.all([
-    apiGet(profile.url, `/api/projects/${slug}/performance`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-    apiGet(profile.url, `/api/projects/${slug}/cron-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-    apiGet(profile.url, `/api/projects/${slug}/uptime-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-    apiGet(profile.url, `/api/projects/${slug}/replays`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-    apiGet(profile.url, `/api/projects/${slug}/feedback`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
-  ])
-  return {
-    performance: perf.ok && perf.body?.summary ? perf.body.summary : null,
-    transactions: perf.ok && Array.isArray(perf.body?.transactions) ? perf.body.transactions.slice(0, 12) : [],
-    nPlusOne: perf.ok && Array.isArray(perf.body?.n_plus_one) ? perf.body.n_plus_one.slice(0, 8) : [],
-    cronMonitors: crons.ok && Array.isArray(crons.body?.monitors) ? crons.body.monitors : [],
-    uptimeMonitors: uptimes.ok && Array.isArray(uptimes.body?.monitors) ? uptimes.body.monitors : [],
-    replays: replays.ok && Array.isArray(replays.body?.replays) ? replays.body.replays : [],
-    feedback: feedback.ok && Array.isArray(feedback.body?.feedback) ? feedback.body.feedback : [],
+  const useCache = fetcher === globalThis.fetch
+  const cacheKey = `${profile.url}|${profile.project}`
+  if (useCache && !force) {
+    const cached = clientObsCache.get(cacheKey)
+    if (cached && Date.now() - cached.at < OBS_CLIENT_TTL_MS)
+      return cached.value
+    const inflight = clientObsInflight.get(cacheKey)
+    if (inflight)
+      return inflight
+  }
+
+  const run = (async (): Promise<BugObservabilitySnapshot> => {
+    const slug = encodeURIComponent(profile.project)
+    const [perf, crons, uptimes, replays, feedback] = await Promise.all([
+      apiGet(profile.url, `/api/projects/${slug}/performance`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+      apiGet(profile.url, `/api/projects/${slug}/cron-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+      apiGet(profile.url, `/api/projects/${slug}/uptime-monitors`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+      apiGet(profile.url, `/api/projects/${slug}/replays`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+      apiGet(profile.url, `/api/projects/${slug}/feedback`, profile.readKey, fetcher).catch(() => ({ ok: false, status: 0, body: null })),
+    ])
+    const snap: BugObservabilitySnapshot = {
+      performance: perf.ok && perf.body?.summary ? perf.body.summary : null,
+      transactions: perf.ok && Array.isArray(perf.body?.transactions) ? perf.body.transactions.slice(0, 12) : [],
+      nPlusOne: perf.ok && Array.isArray(perf.body?.n_plus_one) ? perf.body.n_plus_one.slice(0, 8) : [],
+      cronMonitors: crons.ok && Array.isArray(crons.body?.monitors) ? crons.body.monitors : [],
+      uptimeMonitors: uptimes.ok && Array.isArray(uptimes.body?.monitors) ? uptimes.body.monitors : [],
+      replays: replays.ok && Array.isArray(replays.body?.replays) ? replays.body.replays : [],
+      feedback: feedback.ok && Array.isArray(feedback.body?.feedback) ? feedback.body.feedback : [],
+    }
+    if (useCache)
+      clientObsCache.set(cacheKey, { at: Date.now(), value: snap })
+    return snap
+  })()
+
+  if (!useCache)
+    return run
+  clientObsInflight.set(cacheKey, run)
+  try {
+    return await run
+  }
+  finally {
+    clientObsInflight.delete(cacheKey)
   }
 }
 
 export async function fetchProjectIngestRules(
   profile: BugProfile,
   fetcher: typeof fetch = globalThis.fetch,
+  force = false,
 ): Promise<ProjectIngestRules | null> {
-  try {
-    const slug = encodeURIComponent(profile.project)
-    const res = await apiGet(profile.url, `/api/projects/${slug}/ingest-rules`, profile.triageToken || profile.readKey, fetcher)
-    if (!res.ok || !res.body)
-      return null
-    const r = res.body.rules ?? res.body
-    return {
-      filter_bots: Boolean(r.filter_bots ?? true),
-      filter_extensions: Boolean(r.filter_extensions ?? true),
-      filter_localhost: Boolean(r.filter_localhost ?? false),
-      filter_legacy_browsers: Boolean(r.filter_legacy_browsers ?? false),
-      pii_scrubbing: Boolean(r.pii_scrubbing ?? true),
-      spike_limit_per_min: Number(r.spike_limit_per_min ?? 0) || 0,
-      sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : 1,
-    }
+  const useCache = fetcher === globalThis.fetch
+  const cacheKey = `${profile.url}|${profile.project}|${profile.triageToken ? 1 : 0}`
+  if (useCache && !force) {
+    const cached = clientRulesCache.get(cacheKey)
+    if (cached && Date.now() - cached.at < RULES_CLIENT_TTL_MS)
+      return cached.value
+    const inflight = clientRulesInflight.get(cacheKey)
+    if (inflight)
+      return inflight
   }
-  catch {
-    return null
+
+  const run = (async (): Promise<ProjectIngestRules | null> => {
+    try {
+      const slug = encodeURIComponent(profile.project)
+      const res = await apiGet(profile.url, `/api/projects/${slug}/ingest-rules`, profile.triageToken || profile.readKey, fetcher)
+      if (!res.ok || !res.body)
+        return null
+      const r = res.body.rules ?? res.body
+      const parsed: ProjectIngestRules = {
+        filter_bots: Boolean(r.filter_bots ?? true),
+        filter_extensions: Boolean(r.filter_extensions ?? true),
+        filter_localhost: Boolean(r.filter_localhost ?? false),
+        filter_legacy_browsers: Boolean(r.filter_legacy_browsers ?? false),
+        pii_scrubbing: Boolean(r.pii_scrubbing ?? true),
+        spike_limit_per_min: Number(r.spike_limit_per_min ?? 0) || 0,
+        sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : 1,
+      }
+      if (useCache)
+        clientRulesCache.set(cacheKey, { at: Date.now(), value: parsed })
+      return parsed
+    }
+    catch {
+      return null
+    }
+  })()
+
+  if (!useCache)
+    return run
+  clientRulesInflight.set(cacheKey, run)
+  try {
+    return await run
+  }
+  finally {
+    clientRulesInflight.delete(cacheKey)
   }
 }
 
@@ -1394,10 +1623,13 @@ export async function updateProjectIngestRules(
     body: JSON.stringify(patch),
   })
   const body = await res.json().catch(() => null) as any
-  if (!res.ok)
+  if (!res.ok) {
+    if (res.status === 401 && !profile.triageToken)
+      throw new Error('Read-only key cannot edit ingest rules. Add a Triage API Token in Settings.')
     throw new Error(body?.error || `Could not update ingest rules (HTTP ${res.status}).`)
+  }
   const r = body?.rules ?? body ?? patch
-  return {
+  const next: ProjectIngestRules = {
     filter_bots: Boolean(r.filter_bots ?? true),
     filter_extensions: Boolean(r.filter_extensions ?? true),
     filter_localhost: Boolean(r.filter_localhost ?? false),
@@ -1406,6 +1638,11 @@ export async function updateProjectIngestRules(
     spike_limit_per_min: Number(r.spike_limit_per_min ?? 0) || 0,
     sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : 1,
   }
+  if (fetcher === globalThis.fetch) {
+    const cacheKey = `${profile.url}|${profile.project}|${profile.triageToken ? 1 : 0}`
+    clientRulesCache.set(cacheKey, { at: Date.now(), value: next })
+  }
+  return next
 }
 
 export async function createProjectUptimeMonitor(

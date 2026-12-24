@@ -1,11 +1,68 @@
-import { describe, expect, it } from 'bun:test'
-import { fetchBugDashboard, formatCount, maskBugKey, normalizeBugHost, normalizeIssue, summarizeIssueCounts, verifyAndSaveKey } from '../../resources/native/bug-client'
+import { afterEach, describe, expect, it } from 'bun:test'
+import {
+  buildStacksEnvSnippet,
+  clearNativeClientCaches,
+  fetchBugDashboard,
+  formatCount,
+  loadCachedDashboard,
+  maskBugKey,
+  maskProjectSentryDsn,
+  normalizeBugHost,
+  normalizeIssue,
+  saveCachedDashboard,
+  summarizeIssueCounts,
+  verifyAndSaveKey,
+} from '../../resources/native/bug-client'
+
+const host = globalThis as Record<string, any>
+const origCraft = host.craft
+
+afterEach(() => {
+  host.craft = origCraft
+  clearNativeClientCaches()
+})
 
 describe('BugHQ native client', () => {
-  it('normalizes hosts and masks keys', () => {
+  it('normalizes hosts, masks keys and Sentry DSNs, and formats Stacks env snippets', () => {
     expect(normalizeBugHost('bughq.org')).toBe('https://bughq.org')
     expect(maskBugKey('bhq_read_1234567890abcd')).toBe('bhq_read_1...abcd')
     expect(formatCount(2400)).toBe('2.4k')
+
+    const profile = {
+      id: 'p1',
+      name: 'Openfarm',
+      url: 'https://bughq.org',
+      project: 'stacks-56d0ce',
+      readKey: 'caef038adbae2b7de936086d28ddbfd39fc081ba3b66',
+      createdAt: '2026-12-01T00:00:00Z',
+    }
+    expect(maskProjectSentryDsn(profile)).toBe('https://caef038adb...3b66@bughq.org/stacks-56d0ce')
+    expect(buildStacksEnvSnippet(profile)).toBe(
+      'BUGHQ_URL=https://bughq.org\nBUGHQ_PROJECT_ID=stacks-56d0ce\nBUGHQ_READ_KEY=caef038adbae2b7de936086d28ddbfd39fc081ba3b66',
+    )
+  })
+
+  it('persists and hydrates stale-while-revalidate dashboard snapshots per profile', () => {
+    const store = new Map<string, string>()
+    host.craft = {
+      storage: {
+        getSync: (k: string) => store.get(k) ?? null,
+        setSync: (k: string, v: string) => store.set(k, v),
+      },
+    }
+    const sample = normalizeIssue({ id: 'iss_1', title: 'RangeError: max depth', status: 'unresolved', count: 5 })
+    saveCachedDashboard('prof_a', {
+      issues: [sample],
+      usage: [{ label: 'Events', used: 5, limit: 1000 }],
+      counts: summarizeIssueCounts([sample]),
+      fetchedAt: '6:30 PM',
+    })
+    const loaded = loadCachedDashboard('prof_a')
+    expect(loaded).not.toBeNull()
+    expect(loaded?.issues).toHaveLength(1)
+    expect(loaded?.counts.events).toBe(5)
+    expect(loaded?.fetchedAt).toBe('6:30 PM')
+    expect(loadCachedDashboard('prof_missing')).toBeNull()
   })
 
   it('classifies actively snoozed issues separately from unresolved and wakes expired snoozes', () => {
