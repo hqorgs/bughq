@@ -1,4 +1,18 @@
 <script server>
+import { resolveThemeIds, themeCards, themeHead, themeStyleTag } from '../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+// The picker's cards, the current choice marked. Rendered on the server and
+// submitted as a plain form, so it needs no client code.
+const themeIds = resolveThemeIds(typeof cookies !== 'undefined' ? cookies : undefined)
+const lightCards = themeCards('light', themeIds.light)
+const darkCards = themeCards('dark', themeIds.dark)
+const lightThemeName = lightCards.find(c => c.isOn)?.name ?? ''
+const darkThemeName = darkCards.find(c => c.isOn)?.name ?? ''
+
 // Signed out: a 302 to sign-in, carrying this page as `next`, before anything
 // renders. The page's own client-side bounce stays as a fallback.
 {
@@ -428,6 +442,7 @@ fetch('/api/me', { credentials: 'same-origin' })
   .catch(() => { /* leave the skeleton in place */ })
 </script>
 
+{!! themeStyle !!}
 
 {{-- No <style> block: rule 3 / §11.1. `.btn` + `.btn-primary` here was the same
     accent button settings.stx and projects/index.stx each declared on their own,
@@ -531,6 +546,42 @@ fetch('/api/me', { credentials: 'same-origin' })
         </div>
         <StxLink to="/dashboard" class="px-4 py-2 font-semibold text-sm active:translate-y-px btn-ghost">Open dashboard</StxLink>
       </div>
+    </section>
+
+    {{-- Rex theme catalog (hqorgs/bughq#77). Each card is a submit button in a
+        plain form: POST /api/theme stores the choice in a cookie and answers
+        with a 303 back here, so the picker works after a router swap with no
+        client code. The light and dark picks are kept apart; the sun/moon
+        toggle decides which one shows. --}}
+    <section id="appearance" class="mb-5 p-6 card">
+      <div class="text-subtle text-xs tracking-wide uppercase mono">Appearance</div>
+      <p class="mt-1.5 text-muted text-sm">Pick a light and a dark theme from the Rex catalog. Your system setting or the theme toggle decides which one shows.</p>
+
+      <form method="POST" action="/api/theme" class="mt-5">
+        <input type="hidden" name="scheme" value="light">
+        <div class="theme-group-head"><span class="font-semibold text-sm">Light themes</span><span class="text-subtle text-xs">{{ lightThemeName }}</span></div>
+        <div class="theme-grid">
+          @foreach (lightCards as c)
+          <button type="submit" name="theme" value="{{ c.id }}" class="{{ c.cls }}" style="{{ c.style }}" aria-pressed="{{ c.pressed }}">
+            <span class="theme-card-preview" aria-hidden="true"><span class="theme-card-line"></span><span class="is-short theme-card-line"></span><span class="theme-card-dots"><span></span><span></span><span></span></span></span>
+            <span class="theme-card-meta"><span class="theme-card-name">{{ c.name }}</span>@if (c.isDefault)<span class="theme-card-tag">Default</span>@endif</span>
+          </button>
+          @endforeach
+        </div>
+      </form>
+
+      <form method="POST" action="/api/theme" class="mt-6">
+        <input type="hidden" name="scheme" value="dark">
+        <div class="theme-group-head"><span class="font-semibold text-sm">Dark themes</span><span class="text-subtle text-xs">{{ darkThemeName }}</span></div>
+        <div class="theme-grid">
+          @foreach (darkCards as c)
+          <button type="submit" name="theme" value="{{ c.id }}" class="{{ c.cls }}" style="{{ c.style }}" aria-pressed="{{ c.pressed }}">
+            <span class="theme-card-preview" aria-hidden="true"><span class="theme-card-line"></span><span class="is-short theme-card-line"></span><span class="theme-card-dots"><span></span><span></span><span></span></span></span>
+            <span class="theme-card-meta"><span class="theme-card-name">{{ c.name }}</span>@if (c.isDefault)<span class="theme-card-tag">Default</span>@endif</span>
+          </button>
+          @endforeach
+        </div>
+      </form>
     </section>
 
     <section class="mb-5 card">
