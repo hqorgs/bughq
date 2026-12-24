@@ -16,8 +16,8 @@ const note = useReactiveProp('footer', {{ footer }})
 
 @if($native)
 <View data-settings-section class="flex-col mb-[10px]">
-  <Text :if="heading()" class="pb-[8px] pt-[14px] px-[10px] font-bold text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="heading()" />
+  <Text :if="heading()" class="pb-[7px] pt-[14px] px-[10px] font-bold text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="heading()" />
   <View data-settings-card class="flex-col bg-[#000000]/5 dark:bg-[#ffffff]/6 rounded-[12px]"><slot /></View>
-  <Text :if="note()" class="pt-[6px] px-[10px] text-[#000000]/50 text-[11px] dark:text-[#ffffff]/55" :text="note()" />
+  <Text :if="note()" class="pt-[6px] px-[10px] text-[#000000]/45 text-[11.5px] dark:text-[#ffffff]/50" :text="note()" />
 </View>
 @endif

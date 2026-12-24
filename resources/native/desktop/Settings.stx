@@ -17,6 +17,7 @@ import {
   getPreferredEditor,
   getPrimaryAiProvider,
   getReviewAiProvider,
+  loadCachedLocalCapabilities,
   loadProfiles,
   maskBugKey,
   maskProjectSentryDsn,
@@ -43,7 +44,6 @@ import {
   checkDesktopUpdate,
   copyToClipboard,
   desktopScheme,
-  onDesktopScheme,
   getAppVersionLabel,
   getDesktopUpdateStatus,
   getInitialWindowParam,
@@ -53,7 +53,9 @@ import {
   notifyOtherWindows,
   onDesktopCommand,
   onDesktopMessage,
+  onDesktopScheme,
   onDesktopUpdateChange,
+  readCraftStorage,
   relaunchDesktopForUpdate,
   setLaunchAtLogin,
   setNativeAppearance,
@@ -149,6 +151,19 @@ const SEGMENT_ON = {
   light: { backgroundColor: '#fafafa', boxShadow: [{ offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000026' }, { offsetX: 0, offsetY: 1, blurRadius: 3, color: '#0000001a' }] },
   dark: { backgroundColor: '#ffffff29', boxShadow: [{ offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#ffffff33' }] },
 }
+const REFRESH_OPTIONS = [
+  { value: 0, label: 'Off' },
+  { value: 30, label: '30s' },
+  { value: 60, label: '60s' },
+  { value: 300, label: '5m' },
+] as const
+const AI_PROVIDER_OPTIONS: ReadonlyArray<{ id: AiCliTool, label: string }> = [
+  { id: 'agy', label: 'Neon' },
+  { id: 'claude', label: 'Claude' },
+  { id: 'codex', label: 'Codex' },
+]
+const editorPickerOptions = EDITOR_OPTIONS.map(ed => ({ value: ed.id, label: ed.label }))
+const neonModelPickerOptions = ANTIGRAVITY_MODEL_OPTIONS.map(m => ({ value: m.id, label: m.label || m.shortLabel }))
 
 function labelOf(options: ReadonlyArray<{ value: string, label: string }>, value: string): string {
   return options.find(option => option.value === value)?.label ?? value
@@ -176,9 +191,86 @@ function chooseAppearanceMode(mode: 'system' | 'light' | 'dark') {
 }
 const lightThemeLabel = derived(() => lightThemes.find(t => t.value === lightId())?.label || lightId())
 const darkThemeLabel = derived(() => darkThemes.find(t => t.value === darkId())?.label || darkId())
+const activeThemeLabel = derived(() => (scheme() === 'dark' ? darkThemeLabel() : lightThemeLabel()))
 
-const initialPaneParam = getInitialWindowParam('pane') || 'workspaces'
-const currentPane = state(initialPaneParam)
+const explicitPaneParam = getInitialWindowParam('pane')
+const storedPaneParam = readCraftStorage('stx:settings:bughq-settings') || ''
+const initialPaneParam = explicitPaneParam || storedPaneParam || 'workspaces'
+const currentPane = state('')
+
+// Lazy-mount heavy visual subtrees (41 theme SVG previews, 5 interface wallpaper SVGs,
+// live tab bar preview) only once their pane is visited while keeping every SettingsRow
+// mounted on frame 0 so Settings Search indexes 100% of settings immediately.
+// Inside Themes, mount the active scheme's swatches first and the inactive scheme one tick
+// later so opening Themes feels instantaneous.
+const visitedInterface = state(initialPaneParam === 'interface')
+const visitedTabs = state(initialPaneParam === 'tabs')
+const visitedLightSwatches = state(initialPaneParam === 'themes' && scheme() === 'light')
+const visitedDarkSwatches = state(initialPaneParam === 'themes' && scheme() === 'dark')
+let capabilitiesLoaded = false
+let secondSchemeTimer: ReturnType<typeof setTimeout> | null = null
+
+function ensureThemesMounted(): void {
+  const isDark = scheme() === 'dark'
+  if (isDark) {
+    if (!visitedDarkSwatches())
+      visitedDarkSwatches.set(true)
+    if (!visitedLightSwatches() && !secondSchemeTimer) {
+      secondSchemeTimer = setTimeout(() => {
+        secondSchemeTimer = null
+        visitedLightSwatches.set(true)
+      }, 16)
+    }
+  }
+  else {
+    if (!visitedLightSwatches())
+      visitedLightSwatches.set(true)
+    if (!visitedDarkSwatches() && !secondSchemeTimer) {
+      secondSchemeTimer = setTimeout(() => {
+        secondSchemeTimer = null
+        visitedDarkSwatches.set(true)
+      }, 16)
+    }
+  }
+}
+
+function ensureCapabilitiesLoaded(): void {
+  if (capabilitiesLoaded)
+    return
+  capabilitiesLoaded = true
+  void fetchLocalCapabilities().then((caps) => {
+    batch(() => {
+      if (caps)
+        localCaps.set(caps)
+      capsChecked.set(true)
+      preferredEditor.set(getPreferredEditor())
+    })
+  }).catch(() => {
+    capsChecked.set(true)
+  })
+}
+
+function markPaneVisited(id: string): void {
+  if (id === 'interface' && !visitedInterface())
+    visitedInterface.set(true)
+  else if (id === 'tabs' && !visitedTabs())
+    visitedTabs.set(true)
+  else if (id === 'themes')
+    ensureThemesMounted()
+  else if (id === 'editor-ai')
+    ensureCapabilitiesLoaded()
+}
+
+function onPaneChange(ev: unknown): void {
+  const id = typeof ev === 'string'
+    ? ev
+    : String((ev as { id?: string, detail?: { id?: string } } | null)?.id ?? (ev as { detail?: { id?: string } } | null)?.detail?.id ?? '')
+  if (!id)
+    return
+  if (currentPane() !== id)
+    currentPane.set(id)
+  markPaneVisited(id)
+}
 
 const profile = state<BugProfile | null>(activeProfile())
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
@@ -191,6 +283,7 @@ const scanning = state(false)
 const copiedKey = state(false)
 const copiedIntegration = state('')
 const statusNotice = state('')
+const editorNotice = state('')
 
 const newRootInput = state('')
 const refreshIntervalSec = state(getRefreshIntervalSec())
@@ -199,18 +292,12 @@ const customEditorCmd = state(getCustomEditorCommand())
 const antigravityModel = state<AntigravityNeonModel>(getAntigravityModel())
 const primaryAi = state<AiCliTool>(getPrimaryAiProvider())
 const reviewAi = state<AiCliTool>(getReviewAiProvider())
-const aiProviderOptions: ReadonlyArray<{ id: AiCliTool, label: string }> = [
-  { id: 'agy', label: 'Neon' },
-  { id: 'claude', label: 'Claude' },
-  { id: 'codex', label: 'Codex' },
-]
-const editorOptions = EDITOR_OPTIONS
-const neonModelOptions = ANTIGRAVITY_MODEL_OPTIONS
 const triageTokenInput = state('')
-const localPathInput = state(profile()?.localPath || '')
+const localPathInput = state(profile()?.localPath ? abbreviateLocalPath(profile()?.localPath) : '')
 const pingBusy = state(false)
 const pingSummary = state('')
-const localCaps = state<LocalDesktopCapabilities | null>(null)
+const localCaps = state<LocalDesktopCapabilities | null>(loadCachedLocalCapabilities())
+const capsChecked = state(Boolean(localCaps()))
 const launchAtLogin = state(false)
 const appVersion = getAppVersionLabel()
 const updateStatus = state<DesktopUpdateStatus | null>(null)
@@ -219,6 +306,11 @@ const resetCopiedKey = useTimeout(() => {
   copiedIntegration.set('')
 }, 1800)
 resetCopiedKey.stop()
+const resetEditorNotice = useTimeout(() => {
+  editorNotice.set('')
+}, 2600)
+resetEditorNotice.stop()
+
 const canSelfUpdate = derived(() => {
   const s = updateStatus()
   return Boolean(s && s.selfUpdating && s.state !== 'unavailable')
@@ -252,7 +344,7 @@ const connectPoller = useInterval(async () => {
       connectCode.set('')
       profile.set(res.profile!)
       profiles.set(loadProfiles().profiles)
-      localPathInput.set(res.profile!.localPath || '')
+      localPathInput.set(res.profile!.localPath ? abbreviateLocalPath(res.profile!.localPath) : '')
       connectNotice.set(`Connected to ${res.profile!.name}.`)
       currentPane.set('workspaces')
     })
@@ -325,10 +417,15 @@ const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
 const maskedSentryDsnText = derived(() => maskProjectSentryDsn(profile()))
 const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
 
+function flashEditorNotice(message: string): void {
+  editorNotice.set(message)
+  resetEditorNotice.start()
+}
+
 function chooseEditor(ed: PreferredEditor): void {
   preferredEditor.set(ed)
   setPreferredEditor(ed)
-  statusNotice.set(`Code editor set to ${formatEditorName(ed)}.`)
+  flashEditorNotice(`Default code editor set to ${formatEditorName(ed)}.`)
 }
 
 function saveCustomEditor(): void {
@@ -337,26 +434,38 @@ function saveCustomEditor(): void {
     preferredEditor.set('custom')
     setPreferredEditor('custom')
   }
-  statusNotice.set(customEditorCmd().trim() ? 'Saved custom IDE command.' : 'Cleared custom IDE command.')
+  flashEditorNotice(customEditorCmd().trim() ? 'Saved custom IDE command.' : 'Cleared custom IDE command.')
 }
 
 function chooseNeonModel(model: AntigravityNeonModel): void {
   antigravityModel.set(model)
   setAntigravityModel(model)
-  statusNotice.set(`Antigravity AI model set to ${formatAntigravityModelShort(model)}.`)
+  flashEditorNotice(`Antigravity model set to ${formatAntigravityModelShort(model)}.`)
 }
 
 function choosePrimaryAi(tool: AiCliTool): void {
   primaryAi.set(tool)
   setPrimaryAiProvider(tool)
   reviewAi.set(getReviewAiProvider())
-  statusNotice.set(`Primary AI provider set to ${formatAiCliName(tool)}.`)
+  flashEditorNotice(`Primary fixer set to ${formatAiCliName(tool)}.`)
 }
 
 function chooseReviewAi(tool: AiCliTool): void {
   reviewAi.set(tool)
   setReviewAiProvider(tool)
-  statusNotice.set(`Peer reviewer set to ${formatAiCliName(tool)}.`)
+  flashEditorNotice(`Peer reviewer set to ${formatAiCliName(tool)}.`)
+}
+
+function pickLightTheme(id: string): void {
+  if (!id)
+    return
+  lightId.set(selectTheme('light', id))
+}
+
+function pickDarkTheme(id: string): void {
+  if (!id)
+    return
+  darkId.set(selectTheme('dark', id))
 }
 
 function saveTriageToken(): void {
@@ -383,7 +492,7 @@ function saveLocalRepoPath(): void {
     batch(() => {
       profile.set(updated)
       profiles.set(loadProfiles().profiles)
-      localPathInput.set(updated.localPath || '')
+      localPathInput.set(updated.localPath ? abbreviateLocalPath(updated.localPath) : '')
       statusNotice.set(updated.localPath ? `Linked local repo ${updated.localPath}.` : 'Cleared custom local repo path.')
     })
   }
@@ -393,8 +502,10 @@ async function runConnectionTest(): Promise<void> {
   const p = profile()
   if (!p || pingBusy())
     return
-  pingBusy.set(true)
-  pingSummary.set('')
+  batch(() => {
+    pingBusy.set(true)
+    pingSummary.set('')
+  })
   try {
     const res = await testBugConnection(p)
     if (res.ok)
@@ -410,7 +521,7 @@ async function runConnectionTest(): Promise<void> {
 const detectedToolsSummary = derived(() => {
   const caps = localCaps()
   if (!caps)
-    return 'Detecting installed editors and AI CLIs...'
+    return capsChecked() ? 'Local tool detection runs in the macOS desktop build.' : 'Detecting installed editors and AI CLIs...'
   const edText = caps.editors.length > 0 ? caps.editors.map(formatEditorName).join(', ') : 'none'
   const aiParts = [...caps.aiClis]
   if (caps.antigravityApp && !aiParts.includes('agy'))
@@ -430,7 +541,8 @@ function isManualProfile(item: BugProfile): boolean {
 async function refreshDiscovery(forceRescan = false): Promise<void> {
   batch(() => {
     scanning.set(true)
-    statusNotice.set('')
+    if (forceRescan)
+      statusNotice.set('')
   })
   try {
     const { store, snapshot } = await syncLocalBugProjects(forceRescan)
@@ -462,7 +574,7 @@ function chooseWorkspace(id: string): void {
   batch(() => {
     profile.set(picked)
     profiles.set(loadProfiles().profiles)
-    localPathInput.set(picked.localPath || '')
+    localPathInput.set(picked.localPath ? abbreviateLocalPath(picked.localPath) : '')
     pingSummary.set('')
     statusNotice.set(`Switched to ${picked.name}.`)
   })
@@ -559,7 +671,7 @@ async function saveManualKey(): Promise<void> {
     batch(() => {
       profile.set(res.profile)
       profiles.set(loadProfiles().profiles)
-      localPathInput.set(res.profile.localPath || '')
+      localPathInput.set(res.profile.localPath ? abbreviateLocalPath(res.profile.localPath) : '')
       formKey.set('')
       connectNotice.set(`Connected to ${res.profile.name} (${res.profile.project}).`)
       currentPane.set('workspaces')
@@ -578,10 +690,12 @@ async function beginBrowserSignIn(): Promise<void> {
   stopPolling()
   try {
     const session = await startBrowserConnect(formUrl(), 'BugHQ macOS')
-    activeConnectSession.set(session)
-    connectCode.set(session.code)
+    batch(() => {
+      activeConnectSession.set(session)
+      connectCode.set(session.code)
+      connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
+    })
     openExternalUrl(session.approveUrl)
-    connectNotice.set(`Approve code ${session.code} in your browser to finish signing in.`)
     connectPoller.resume()
   }
   catch (err) {
@@ -590,15 +704,25 @@ async function beginBrowserSignIn(): Promise<void> {
 }
 
 onMount(() => {
-  void refreshDiscovery(false)
-  void getLaunchAtLogin().then(val => launchAtLogin.set(val))
-  void getDesktopUpdateStatus().then(val => updateStatus.set(val))
-  void fetchLocalCapabilities().then((caps) => {
-    batch(() => {
-      localCaps.set(caps)
-      preferredEditor.set(getPreferredEditor())
-    })
-  }).catch(() => {})
+  // Defer background host probes past frame 0 so the Settings window opens instantaneously.
+  const hydrateTimer = setTimeout(() => {
+    if (explicitPaneParam)
+      currentPane.set(explicitPaneParam)
+    void refreshDiscovery(false)
+    void Promise.all([getLaunchAtLogin(), getDesktopUpdateStatus()]).then(([login, upd]) => {
+      batch(() => {
+        launchAtLogin.set(login)
+        updateStatus.set(upd)
+      })
+    }).catch(() => {})
+    if (initialPaneParam === 'editor-ai')
+      ensureCapabilitiesLoaded()
+    if (initialPaneParam === 'themes')
+      ensureThemesMounted()
+  }, 0)
+  // Warm local editor/AI detection quietly after initial paint so Editor & AI opens populated.
+  const capsWarmTimer = setTimeout(() => ensureCapabilitiesLoaded(), 350)
+
   const stopScheme = onDesktopScheme(next => systemScheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   // A View menu command goes to the key window, which may be this one.
@@ -610,8 +734,10 @@ onMount(() => {
   const stopMessages = onDesktopMessage((msg) => {
     if (msg.type === INTERFACE_MESSAGE)
       prefs.set(parseInterfacePrefs(msg.prefs))
-    if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane)
+    if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane) {
+      markPaneVisited(msg.pane)
       currentPane.set(msg.pane)
+    }
     if (msg.type === 'bughq:theme') {
       batch(() => {
         if (typeof msg.id === 'string') {
@@ -648,11 +774,15 @@ onMount(() => {
       batch(() => {
         profiles.set(loadProfiles().profiles)
         profile.set(next)
-        localPathInput.set(next?.localPath || '')
+        localPathInput.set(next?.localPath ? abbreviateLocalPath(next.localPath) : '')
       })
     }
   })
   return () => {
+    clearTimeout(hydrateTimer)
+    clearTimeout(capsWarmTimer)
+    if (secondSchemeTimer)
+      clearTimeout(secondSchemeTimer)
     stopPolling()
     stopScheme()
     stopUpdates()
@@ -662,7 +792,7 @@ onMount(() => {
 })
 </script>
 
-<SettingsWindow title="BugHQ Settings" :pane="currentPane()" initialPane="workspaces" storageKey="bughq-settings" :theme="theme()">
+<SettingsWindow title="BugHQ Settings" :pane="currentPane()" storageKey="bughq-settings" :theme="theme()" @pane="onPaneChange($event)">
   <template #sidebar>
     <SettingsSidebarGroup>
       <SettingsSidebarItem id="workspaces" label="Workspaces" symbol="folder.fill" tone="red" keywords="projects switch local env stacks" />
@@ -678,752 +808,720 @@ onMount(() => {
   </template>
 
   <SettingsPane id="workspaces" title="Workspaces" :active="true" keywords="projects switch active">
-    <SettingsPaneHeader
-      appIcon="bundle://AppIcon"
-      symbol="ladybug.fill"
-      tone="red"
-      title="BugHQ Workspaces"
-      description="Switch between auto-discovered local Stacks projects or manually connected BugHQ workspaces."
-    />
+    <View class="flex-row gap-[12px] items-center mb-[4px] px-[14px] py-[12px] bg-[#000000]/5 dark:bg-[#ffffff]/6 rounded-[12px]">
+      <Image source="bundle://AppIcon" class="shrink-0 h-[44px] w-[44px] rounded-[10px]" />
+      <View class="flex-1 flex-col gap-[2px] min-w-0">
+        <Text class="font-semibold text-[#000000]/85 text-[15px] dark:text-[#ffffff]/85" :numberOfLines="1" :text="'BugHQ Workspaces'" />
+        <Text class="text-[#000000]/50 text-[12px] dark:text-[#ffffff]/55" :numberOfLines="2" :text="'Switch between auto-discovered local Stacks projects or manually connected BugHQ workspaces.'" />
+      </View>
+    </View>
     <BugSettingsGroup header="Active Workspace">
-          <SettingsRow
-            :label="activeWorkspaceLabel()"
-            :description="activeWorkspaceDesc()"
-            symbol="checkmark.circle.fill"
-            setting="active-workspace"
-            keywords="active current project"
-          >
-            <Text class="font-medium text-[12px]" :style="theme().secondary" :text="activeSourceText()" />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profile()" />
-          <SettingsRow
-            :if="profile()"
-            label="Read key"
-            :description="pingSummary() || (profile() ? maskBugKey(profile()?.readKey || '') : '')"
-            setting="active-key"
-            keywords="read key token copy test ping"
-          >
-            <View class="flex-row gap-[6px] items-center shrink-0">
-              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="runConnectionTest()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="pingBusy() ? 'Testing...' : 'Test'" />
-              </Pressable>
-              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyActiveKey()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profile()" />
-          <SettingsRow
-            :if="profile()"
-            label="Local Repo Folder (optional)"
-            :description="profile()?.localPath ? ('Linked to ' + profile()?.localPath + ' for inline source snippets, git blame, and editor jump.') : 'Set a local project folder path (e.g. ~/Code/Apps/my-app) to unlock inline source snippets and git blame.'"
-            setting="local-repo-path"
-            keywords="local repo path folder git blame source snippet"
-            multiline
-          >
-            <View class="flex-row gap-[6px] items-center shrink-0">
-              <TextInput
-                :bordered="false"
-                class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
-                :style="theme().field"
-                placeholder="~/Code/Apps/my-app"
-                :value="localPathInput()"
-                @input="localPathInput.set(readEventText($event))"
-              />
-              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveLocalRepoPath()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profile()" />
-          <SettingsRow
-            :if="profile()"
-            label="Triage API Token (optional)"
-            :description="profile()?.triageToken ? ('Configured (' + maskBugKey(profile()?.triageToken || '') + ')') : 'Add an Account API token with issues:triage scope (or set BUGHQ_API_TOKEN in .env) to resolve issues natively.'"
-            setting="triage-token"
-            keywords="triage api token resolve ignore"
-            multiline
-          >
-            <View class="flex-row gap-[6px] items-center shrink-0">
-              <TextInput
-                :bordered="false"
-                class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
-                :style="theme().field"
-                placeholder="Paste API token..."
-                :secure="true"
-                :value="triageTokenInput()"
-                @input="triageTokenInput.set(readEventText($event))"
-              />
-              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveTriageToken()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profile()" />
-          <SettingsRow
-            :if="profile()"
-            label="Sentry Drop-In DSN"
-            :description="maskedSentryDsnText() || 'Point any Sentry SDK straight at BugHQ with zero code changes.'"
-            setting="sentry-dsn"
-            keywords="sentry dsn envelope drop-in sdk"
-          >
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyIntegrationText('dsn', sentryDsnText())">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'dsn' ? theme().good : theme().text" :text="copiedIntegration() === 'dsn' ? 'DSN Copied' : 'Copy DSN'" />
-            </Pressable>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow
-            label="BugHQ MCP Server"
-            :description="mcpEndpointText()"
-            setting="mcp-endpoint"
-            keywords="mcp ai claude codex cursor antigravity"
-          >
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyIntegrationText('mcp', mcpEndpointText())">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedIntegration() === 'mcp' ? theme().good : theme().text" :text="copiedIntegration() === 'mcp' ? 'MCP Copied' : 'Copy URL'" />
-            </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup header="Available Projects" :footer="statusNotice() || discoveredCountLabel()">
-          <SettingsRow
-            label="Rescan Local Folders"
-            :description="statusNotice() || discoveredCountLabel()"
-            setting="rescan-projects"
-            keywords="rescan refresh scan local folders"
-          >
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="refreshDiscovery(true)">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan'" />
-            </Pressable>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profiles().length === 0" />
-          <SettingsRow
-            :if="profiles().length === 0"
-            label="No BugHQ projects found yet"
-            description="Add BUGHQ_READ_KEY and BUGHQ_PROJECT_ID to a local .env file or connect in the Connect pane."
-            setting="empty-workspaces"
-            multiline
-          >
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="currentPane.set('connect')">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Connect'" />
-            </Pressable>
-          </SettingsRow>
-
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profiles().length > 0" />
-          <SettingsRow
-            :for="item in profiles()"
-            :key="item.id"
-            :label="item.name"
-            :description="rowDescription(item)"
-            :setting="'workspace-' + item.id"
-            keywords="workspace project switch"
-          >
-            <View class="flex-row gap-[8px] items-center shrink-0">
-              <Pressable
-                :if="!isProfileActive(item)"
-                class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full"
-                :style="theme().button"
-                @click="chooseWorkspace(item.id)"
-              >
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Use'" />
-              </Pressable>
-              <View :if="isProfileActive(item)" class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" :style="theme().tint">
-                <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().link" :text="'Active'" />
-              </View>
-              <Pressable
-                :if="isManualProfile(item)"
-                class="items-center justify-center shrink-0 px-[8px] h-[24px] rounded-full"
-                @click="removeWorkspace(item.id)"
-              >
-                <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host">
-        <SettingsPaneHeader
-          symbol="key.fill"
-          tone="orange"
-          title="Connect to BugHQ"
-          description="Approve this Mac in your browser or paste a project read key directly."
-        />
-        <BugSettingsGroup header="Sign In with Browser" footer="Opens your browser to approve this Mac without pasting a read key.">
-          <SettingsRow
-            label="Browser Sign-In"
-            :description="connectCode() ? ('Waiting for browser approval of code ' + connectCode()) : 'Approve BugHQ access from your signed-in browser session.'"
-            symbol="safari.fill"
-            setting="browser-connect"
-            keywords="oauth browser login"
-          >
-            <Pressable class="items-center justify-center px-[12px] h-[24px] rounded-full" :style="theme().primary" @click="beginBrowserSignIn()">
-              <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectCode() ? 'Re-open Browser' : 'Sign In with Browser'" />
-            </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
-          <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
-            <TextInput
-              :bordered="false"
-              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
-              :style="theme().field"
-              placeholder="https://bughq.org"
-              :value="formUrl()"
-              @input="formUrl.set(readEventText($event))"
-            />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
-            <TextInput
-              :bordered="false"
-              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
-              :style="theme().field"
-              placeholder="stacks-56d0ce"
-              :value="formProject()"
-              @input="formProject.set(readEventText($event))"
-            />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Read Key" setting="manual-key" keywords="read key token secret">
-            <TextInput
-              :bordered="false"
-              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
-              :style="theme().field"
-              placeholder="bhq_read_..."
-              :secure="true"
-              :value="formKey()"
-              @input="formKey.set(readEventText($event))"
-            />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Display Name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
-            <TextInput
-              :bordered="false"
-              class="px-[8px] h-[24px] w-[240px] text-[12px] rounded-[6px]"
-              :style="theme().field"
-              placeholder="My App"
-              :value="formName()"
-              @input="formName.set(readEventText($event))"
-            />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Verify & Save" setting="manual-save">
-            <Pressable class="items-center justify-center px-[14px] h-[24px] rounded-full" :style="theme().primary" @click="saveManualKey()">
-              <Text class="h-[15px] font-semibold text-[12px] text-center" :style="theme().onPrimary" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
-            </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
-        <SettingsPaneHeader
-          symbol="magnifyingglass.circle.fill"
-          tone="yellow"
-          title="Local Project Discovery"
-          description="Automatically detect local Stacks repositories configured for BugHQ."
-        />
-        <BugSettingsGroup header="Automatic Discovery" footer="Reads BUGHQ_READ_KEY and BUGHQ_PROJECT_ID from .env, .env.local, and decrypted .env.production files.">
-          <SettingsRow
-            label="Auto-discover local Stacks projects"
-            description="Scan local project folders and the Stacks HQ registry on launch."
-            symbol="sparkle.magnifyingglass"
-            setting="auto-scan"
-            keywords="auto scan launch dotenv"
-          >
-            <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow
-            label="Stacks HQ Registry"
-            :description="stacksRegistryDesc()"
-            setting="stacks-registry"
-            keywords="hq-desktop.json registry"
-          >
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="refreshDiscovery(true)">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
-            </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup header="Watched Folders" footer="Depth-limited scan that skips node_modules, .git, storage, and build directories.">
-          <SettingsRow
-            :for="root in scanRoots()"
-            :key="root"
-            :label="root"
-            symbol="folder.fill"
-            :setting="'root-' + root"
-          >
-            <Pressable class="items-center justify-center px-[8px] h-[24px] rounded-full" @click="removeScanRoot(root)">
-              <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
-            </Pressable>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
-            <View class="flex-row gap-[6px] items-center">
-              <TextInput
-                :bordered="false"
-                class="px-[8px] h-[24px] w-[180px] text-[12px] rounded-[6px]"
-                :style="theme().field"
-                placeholder="~/Code/Clients"
-                :value="newRootInput()"
-                @input="newRootInput.set(readEventText($event))"
-              />
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="addScanRoot()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Add'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Reset default folders" setting="reset-roots">
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="resetScanRoots()">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Restore Defaults'" />
-            </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
-        <SettingsPaneHeader
-          symbol="sparkles"
-          tone="purple"
-          title="Editor & AI"
-          description="Choose your default code editor for jump-to-line and the Antigravity model for AI fixes."
-        />
-        <BugSettingsGroup header="Code Editor">
-          <SettingsRow label="Preferred Code Editor" description="Zed uses the zed CLI directly for exact line jumps. You can also cycle IDEs from the Issues top bar." setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide" multiline>
-            <View class="flex-row flex-wrap gap-[4px] items-center justify-end max-w-[360px]">
-              <Pressable
-                :for="ed in editorOptions"
-                :key="'eai-' + ed.id"
-                :testID="'settings-editor-' + ed.id"
-                class="items-center justify-center px-[8px] h-[24px] rounded-full"
-                :style="preferredEditor() === ed.id ? theme().primary : theme().button"
-                @click="chooseEditor(ed.id)"
-              >
-                <Text class="h-[14px] font-medium text-[11px] text-center" :style="preferredEditor() === ed.id ? theme().onPrimary : theme().text" :text="ed.label" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="preferredEditor() === 'custom'" />
-          <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE Command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col">
-            <View class="flex-row gap-[6px] items-center">
-              <TextInput
-                :bordered="false"
-                testID="settings-custom-editor-input"
-                class="px-[8px] h-[24px] w-[200px] font-mono text-[11px] rounded-[6px]"
-                :style="theme().field"
-                placeholder="zed {path}:{line}:{col}"
-                :value="customEditorCmd()"
-                @input="customEditorCmd.set(readEventText($event))"
-              />
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().primary" @click="saveCustomEditor()">
-                <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().onPrimary" :text="'Save'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup header="AI Providers & Cross-Check">
-          <SettingsRow label="Primary Fixer AI" description="Default provider shown in the Issue Detail AI Fix card." setting="primary-ai" keywords="ai provider neon claude codex primary fixer">
-            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
-              <Pressable
-                :for="p in aiProviderOptions"
-                :key="'ai-p-' + p.id"
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="primaryAi() === p.id ? theme().primary : theme().button"
-                @click="choosePrimaryAi(p.id)"
-              >
-                <Text class="h-[13px] font-medium text-[11px] text-center" :style="primaryAi() === p.id ? theme().onPrimary : theme().text" :text="p.label" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Peer Reviewer AI" description="Second configured provider used when clicking Cross-Check to verify diffs and tests." setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
-            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
-              <Pressable
-                :for="p in aiProviderOptions"
-                :key="'ai-r-' + p.id"
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="reviewAi() === p.id ? theme().primary : theme().button"
-                @click="chooseReviewAi(p.id)"
-              >
-                <Text class="h-[13px] font-medium text-[11px] text-center" :style="reviewAi() === p.id ? theme().onPrimary : theme().text" :text="p.label" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when Neon is active." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
-            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
-              <Pressable
-                :for="m in neonModelOptions"
-                :key="'eai-m-' + m.id"
-                :testID="'settings-neon-' + m.id"
-                class="items-center justify-center shrink-0 px-[8px] h-[24px] rounded-full"
-                :style="antigravityModel() === m.id ? theme().primary : theme().button"
-                @click="chooseNeonModel(m.id)"
-              >
-                <Text class="h-[13px] font-medium text-[10px] text-center" :style="antigravityModel() === m.id ? theme().onPrimary : theme().text" :text="m.shortLabel" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Detected Local Tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="interface" title="Interface" keywords="appearance auto light dark classic glass tint pane material toolbar layout above left right below sidebar top nav hover hidden tabs">
-        <BugSettingsGroup header="Appearance">
-          <View class="flex-row pb-[10px] pt-[10px] px-[10px]">
-            <View class="flex-1 flex-col gap-[6px]">
-              <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Color scheme'" />
-              <View class="flex-row gap-[4px]">
-                <Pressable :for="opt in COLOR_SCHEMES" :key="opt.value" :testID="'appearance-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: appearanceMode() === opt.value }" @click="chooseAppearanceMode(opt.value)">
-                  <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: appearanceMode() === opt.value ? '#0a5cf5' : 'transparent' }">
-                    <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
-                      <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
-                        <path d="M0 22 L44 0 L24 0 L0 9 Z" fill="#7cc4ff" fill-opacity="0.45" />
-                        <path d="M0 59 L0 34 L22 59 Z" fill="#7fd0f5" fill-opacity="0.6" />
-                        <path d="M77 4 L38 59 L77 59 Z" fill="#0b3fc4" fill-opacity="0.35" />
-                        <path d="M77 26 L52 59 L77 59 Z" fill="#0a2fa0" fill-opacity="0.35" />
-                      </svg>
-                      <svg viewBox="0 0 45 41" class="h-[41px] w-[45px]">
-                        <rect x="0.25" y="0.25" width="44.5" height="40.5" rx="5.5" :fill="opt.value === 'dark' ? '#1c2026' : '#e4e8ef'" />
-                        <rect x="2.5" y="10" width="40" height="14.5" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
-                        <rect x="2.5" y="26.5" width="19" height="12" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
-                        <rect x="23.5" y="26.5" width="19" height="12" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
-                        <path :if="opt.value === 'system'" d="M29 0.25 H39.25 A5.5 5.5 0 0 1 44.75 5.75 V35.25 A5.5 5.5 0 0 1 39.25 40.75 H15.5 Z" fill="#1c2026" />
-                        <path :if="opt.value === 'system'" d="M25.6 10 H40 A2.5 2.5 0 0 1 42.5 12.5 V22 A2.5 2.5 0 0 1 40 24.5 H20.9 Z" fill="#0c1118" />
-                        <path :if="opt.value === 'system'" d="M23.5 26.5 H40 A2.5 2.5 0 0 1 42.5 29 V36 A2.5 2.5 0 0 1 40 38.5 H23.5 Z" fill="#0c1118" />
-                        <circle cx="5" cy="5.2" r="1.9" fill="#ff5f57" />
-                        <circle cx="10" cy="5.2" r="1.9" fill="#febc2e" />
-                        <circle cx="15" cy="5.2" r="1.9" fill="#28c840" />
-                      </svg>
-                    </View>
-                  </View>
-                  <Text class="text-[11.5px] text-center" :class="appearanceMode() === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
-                </Pressable>
-              </View>
-            </View>
-            <View class="mx-[12px] w-[1px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
-            <View class="flex-col gap-[6px] shrink-0">
-              <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Interface style'" />
-              <View class="flex-row gap-[4px]">
-                <Pressable :for="opt in STYLE_OPTIONS" :key="opt.value" :testID="'style-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: prefs().style === opt.value }" @click="setInterface({ style: opt.value })">
-                  <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: prefs().style === opt.value ? '#0a5cf5' : 'transparent' }">
-                    <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
-                      <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
-                        <path d="M0 22 L44 0 L24 0 L0 9 Z" fill="#7cc4ff" fill-opacity="0.45" />
-                        <path d="M0 59 L0 34 L22 59 Z" fill="#7fd0f5" fill-opacity="0.6" />
-                        <path d="M77 4 L38 59 L77 59 Z" fill="#0b3fc4" fill-opacity="0.35" />
-                        <path d="M77 26 L52 59 L77 59 Z" fill="#0a2fa0" fill-opacity="0.35" />
-                      </svg>
-                      <View class="h-[40px] w-[40px] rounded-full" :style="opt.value === 'glass' ? PREVIEW_GLASS : { backgroundColor: '#ffffff' }" />
-                    </View>
-                  </View>
-                  <Text class="text-[11.5px] text-center" :class="prefs().style === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
-                </Pressable>
-              </View>
-            </View>
-          </View>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Tint with theme" setting="tint-window" keywords="tint theme color glass background vibrancy">
-            <Switch variant="mac" :checked="tintWindow()" @change="tintWindow.set(selectTintWindow($event))" />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Pane material" setting="pane-material" keywords="pane glass regular material opaque">
-            <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="prefs().style === 'classic' ? 'opacity-50' : ''">
-              <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(PANE_OPTIONS, prefs().paneMaterial)" />
-              <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
-                <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-              </View>
-              <Picker testID="pane-material" accessibilityLabel="Pane material" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="PANE_OPTIONS" :value="prefs().paneMaterial" :disabled="prefs().style === 'classic'" @change="setInterface({ paneMaterial: readEventText($event) })" />
-            </View>
-          </SettingsRow>
-        </BugSettingsGroup>
-        <View class="flex-row gap-[5px] items-center mb-[12px] px-[10px]">
-          <Icon symbol="info.circle" class="h-[12px] w-[12px] text-[#000000]/45 dark:text-[#ffffff]/50" />
-          <Text testID="pane-material-note" class="flex-1 text-[#000000]/45 text-[11.5px] dark:text-[#ffffff]/50" :text="paneMaterialNote()" />
+      <SettingsRow
+        :label="activeWorkspaceLabel()"
+        :description="activeWorkspaceDesc()"
+        symbol="checkmark.circle.fill"
+        tone="green"
+        setting="active-workspace"
+        keywords="active current project"
+      >
+        <View class="items-center justify-center shrink-0 px-[9px] h-[22px] bg-[#000000]/7 dark:bg-[#ffffff]/10 rounded-full">
+          <Text class="font-medium text-[#000000]/65 text-[11px] dark:text-[#ffffff]/70" :text="activeSourceText()" />
         </View>
-        <BugSettingsGroup header="Toolbar">
-          <SettingsRow label="Toolbar layout" setting="toolbar-layout" keywords="toolbar sidebar position above top left right below bottom nav">
-            <View class="flex-row items-center p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
-              <Pressable
-                :for="opt in LAYOUT_OPTIONS"
-                :key="opt.value"
-                :testID="'layout-' + opt.value"
-                class="flex-row gap-[4px] items-center justify-center px-[11px] h-[24px] rounded-full"
-                :accessibilityLabel="opt.label"
-                :accessibilityState="{ selected: prefs().layout === opt.value }"
-                :style="prefs().layout === opt.value ? SEGMENT_ON[scheme()] : {}"
-                @click="setInterface({ layout: opt.value })"
-              >
-                <Icon :symbol="opt.symbol" class="h-[13px] w-[16px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-                <Text class="mb-[1px] text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="opt.label" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Toolbar behavior" setting="toolbar-behavior" keywords="toolbar always show hover hidden auto hide">
-            <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
-              <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(BEHAVIOR_OPTIONS, prefs().behavior)" />
-              <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
-                <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-              </View>
-              <Picker testID="toolbar-behavior" accessibilityLabel="Toolbar behavior" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="BEHAVIOR_OPTIONS" :value="prefs().behavior" @change="setInterface({ behavior: readEventText($event) })" />
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Customize tabs" setting="goto-tabs" keywords="tabs icons color fill compact shortcut hints" to="tabs" />
-        </BugSettingsGroup>
-        <Text :if="prefs().behavior !== 'always'" testID="behavior-note" class="px-[10px] text-[#000000]/45 text-[11.5px] dark:text-[#ffffff]/50" :text="behaviorNote()" />
-      </SettingsPane>
-
-      <SettingsPane id="tabs" title="Tabs" parent="interface" keywords="tabs icons color theme fill space compact rows shortcut hints">
-        <BugSettingsGroup header="Tab icons">
-          <View class="items-center justify-center m-[5px] h-[80px] rounded-[8px]" :style="{ backgroundColor: theme().sidebarBackground }">
-            <View testID="tabs-preview" class="gap-[2px] p-[6px]" :class="isHorizontal(prefs().layout) ? 'flex-row' : 'flex-col'">
-              <View
-                :for="item in PREVIEW_TABS"
-                :key="item.id"
-                class="flex-row gap-[5px] items-center px-[10px] rounded-[15px]"
-                :class="(isHorizontal(prefs().layout) ? (prefs().fillTabs ? 'justify-center w-[180px] ' : '') : 'w-[220px] ') + (compactSidebar() && !isHorizontal(prefs().layout) ? 'h-[26px]' : 'h-[30px]')"
-                :style="item.active ? theme().selection : {}"
-              >
-                <View :if="prefs().showIcons" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
-                  <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))">
-                    <svg viewBox="0 0 24 24" class="h-[10px] w-[10px]">
-                      <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                    </svg>
-                  </View>
-                </View>
-                <Text class="mb-[2px] text-[13px]" :style="item.active ? theme().text : theme().sidebarText" :text="item.label" />
-              </View>
-            </View>
-          </View>
-          <SettingsRow label="Show tab icons" setting="tab-icons" keywords="tab icons show hide">
-            <Switch variant="mac" :checked="prefs().showIcons" @change="setInterface({ showIcons: $event })" />
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Use color for tab icons" setting="tab-icon-color" keywords="color tab icons always active never">
-            <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
-              <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(ICON_COLOR_OPTIONS, prefs().iconColor)" />
-              <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
-                <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-              </View>
-              <Picker testID="tab-icon-color" accessibilityLabel="Use color for tab icons" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="ICON_COLOR_OPTIONS" :value="prefs().iconColor" :disabled="!prefs().showIcons" @change="setInterface({ iconColor: readEventText($event) })" />
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Icon theme" setting="sidebar-icon-mode" keywords="icons color green monochrome rex theme">
-            <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
-              <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(iconModeOptions, iconMode())" />
-              <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
-                <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-              </View>
-              <Picker testID="sidebar-icon-mode" accessibilityLabel="Icon theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="iconModeOptions" :value="iconMode()" :disabled="!prefs().showIcons" @change="iconMode.set(selectSidebarIconMode(readEventText($event)))" />
-            </View>
-          </SettingsRow>
-        </BugSettingsGroup>
-        <BugSettingsGroup header="Horizontal tab behavior" footer="Used when the toolbar is above or below the page.">
-          <SettingsRow label="Tabs fill available space" setting="tabs-fill" keywords="tabs fill width expand horizontal">
-            <Switch variant="mac" :checked="prefs().fillTabs" @change="setInterface({ fillTabs: $event })" />
-          </SettingsRow>
-        </BugSettingsGroup>
-        <BugSettingsGroup header="Vertical tab behavior" footer="Used when the toolbar is on the left or right.">
-          <SettingsRow label="Compact rows" setting="compact-sidebar" keywords="compact density row height">
-            <Switch variant="mac" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
-          </SettingsRow>
-        </BugSettingsGroup>
-        <BugSettingsGroup header="Shortcuts">
-          <SettingsRow label="Show shortcut hints" setting="shortcut-hints" keywords="shortcut hints command key">
-            <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
-              <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(interfaceOptions.shortcutHintModes, shortcutHintMode())" />
-              <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
-                <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
-              </View>
-              <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="interfaceOptions.shortcutHintModes" :value="shortcutHintMode()" @change="shortcutHintMode.set(selectShortcutHintMode(readEventText($event)))" />
-            </View>
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="themes" title="Themes" keywords="themes palette colors light dark swatch rex ivory oxblood terracotta merino abyssal">
-        <BugSettingsGroup :header="scheme() === 'light' ? 'Light Mode (active)' : 'Light Mode'" footer="Choose any of the 14 Rex light palettes. BugHQ opens with Ivory Gallery for crisp contrast.">
-          <View class="flex-col gap-[10px] p-[12px]">
-            <ScrollView horizontal class="pb-[4px]">
-              <View class="flex-row gap-[10px] items-start">
-                <Pressable
-                  :for="sw in lightSwatches"
-                  :key="sw.id"
-                  :testID="'swatch-' + sw.id"
-                  class="flex-col gap-[5px] items-center w-[124px]"
-                  @click="lightId.set(selectTheme('light', sw.id))"
-                >
-                  <View
-                    class="flex-col justify-between p-[8px] h-[64px] w-[112px] rounded-[11px]"
-                    :style="{
-                      backgroundColor: sw.backgroundHex,
-                      borderColor: lightId() === sw.id ? sw.accentSolid : theme().strokeSubtle,
-                      borderWidth: lightId() === sw.id ? 2.5 : 1,
-                    }"
-                  >
-                    <View class="flex-row items-center justify-between">
-                      <Text class="font-bold text-[15px]" :style="{ color: sw.foregroundHex }" :text="'Aa'" />
-                      <View class="flex-row gap-[4px] items-center">
-                        <View class="px-[5px] py-[2px] rounded-[4px]" :style="{ backgroundColor: sw.selectionHex }">
-                          <Text class="font-semibold text-[9px]" :style="{ color: sw.selectionTextHex }" :text="'~/'" />
-                        </View>
-                        <View class="h-[16px] w-[9px] rounded-[2px]" :style="{ backgroundColor: sw.cursorHex }" />
-                      </View>
-                    </View>
-                    <View class="flex-row gap-[2px] items-center">
-                      <View :for="(dot, di) in sw.ansi" :key="di" class="h-[9px] w-[9px] rounded-full" :style="{ backgroundColor: dot }" />
-                    </View>
-                  </View>
-                  <Text
-                    class="text-[11px] text-center"
-                    :class="lightId() === sw.id ? 'font-semibold' : ''"
-                    :style="lightId() === sw.id ? theme().text : theme().secondary"
-                    :numberOfLines="1"
-                    :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
-                  />
-                </Pressable>
-              </View>
-            </ScrollView>
-          </View>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Use extended theme palette" description="Apply accent and surface tokens across every panel and chart." setting="extended-palette-light" keywords="extended palette tokens">
-            <Switch variant="mac" :checked="extendedPalette()" @change="extendedPalette.set(selectExtendedPalette($event))" />
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup :header="scheme() === 'dark' ? 'Dark Mode (active)' : 'Dark Mode'" footer="Choose any of the 27 Rex dark palettes. BugHQ opens with Oxblood Library.">
-          <View class="flex-col gap-[10px] p-[12px]">
-            <ScrollView horizontal class="pb-[4px]">
-              <View class="flex-row gap-[10px] items-start">
-                <Pressable
-                  :for="sw in darkSwatches"
-                  :key="sw.id"
-                  :testID="'swatch-' + sw.id"
-                  class="flex-col gap-[5px] items-center w-[124px]"
-                  @click="darkId.set(selectTheme('dark', sw.id))"
-                >
-                  <View
-                    class="flex-col justify-between p-[8px] h-[64px] w-[112px] rounded-[11px]"
-                    :style="{
-                      backgroundColor: sw.backgroundHex,
-                      borderColor: darkId() === sw.id ? sw.accentSolid : theme().strokeSubtle,
-                      borderWidth: darkId() === sw.id ? 2.5 : 1,
-                    }"
-                  >
-                    <View class="flex-row items-center justify-between">
-                      <Text class="font-bold text-[15px]" :style="{ color: sw.foregroundHex }" :text="'Aa'" />
-                      <View class="flex-row gap-[4px] items-center">
-                        <View class="px-[5px] py-[2px] rounded-[4px]" :style="{ backgroundColor: sw.selectionHex }">
-                          <Text class="font-semibold text-[9px]" :style="{ color: sw.selectionTextHex }" :text="'~/'" />
-                        </View>
-                        <View class="h-[16px] w-[9px] rounded-[2px]" :style="{ backgroundColor: sw.cursorHex }" />
-                      </View>
-                    </View>
-                    <View class="flex-row gap-[2px] items-center">
-                      <View :for="(dot, di) in sw.ansi" :key="di" class="h-[9px] w-[9px] rounded-full" :style="{ backgroundColor: dot }" />
-                    </View>
-                  </View>
-                  <Text
-                    class="text-[11px] text-center"
-                    :class="darkId() === sw.id ? 'font-semibold' : ''"
-                    :style="darkId() === sw.id ? theme().text : theme().secondary"
-                    :numberOfLines="1"
-                    :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
-                  />
-                </Pressable>
-              </View>
-            </ScrollView>
-          </View>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Use extended theme palette" description="Apply accent and surface tokens across every panel and chart." setting="extended-palette-dark" keywords="extended palette tokens">
-            <Switch variant="mac" :checked="extendedPalette()" @change="extendedPalette.set(selectExtendedPalette($event))" />
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
-
-      <SettingsPane id="general" title="General" keywords="refresh interval login startup version appearance theme">
-        <SettingsPaneHeader
-          symbol="gearshape.fill"
-          tone="grey"
-          title="General"
-          description="Customize BugHQ sync interval, startup behavior, updates, and quick links to Interface & Themes."
-        />
-        <BugSettingsGroup header="Appearance & Themes">
-          <SettingsRow label="Themes" :description="'Light: ' + lightThemeLabel() + ' · Dark: ' + darkThemeLabel()" symbol="paintpalette.fill" tone="pink" to="themes" setting="goto-themes" keywords="theme palette light dark" />
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Interface" description="Color scheme, glass, tint, toolbar layout and tabs." symbol="sidebar.left" tone="blue" to="interface" setting="goto-interface" keywords="interface sidebar icons layout" />
-        </BugSettingsGroup>
-        <BugSettingsGroup header="Sync & Startup">
-          <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
-            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
-              <Pressable
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="refreshIntervalSec() === 0 ? theme().primary : theme().button"
-                @click="setRefreshSec(0)"
-              >
-                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? theme().onPrimary : theme().text" :text="'Off'" />
-              </Pressable>
-              <Pressable
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="refreshIntervalSec() === 30 ? theme().primary : theme().button"
-                @click="setRefreshSec(30)"
-              >
-                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? theme().onPrimary : theme().text" :text="'30s'" />
-              </Pressable>
-              <Pressable
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="refreshIntervalSec() === 60 ? theme().primary : theme().button"
-                @click="setRefreshSec(60)"
-              >
-                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? theme().onPrimary : theme().text" :text="'60s'" />
-              </Pressable>
-              <Pressable
-                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
-                :style="refreshIntervalSec() === 300 ? theme().primary : theme().button"
-                @click="setRefreshSec(300)"
-              >
-                <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 300 ? theme().onPrimary : theme().text" :text="'5m'" />
-              </Pressable>
-            </View>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Editor & AI preferences" description="Configure Zed / IDE launcher, custom CLI command, and Antigravity Gemini 4 Neon model." setting="goto-editor-ai" keywords="editor zed ide antigravity neon">
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="currentPane.set('editor-ai')">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Configure'" />
-            </Pressable>
-          </SettingsRow>
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
-            <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
-          </SettingsRow>
-        </BugSettingsGroup>
-
-        <BugSettingsGroup :if="canSelfUpdate()" header="Software Update">
-          <SettingsUpdateRow
-            appName="BugHQ"
-            symbol="arrow.down.circle.fill"
-            :status="updateStatus()"
-            @check="checkForUpdates()"
-            @install="installUpdate()"
-            @relaunch="relaunchForUpdate()"
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="profile()" />
+      <SettingsRow
+        :if="profile()"
+        label="Read key"
+        :description="pingSummary() || (profile() ? maskBugKey(profile()?.readKey || '') : '')"
+        setting="active-key"
+        keywords="read key token copy test ping"
+      >
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="runConnectionTest()">
+            <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="pingBusy() ? 'Testing...' : 'Test'" />
+          </Pressable>
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="copyActiveKey()">
+            <Text class="h-[15px] font-medium text-[12px] text-center" :class="copiedKey() ? 'text-[#248a3d] dark:text-[#30d158]' : 'text-[#000000]/85 dark:text-[#ffffff]/85'" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="profile()" />
+      <SettingsRow
+        :if="profile()"
+        label="Local repo folder"
+        :description="profile()?.localPath ? ('Linked to ' + abbreviateLocalPath(profile()?.localPath) + ' for source snippets, git blame, and editor jump.') : 'Link a local repo path (e.g. ~/Code/Apps/my-app) for inline source snippets and git blame.'"
+        setting="local-repo-path"
+        keywords="local repo path folder git blame source snippet"
+        multiline
+      >
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <TextInput
+            :bordered="false"
+            class="px-[9px] h-[26px] w-[192px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+            placeholder="~/Code/Apps/my-app"
+            :value="localPathInput()"
+            @input="localPathInput.set(readEventText($event))"
           />
-        </BugSettingsGroup>
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="saveLocalRepoPath()">
+            <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="profile()" />
+      <SettingsRow
+        :if="profile()"
+        label="Triage API token"
+        :description="profile()?.triageToken ? ('Configured (' + maskBugKey(profile()?.triageToken || '') + ')') : 'Add an Account API token with issues:triage scope (or BUGHQ_API_TOKEN in .env) to triage natively.'"
+        setting="triage-token"
+        keywords="triage api token resolve ignore"
+        multiline
+      >
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <TextInput
+            :bordered="false"
+            class="px-[9px] h-[26px] w-[192px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+            placeholder="Paste API token..."
+            :secure="true"
+            :value="triageTokenInput()"
+            @input="triageTokenInput.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="saveTriageToken()">
+            <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="profile()" />
+      <SettingsRow
+        :if="profile()"
+        label="Sentry Drop-In DSN"
+        :description="maskedSentryDsnText() || 'Point any Sentry SDK straight at BugHQ with zero code changes.'"
+        setting="sentry-dsn"
+        keywords="sentry dsn envelope drop-in sdk"
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="copyIntegrationText('dsn', sentryDsnText())">
+          <Text class="h-[15px] font-medium text-[12px] text-center" :class="copiedIntegration() === 'dsn' ? 'text-[#248a3d] dark:text-[#30d158]' : 'text-[#000000]/85 dark:text-[#ffffff]/85'" :text="copiedIntegration() === 'dsn' ? 'Copied' : 'Copy DSN'" />
+        </Pressable>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow
+        label="BugHQ MCP server"
+        :description="mcpEndpointText()"
+        setting="mcp-endpoint"
+        keywords="mcp ai claude codex cursor antigravity"
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="copyIntegrationText('mcp', mcpEndpointText())">
+          <Text class="h-[15px] font-medium text-[12px] text-center" :class="copiedIntegration() === 'mcp' ? 'text-[#248a3d] dark:text-[#30d158]' : 'text-[#000000]/85 dark:text-[#ffffff]/85'" :text="copiedIntegration() === 'mcp' ? 'Copied' : 'Copy URL'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
 
-        <BugSettingsGroup header="About">
-          <SettingsRow label="Version" :description="appVersion" setting="version" keywords="version build" />
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
-          <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
-            <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="openExternalUrl(dashboardUrl())">
-              <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Open Web'" />
+    <BugSettingsGroup header="Available Projects" :footer="statusNotice() || discoveredCountLabel()">
+      <SettingsRow
+        label="Rescan local folders"
+        :description="statusNotice() || discoveredCountLabel()"
+        setting="rescan-projects"
+        keywords="rescan refresh scan local folders"
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="refreshDiscovery(true)">
+          <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="scanning() ? 'Scanning...' : 'Rescan'" />
+        </Pressable>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="profiles().length === 0" />
+      <SettingsRow
+        :if="profiles().length === 0"
+        label="No BugHQ projects found yet"
+        description="Add BUGHQ_READ_KEY and BUGHQ_PROJECT_ID to a local .env file or connect in the Connect pane."
+        setting="empty-workspaces"
+        multiline
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[12px] h-[24px] bg-[#007aff] dark:bg-[#0a84ff] rounded-full" @click="currentPane.set('connect')">
+          <Text class="h-[15px] font-semibold text-[#ffffff] text-[12px] text-center" :text="'Connect'" />
+        </Pressable>
+      </SettingsRow>
+      <View :for="item in profiles()" :key="item.id" class="flex-col">
+        <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+        <SettingsRow
+          :label="item.name"
+          :description="rowDescription(item)"
+          :setting="'workspace-' + item.id"
+          keywords="workspace project switch"
+        >
+          <View class="flex-row gap-[6px] items-center shrink-0">
+            <Pressable
+              :if="!isProfileActive(item)"
+              class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full"
+              @click="chooseWorkspace(item.id)"
+            >
+              <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="'Use'" />
             </Pressable>
-          </SettingsRow>
-        </BugSettingsGroup>
-      </SettingsPane>
+            <View :if="isProfileActive(item)" class="items-center justify-center shrink-0 px-[10px] h-[24px] bg-[#007aff]/14 dark:bg-[#0a84ff]/20 rounded-full">
+              <Text class="h-[14px] font-semibold text-[#007aff] text-[11px] text-center dark:text-[#409cff]" :text="'Active'" />
+            </View>
+            <Pressable
+              :if="isManualProfile(item)"
+              class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
+              @click="removeWorkspace(item.id)"
+            >
+              <Text class="h-[15px] text-[#ff3b30] text-[12px] text-center dark:text-[#ff453a]" :text="'Remove'" />
+            </Pressable>
+          </View>
+        </SettingsRow>
+      </View>
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="connect" title="Connect" keywords="browser sign in read key token host">
+    <BugSettingsGroup header="Browser Sign-In" footer="Approves this Mac from your signed-in BugHQ browser session with no read key to paste.">
+      <SettingsRow
+        label="Sign in with browser"
+        :description="connectCode() ? ('Waiting for browser approval of code ' + connectCode()) : 'Opens your default browser to authorize BugHQ Desktop.'"
+        symbol="safari.fill"
+        tone="blue"
+        setting="browser-connect"
+        keywords="oauth browser login"
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[12px] h-[24px] bg-[#007aff] dark:bg-[#0a84ff] rounded-full" @click="beginBrowserSignIn()">
+          <Text class="h-[15px] font-semibold text-[#ffffff] text-[12px] text-center" :text="connectCode() ? 'Re-open Browser' : 'Sign In'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="Manual Connection" :footer="connectNotice() || 'Verified directly against your BugHQ server before saving.'">
+      <SettingsRow label="Host URL" setting="manual-host" keywords="url server host">
+        <TextInput
+          :bordered="false"
+          class="px-[9px] h-[26px] w-[230px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+          placeholder="https://bughq.org"
+          :value="formUrl()"
+          @input="formUrl.set(readEventText($event))"
+        />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Project ID" setting="manual-project" keywords="project id slug">
+        <TextInput
+          :bordered="false"
+          class="px-[9px] h-[26px] w-[230px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+          placeholder="stacks-56d0ce"
+          :value="formProject()"
+          @input="formProject.set(readEventText($event))"
+        />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Read key" setting="manual-key" keywords="read key token secret">
+        <TextInput
+          :bordered="false"
+          class="px-[9px] h-[26px] w-[230px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+          placeholder="bhq_read_..."
+          :secure="true"
+          :value="formKey()"
+          @input="formKey.set(readEventText($event))"
+        />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Display name" description="Optional label shown in the sidebar." setting="manual-name" keywords="name label">
+        <TextInput
+          :bordered="false"
+          class="px-[9px] h-[26px] w-[230px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+          placeholder="My App"
+          :value="formName()"
+          @input="formName.set(readEventText($event))"
+        />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Verify & connect" setting="manual-save">
+        <Pressable class="items-center justify-center shrink-0 px-[13px] h-[24px] bg-[#007aff] dark:bg-[#0a84ff] rounded-full" @click="saveManualKey()">
+          <Text class="h-[15px] font-semibold text-[#ffffff] text-[12px] text-center" :text="connectBusy() ? 'Verifying...' : 'Connect Workspace'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="discovery" title="Local Projects" keywords="dotenv env folders scan stacks">
+    <BugSettingsGroup header="Automatic Discovery" footer="Reads BUGHQ_READ_KEY and BUGHQ_PROJECT_ID from .env, .env.local, and decrypted .env.production files.">
+      <SettingsRow
+        label="Auto-discover local Stacks projects"
+        description="Scan local project folders and the Stacks HQ registry on launch."
+        symbol="sparkle.magnifyingglass"
+        tone="yellow"
+        setting="auto-scan"
+        keywords="auto scan launch dotenv"
+      >
+        <Switch variant="mac" :checked="autoScan()" @change="toggleAutoScan($event)" />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow
+        label="Stacks HQ registry"
+        :description="stacksRegistryDesc()"
+        setting="stacks-registry"
+        keywords="hq-desktop.json registry"
+      >
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="refreshDiscovery(true)">
+          <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="scanning() ? 'Scanning...' : 'Rescan Now'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="Watched Folders" footer="Depth-limited scan that skips node_modules, .git, storage, and build directories.">
+      <View :for="(root, ri) in scanRoots()" :key="root" class="flex-col">
+        <View :if="ri > 0" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+        <SettingsRow
+          :label="root"
+          symbol="folder.fill"
+          tone="blue"
+          :setting="'root-' + root"
+        >
+          <Pressable class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" @click="removeScanRoot(root)">
+            <Text class="h-[15px] text-[#ff3b30] text-[12px] text-center dark:text-[#ff453a]" :text="'Remove'" />
+          </Pressable>
+        </SettingsRow>
+      </View>
+      <View :if="scanRoots().length > 0" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Add folder" description="Path such as ~/Code or ~/Work" setting="add-root" keywords="add folder path">
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <TextInput
+            :bordered="false"
+            class="px-[9px] h-[26px] w-[184px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+            placeholder="~/Code/Clients"
+            :value="newRootInput()"
+            @input="newRootInput.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#007aff] dark:bg-[#0a84ff] rounded-full" @click="addScanRoot()">
+            <Text class="h-[15px] font-semibold text-[#ffffff] text-[12px] text-center" :text="'Add'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Reset default folders" setting="reset-roots">
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="resetScanRoots()">
+          <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="'Restore Defaults'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="editor-ai" title="Editor & AI" keywords="zed cursor vscode windsurf sublime webstorm antigravity neon gemini model ide custom">
+    <BugSettingsGroup header="Code Editor" footer="Used for jump-to-line from stack traces and Hotspots. Press Shift-Command-J in BugHQ to cycle editors.">
+      <SettingsRow label="Preferred code editor" setting="preferred-editor" keywords="editor zed cursor vscode windsurf sublime webstorm antigravity custom ide">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[220px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(editorPickerOptions, preferredEditor())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="preferred-editor" accessibilityLabel="Preferred code editor" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="editorPickerOptions" :value="preferredEditor()" @change="chooseEditor(readEventText($event) as PreferredEditor)" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" :if="preferredEditor() === 'custom'" />
+      <SettingsRow :if="preferredEditor() === 'custom'" label="Custom IDE command" description="Placeholders: {path}, {line}, {col}. Example: zed {path}:{line}:{col}" setting="custom-editor-cmd" keywords="custom editor cli command path line col" multiline>
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <TextInput
+            :bordered="false"
+            testID="settings-custom-editor-input"
+            class="px-[9px] h-[26px] w-[200px] font-mono text-[#000000]/85 text-[11px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+            placeholder="zed {path}:{line}:{col}"
+            :value="customEditorCmd()"
+            @input="customEditorCmd.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#007aff] dark:bg-[#0a84ff] rounded-full" @click="saveCustomEditor()">
+            <Text class="h-[15px] font-semibold text-[#ffffff] text-[12px] text-center" :text="'Save'" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="AI Fix & Cross-Check" :footer="editorNotice() || 'Choose your primary AI fixer and a peer reviewer for multi-model diff verification.'">
+      <SettingsRow label="Primary fixer" setting="primary-ai" keywords="ai provider neon claude codex primary fixer">
+        <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
+          <Pressable
+            :for="p in AI_PROVIDER_OPTIONS"
+            :key="'ai-p-' + p.id"
+            :testID="'settings-primary-ai-' + p.id"
+            class="items-center justify-center shrink-0 px-[11px] h-[24px] rounded-full"
+            :style="primaryAi() === p.id ? SEGMENT_ON[scheme()] : {}"
+            @click="choosePrimaryAi(p.id)"
+          >
+            <Text class="mb-[1px] text-[#000000]/85 text-[12.5px] dark:text-[#ffffff]/85" :class="primaryAi() === p.id ? 'font-medium' : ''" :text="p.label" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Peer reviewer" setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
+        <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
+          <Pressable
+            :for="p in AI_PROVIDER_OPTIONS"
+            :key="'ai-r-' + p.id"
+            :testID="'settings-review-ai-' + p.id"
+            class="items-center justify-center shrink-0 px-[11px] h-[24px] rounded-full"
+            :style="reviewAi() === p.id ? SEGMENT_ON[scheme()] : {}"
+            @click="chooseReviewAi(p.id)"
+          >
+            <Text class="mb-[1px] text-[#000000]/85 text-[12.5px] dark:text-[#ffffff]/85" :class="reviewAi() === p.id ? 'font-medium' : ''" :text="p.label" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Antigravity model" description="Gemini 4 Neon reasoning tier used when Neon is active." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[220px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(neonModelPickerOptions, antigravityModel())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="antigravity-model" accessibilityLabel="Antigravity model" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="neonModelPickerOptions" :value="antigravityModel()" @change="chooseNeonModel(readEventText($event) as AntigravityNeonModel)" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Detected local tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="interface" title="Interface" keywords="appearance auto light dark classic glass tint pane material toolbar layout above left right below sidebar top nav hover hidden tabs">
+    <BugSettingsGroup header="Appearance">
+      <View :if="visitedInterface()" class="flex-row pb-[10px] pt-[10px] px-[10px]">
+        <View class="flex-1 flex-col gap-[6px]">
+          <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Color scheme'" />
+          <View class="flex-row gap-[4px]">
+            <Pressable :for="opt in COLOR_SCHEMES" :key="opt.value" :testID="'appearance-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: appearanceMode() === opt.value }" @click="chooseAppearanceMode(opt.value)">
+              <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: appearanceMode() === opt.value ? '#0a5cf5' : 'transparent' }">
+                <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
+                  <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
+                    <path d="M0 22 L44 0 L24 0 L0 9 Z" fill="#7cc4ff" fill-opacity="0.45" />
+                    <path d="M0 59 L0 34 L22 59 Z" fill="#7fd0f5" fill-opacity="0.6" />
+                    <path d="M77 4 L38 59 L77 59 Z" fill="#0b3fc4" fill-opacity="0.35" />
+                    <path d="M77 26 L52 59 L77 59 Z" fill="#0a2fa0" fill-opacity="0.35" />
+                  </svg>
+                  <svg viewBox="0 0 45 41" class="h-[41px] w-[45px]">
+                    <rect x="0.25" y="0.25" width="44.5" height="40.5" rx="5.5" :fill="opt.value === 'dark' ? '#1c2026' : '#e4e8ef'" />
+                    <rect x="2.5" y="10" width="40" height="14.5" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
+                    <rect x="2.5" y="26.5" width="19" height="12" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
+                    <rect x="23.5" y="26.5" width="19" height="12" rx="2.5" :fill="opt.value === 'dark' ? '#0c1118' : '#fbfcfe'" />
+                    <path :if="opt.value === 'system'" d="M29 0.25 H39.25 A5.5 5.5 0 0 1 44.75 5.75 V35.25 A5.5 5.5 0 0 1 39.25 40.75 H15.5 Z" fill="#1c2026" />
+                    <path :if="opt.value === 'system'" d="M25.6 10 H40 A2.5 2.5 0 0 1 42.5 12.5 V22 A2.5 2.5 0 0 1 40 24.5 H20.9 Z" fill="#0c1118" />
+                    <path :if="opt.value === 'system'" d="M23.5 26.5 H40 A2.5 2.5 0 0 1 42.5 29 V36 A2.5 2.5 0 0 1 40 38.5 H23.5 Z" fill="#0c1118" />
+                    <circle cx="5" cy="5.2" r="1.9" fill="#ff5f57" />
+                    <circle cx="10" cy="5.2" r="1.9" fill="#febc2e" />
+                    <circle cx="15" cy="5.2" r="1.9" fill="#28c840" />
+                  </svg>
+                </View>
+              </View>
+              <Text class="text-[11.5px] text-center" :class="appearanceMode() === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
+            </Pressable>
+          </View>
+        </View>
+        <View class="mx-[12px] w-[0.5px] bg-[#000000]/10 dark:bg-[#ffffff]/10" />
+        <View class="flex-col gap-[6px] shrink-0">
+          <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Interface style'" />
+          <View class="flex-row gap-[4px]">
+            <Pressable :for="opt in STYLE_OPTIONS" :key="opt.value" :testID="'style-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: prefs().style === opt.value }" @click="setInterface({ style: opt.value })">
+              <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: prefs().style === opt.value ? '#0a5cf5' : 'transparent' }">
+                <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
+                  <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
+                    <path d="M0 22 L44 0 L24 0 L0 9 Z" fill="#7cc4ff" fill-opacity="0.45" />
+                    <path d="M0 59 L0 34 L22 59 Z" fill="#7fd0f5" fill-opacity="0.6" />
+                    <path d="M77 4 L38 59 L77 59 Z" fill="#0b3fc4" fill-opacity="0.35" />
+                    <path d="M77 26 L52 59 L77 59 Z" fill="#0a2fa0" fill-opacity="0.35" />
+                  </svg>
+                  <View class="h-[40px] w-[40px] rounded-full" :style="opt.value === 'glass' ? PREVIEW_GLASS : { backgroundColor: '#ffffff' }" />
+                </View>
+              </View>
+              <Text class="text-[11.5px] text-center" :class="prefs().style === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+      <View :if="visitedInterface()" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Tint with theme" setting="tint-window" keywords="tint theme color glass background vibrancy">
+        <Switch variant="mac" :checked="tintWindow()" @change="tintWindow.set(selectTintWindow($event))" />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Pane material" setting="pane-material" keywords="pane glass regular material opaque">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="prefs().style === 'classic' ? 'opacity-50' : ''">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(PANE_OPTIONS, prefs().paneMaterial)" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="pane-material" accessibilityLabel="Pane material" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="PANE_OPTIONS" :value="prefs().paneMaterial" :disabled="prefs().style === 'classic'" @change="setInterface({ paneMaterial: readEventText($event) })" />
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+    <View class="flex-row gap-[5px] items-center mb-[12px] px-[10px]">
+      <Icon symbol="info.circle" class="h-[12px] w-[12px] text-[#000000]/45 dark:text-[#ffffff]/50" />
+      <Text testID="pane-material-note" class="flex-1 text-[#000000]/45 text-[11.5px] dark:text-[#ffffff]/50" :text="paneMaterialNote()" />
+    </View>
+    <BugSettingsGroup header="Toolbar">
+      <SettingsRow label="Toolbar layout" setting="toolbar-layout" keywords="toolbar sidebar position above top left right below bottom nav">
+        <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
+          <Pressable
+            :for="opt in LAYOUT_OPTIONS"
+            :key="opt.value"
+            :testID="'layout-' + opt.value"
+            class="flex-row gap-[4px] items-center justify-center shrink-0 px-[11px] h-[24px] rounded-full"
+            :accessibilityLabel="opt.label"
+            :accessibilityState="{ selected: prefs().layout === opt.value }"
+            :style="prefs().layout === opt.value ? SEGMENT_ON[scheme()] : {}"
+            @click="setInterface({ layout: opt.value })"
+          >
+            <Icon :symbol="opt.symbol" class="h-[13px] w-[16px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+            <Text class="mb-[1px] text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="opt.label" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Toolbar behavior" setting="toolbar-behavior" keywords="toolbar always show hover hidden auto hide">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(BEHAVIOR_OPTIONS, prefs().behavior)" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="toolbar-behavior" accessibilityLabel="Toolbar behavior" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="BEHAVIOR_OPTIONS" :value="prefs().behavior" @change="setInterface({ behavior: readEventText($event) })" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Customize tabs" setting="goto-tabs" keywords="tabs icons color fill compact shortcut hints" to="tabs" />
+    </BugSettingsGroup>
+    <Text :if="prefs().behavior !== 'always'" testID="behavior-note" class="px-[10px] text-[#000000]/45 text-[11.5px] dark:text-[#ffffff]/50" :text="behaviorNote()" />
+  </SettingsPane>
+
+  <SettingsPane id="tabs" title="Tabs" parent="interface" keywords="tabs icons color theme fill space compact rows shortcut hints">
+    <BugSettingsGroup header="Tab icons">
+      <View :if="visitedTabs()" class="items-center justify-center m-[5px] h-[80px] rounded-[8px]" :style="{ backgroundColor: theme().sidebarBackground }">
+        <View testID="tabs-preview" class="gap-[2px] p-[6px]" :class="isHorizontal(prefs().layout) ? 'flex-row' : 'flex-col'">
+          <View
+            :for="item in PREVIEW_TABS"
+            :key="item.id"
+            class="flex-row gap-[5px] items-center px-[10px] rounded-[15px]"
+            :class="(isHorizontal(prefs().layout) ? (prefs().fillTabs ? 'justify-center w-[180px] ' : '') : 'w-[220px] ') + (compactSidebar() && !isHorizontal(prefs().layout) ? 'h-[26px]' : 'h-[30px]')"
+            :style="item.active ? theme().selection : {}"
+          >
+            <View :if="prefs().showIcons" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
+              <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))">
+                <svg viewBox="0 0 24 24" class="h-[10px] w-[10px]">
+                  <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </View>
+            </View>
+            <Text class="mb-[2px] text-[13px]" :style="item.active ? theme().text : theme().sidebarText" :text="item.label" />
+          </View>
+        </View>
+      </View>
+      <SettingsRow label="Show tab icons" setting="tab-icons" keywords="tab icons show hide">
+        <Switch variant="mac" :checked="prefs().showIcons" @change="setInterface({ showIcons: $event })" />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Use color for tab icons" setting="tab-icon-color" keywords="color tab icons always active never">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(ICON_COLOR_OPTIONS, prefs().iconColor)" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="tab-icon-color" accessibilityLabel="Use color for tab icons" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="ICON_COLOR_OPTIONS" :value="prefs().iconColor" :disabled="!prefs().showIcons" @change="setInterface({ iconColor: readEventText($event) })" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Icon theme" setting="sidebar-icon-mode" keywords="icons color green monochrome rex theme">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(iconModeOptions, iconMode())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="sidebar-icon-mode" accessibilityLabel="Icon theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="iconModeOptions" :value="iconMode()" :disabled="!prefs().showIcons" @change="iconMode.set(selectSidebarIconMode(readEventText($event)))" />
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+    <BugSettingsGroup header="Horizontal tab behavior" footer="Used when the toolbar is above or below the page.">
+      <SettingsRow label="Tabs fill available space" setting="tabs-fill" keywords="tabs fill width expand horizontal">
+        <Switch variant="mac" :checked="prefs().fillTabs" @change="setInterface({ fillTabs: $event })" />
+      </SettingsRow>
+    </BugSettingsGroup>
+    <BugSettingsGroup header="Vertical tab behavior" footer="Used when the toolbar is on the left or right.">
+      <SettingsRow label="Compact rows" setting="compact-sidebar" keywords="compact density row height">
+        <Switch variant="mac" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
+      </SettingsRow>
+    </BugSettingsGroup>
+    <BugSettingsGroup header="Shortcuts">
+      <SettingsRow label="Show shortcut hints" setting="shortcut-hints" keywords="shortcut hints command key">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(interfaceOptions.shortcutHintModes, shortcutHintMode())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="interfaceOptions.shortcutHintModes" :value="shortcutHintMode()" @change="shortcutHintMode.set(selectShortcutHintMode(readEventText($event)))" />
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="themes" title="Themes" keywords="themes palette colors light dark swatch rex ivory oxblood terracotta merino abyssal">
+    <BugSettingsGroup :header="scheme() === 'light' ? 'Light Mode · Active' : 'Light Mode'" footer="14 Rex light palettes. BugHQ opens with Ivory Gallery for crisp contrast.">
+      <View :if="visitedLightSwatches()" class="flex-col py-[10px] h-[112px]">
+        <ScrollView horizontal :showsHorizontalScrollIndicator="false">
+          <View class="flex-row gap-[8px] items-start px-[10px]">
+            <Pressable
+              :for="sw in lightSwatches"
+              :key="sw.id"
+              :testID="'swatch-' + sw.id"
+              class="flex-col gap-[5px] items-center shrink-0 w-[124px]"
+              :accessibilityLabel="sw.name"
+              :accessibilityState="{ selected: lightId() === sw.id }"
+              @click="pickLightTheme(sw.id)"
+            >
+              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: lightId() === sw.id ? '#0a5cf5' : 'transparent' }">
+                <svg viewBox="0 0 112 66" class="h-[66px] w-[112px]">
+                  <rect x="0.5" y="0.5" width="111" height="65" rx="10.5" :fill="sw.backgroundHex" stroke="#00000018" stroke-width="1" />
+                  <path d="M10.5 1 H29 V65 H10.5 A9.5 9.5 0 0 1 1 55.5 V10.5 A9.5 9.5 0 0 1 10.5 1 Z" :fill="sw.selectionHex" fill-opacity="0.42" />
+                  <circle cx="8" cy="8.5" r="2" fill="#ff5f57" />
+                  <circle cx="14.5" cy="8.5" r="2" fill="#febc2e" />
+                  <circle cx="21" cy="8.5" r="2" fill="#28c840" />
+                  <rect x="5" y="17" width="20" height="6" rx="3" :fill="sw.selectionHex" />
+                  <rect x="35" y="9" width="38" height="5" rx="2.5" :fill="sw.foregroundHex" fill-opacity="0.78" />
+                  <rect x="86" y="8" width="20" height="7" rx="3.5" :fill="sw.id === 'ivory-gallery' ? '#cc2929' : sw.cursorHex" />
+                  <rect x="35" y="19" width="71" height="23" rx="5" :fill="sw.foregroundHex" fill-opacity="0.06" />
+                  <path d="M6.75 26.5 H18.25 A1.75 1.75 0 0 1 18.25 30 H6.75 A1.75 1.75 0 0 1 6.75 26.5 Z M6.75 33 H21.25 A1.75 1.75 0 0 1 21.25 36.5 H6.75 A1.75 1.75 0 0 1 6.75 33 Z M42.75 25 H73.25 A1.75 1.75 0 0 1 73.25 28.5 H42.75 A1.75 1.75 0 0 1 42.75 25 Z M42.5 32 H91.5 A1.5 1.5 0 0 1 91.5 35 H42.5 A1.5 1.5 0 0 1 42.5 32 Z" :fill="sw.foregroundHex" fill-opacity="0.34" />
+                  <circle cx="39" cy="54" r="3.4" :fill="sw.ansi[0]" />
+                  <circle cx="48" cy="54" r="3.4" :fill="sw.ansi[1]" />
+                  <circle cx="57" cy="54" r="3.4" :fill="sw.ansi[2]" />
+                  <circle cx="66" cy="54" r="3.4" :fill="sw.ansi[3]" />
+                  <circle cx="75" cy="54" r="3.4" :fill="sw.ansi[4]" />
+                  <circle cx="84" cy="54" r="3.4" :fill="sw.ansi[5]" />
+                  <circle cx="93" cy="54" r="3.4" :fill="sw.ansi[6]" />
+                  <circle cx="102" cy="54" r="3.4" :fill="sw.ansi[7]" />
+                </svg>
+              </View>
+              <Text
+                class="text-[11.5px] text-center"
+                :class="lightId() === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
+                :numberOfLines="1"
+                :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
+              />
+            </Pressable>
+          </View>
+        </ScrollView>
+      </View>
+      <View :if="visitedLightSwatches()" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Light theme" setting="light-theme" keywords="light theme palette ivory gallery">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="lightThemeLabel()" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="light-theme" accessibilityLabel="Light theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="lightThemes" :value="lightId()" @change="pickLightTheme(readEventText($event))" />
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup :header="scheme() === 'dark' ? 'Dark Mode · Active' : 'Dark Mode'" footer="27 Rex dark palettes. BugHQ opens with Oxblood Library.">
+      <View :if="visitedDarkSwatches()" class="flex-col py-[10px] h-[112px]">
+        <ScrollView horizontal :showsHorizontalScrollIndicator="false">
+          <View class="flex-row gap-[8px] items-start px-[10px]">
+            <Pressable
+              :for="sw in darkSwatches"
+              :key="sw.id"
+              :testID="'swatch-' + sw.id"
+              class="flex-col gap-[5px] items-center shrink-0 w-[124px]"
+              :accessibilityLabel="sw.name"
+              :accessibilityState="{ selected: darkId() === sw.id }"
+              @click="pickDarkTheme(sw.id)"
+            >
+              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: darkId() === sw.id ? '#0a5cf5' : 'transparent' }">
+                <svg viewBox="0 0 112 66" class="h-[66px] w-[112px]">
+                  <rect x="0.5" y="0.5" width="111" height="65" rx="10.5" :fill="sw.backgroundHex" stroke="#ffffff22" stroke-width="1" />
+                  <path d="M10.5 1 H29 V65 H10.5 A9.5 9.5 0 0 1 1 55.5 V10.5 A9.5 9.5 0 0 1 10.5 1 Z" :fill="sw.selectionHex" fill-opacity="0.45" />
+                  <circle cx="8" cy="8.5" r="2" fill="#ff5f57" />
+                  <circle cx="14.5" cy="8.5" r="2" fill="#febc2e" />
+                  <circle cx="21" cy="8.5" r="2" fill="#28c840" />
+                  <rect x="5" y="17" width="20" height="6" rx="3" :fill="sw.selectionHex" />
+                  <rect x="35" y="9" width="38" height="5" rx="2.5" :fill="sw.foregroundHex" fill-opacity="0.80" />
+                  <rect x="86" y="8" width="20" height="7" rx="3.5" :fill="sw.cursorHex" />
+                  <rect x="35" y="19" width="71" height="23" rx="5" :fill="sw.foregroundHex" fill-opacity="0.08" />
+                  <path d="M6.75 26.5 H18.25 A1.75 1.75 0 0 1 18.25 30 H6.75 A1.75 1.75 0 0 1 6.75 26.5 Z M6.75 33 H21.25 A1.75 1.75 0 0 1 21.25 36.5 H6.75 A1.75 1.75 0 0 1 6.75 33 Z M42.75 25 H73.25 A1.75 1.75 0 0 1 73.25 28.5 H42.75 A1.75 1.75 0 0 1 42.75 25 Z M42.5 32 H91.5 A1.5 1.5 0 0 1 91.5 35 H42.5 A1.5 1.5 0 0 1 42.5 32 Z" :fill="sw.foregroundHex" fill-opacity="0.34" />
+                  <circle cx="39" cy="54" r="3.4" :fill="sw.ansi[0]" />
+                  <circle cx="48" cy="54" r="3.4" :fill="sw.ansi[1]" />
+                  <circle cx="57" cy="54" r="3.4" :fill="sw.ansi[2]" />
+                  <circle cx="66" cy="54" r="3.4" :fill="sw.ansi[3]" />
+                  <circle cx="75" cy="54" r="3.4" :fill="sw.ansi[4]" />
+                  <circle cx="84" cy="54" r="3.4" :fill="sw.ansi[5]" />
+                  <circle cx="93" cy="54" r="3.4" :fill="sw.ansi[6]" />
+                  <circle cx="102" cy="54" r="3.4" :fill="sw.ansi[7]" />
+                </svg>
+              </View>
+              <Text
+                class="text-[11.5px] text-center"
+                :class="darkId() === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
+                :numberOfLines="1"
+                :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
+              />
+            </Pressable>
+          </View>
+        </ScrollView>
+      </View>
+      <View :if="visitedDarkSwatches()" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Dark theme" setting="dark-theme" keywords="dark theme palette oxblood library">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="darkThemeLabel()" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="darkThemes" :value="darkId()" @change="pickDarkTheme(readEventText($event))" />
+        </View>
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="Palette Options">
+      <SettingsRow label="Use extended theme palette" description="Apply accent and surface tokens across every panel and chart." setting="extended-palette" keywords="extended palette tokens">
+        <Switch variant="mac" :checked="extendedPalette()" @change="extendedPalette.set(selectExtendedPalette($event))" />
+      </SettingsRow>
+    </BugSettingsGroup>
+  </SettingsPane>
+
+  <SettingsPane id="general" title="General" keywords="refresh interval login startup version appearance theme">
+    <BugSettingsGroup header="Appearance">
+      <SettingsRow label="Themes" :value="activeThemeLabel()" symbol="paintpalette.fill" tone="pink" to="themes" setting="goto-themes" keywords="theme palette light dark" />
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Interface" :value="prefs().style === 'glass' ? 'Glass' : 'Classic'" symbol="sidebar.left" tone="blue" to="interface" setting="goto-interface" keywords="interface sidebar icons layout" />
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="Sync & Startup">
+      <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
+        <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
+          <Pressable
+            :for="opt in REFRESH_OPTIONS"
+            :key="'ref-' + opt.value"
+            :testID="'refresh-' + opt.value"
+            class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full"
+            :style="refreshIntervalSec() === opt.value ? SEGMENT_ON[scheme()] : {}"
+            @click="setRefreshSec(opt.value)"
+          >
+            <Text class="mb-[1px] text-[#000000]/85 text-[12px] dark:text-[#ffffff]/85" :class="refreshIntervalSec() === opt.value ? 'font-medium' : ''" :text="opt.label" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Editor & AI" :value="formatEditorName(preferredEditor())" symbol="sparkles" tone="purple" to="editor-ai" setting="goto-editor-ai" keywords="editor zed ide antigravity neon" />
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Launch BugHQ at login" description="Start BugHQ automatically when you sign in to macOS." setting="launch-at-login" keywords="login startup">
+        <Switch variant="mac" :checked="launchAtLogin()" @change="toggleLaunchAtLogin($event)" />
+      </SettingsRow>
+    </BugSettingsGroup>
+
+    <BugSettingsGroup :if="canSelfUpdate()" header="Software Update">
+      <SettingsUpdateRow
+        appName="BugHQ"
+        symbol="arrow.down.circle.fill"
+        :status="updateStatus()"
+        @check="checkForUpdates()"
+        @install="installUpdate()"
+        @relaunch="relaunchForUpdate()"
+      />
+    </BugSettingsGroup>
+
+    <BugSettingsGroup header="About">
+      <SettingsRow label="Version" setting="version" keywords="version build">
+        <Text class="font-mono text-[#000000]/55 text-[12.5px] dark:text-[#ffffff]/55" :text="appVersion" />
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="BugHQ Web Dashboard" description="Open the full BugHQ web console in your browser." setting="web-dashboard">
+        <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="openExternalUrl(dashboardUrl())">
+          <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="'Open Web'" />
+        </Pressable>
+      </SettingsRow>
+    </BugSettingsGroup>
+  </SettingsPane>
 </SettingsWindow>
