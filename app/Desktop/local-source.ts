@@ -83,13 +83,17 @@ function touchMapLru<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): v
   map.set(key, value)
 }
 
+/**
+ * Run a read-only git command, stopped after `timeoutMs`. It takes no locks:
+ * one stopped while holding `index.lock` would block the user's next commit.
+ */
 async function runGitCommandAsync(args: string[], timeoutMs: number): Promise<string | null> {
   if (typeof Bun === 'undefined' || typeof Bun.spawn !== 'function')
     return null
   let proc: ReturnType<typeof Bun.spawn> | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
-    proc = Bun.spawn(['git', ...args], { stdout: 'pipe', stderr: 'ignore' })
+    proc = Bun.spawn(['git', '--no-optional-locks', ...args], { stdout: 'pipe', stderr: 'ignore' })
     let timedOut = false
     const exitPromise = proc.exited
     const timeoutPromise = new Promise<number>((resolveTimeout) => {
@@ -476,7 +480,7 @@ export function readGitFileContext(resolvedPath: string): LocalSourceGitContext 
     if (!branch)
       return null
     const statusRes = Bun.spawnSync(
-      ['git', '-C', dir, 'status', '--porcelain', '--', basename(resolvedPath)],
+      ['git', '--no-optional-locks', '-C', dir, 'status', '--porcelain', '--', basename(resolvedPath)],
       { stdout: 'pipe', stderr: 'ignore', timeout: 250 },
     )
     const dirty = statusRes.exitCode === 0 && new TextDecoder().decode(statusRes.stdout).trim().length > 0

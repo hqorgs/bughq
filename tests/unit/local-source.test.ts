@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -149,6 +149,39 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     }
     expect(readGitCommitDiff({ file: 'app/Desktop/local-source.ts', hash: 'not-a-hash', localPath: repoRoot, allowedRoots: [repoRoot] })).toBeNull()
   })
+
+  it('never writes to the git index, so a stopped read cannot leave a lock behind', async () => {
+    const repo = makeTempRepo()
+    const git = (...args: string[]) => {
+      const res = Bun.spawnSync(
+        ['git', '-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
+        { env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' }, stdout: 'ignore', stderr: 'pipe' },
+      )
+      expect(res.stderr.toString()).toBe('')
+      expect(res.exitCode).toBe(0)
+    }
+    git('init', '-q', '-b', 'main')
+    git('add', 'app')
+    git('commit', '-q', '-m', 'first')
+
+    const file = join(repo, 'app/Actions/Order.ts')
+    const index = () => readFileSync(join(repo, '.git/index')).toString('hex')
+    /** A new file date makes a plain `git status` rewrite the index, which takes `index.lock`. */
+    const redate = (seconds: number) => utimesSync(file, seconds, seconds)
+    const before = index()
+
+    redate(1_700_000_000)
+    expect(readGitFileContext(file)).toEqual({ branch: 'main', dirty: false })
+    expect(index()).toBe(before)
+
+    redate(1_700_000_100)
+    const snippet = await readLocalSourceSnippetAsync({ file: 'app/Actions/Order.ts', line: 3, localPath: repo, allowedRoots: [repo] })
+    expect(snippet?.git).toEqual({ branch: 'main', dirty: false })
+    expect(index()).toBe(before)
+
+    writeFileSync(file, 'export const changed = true\n')
+    expect(readGitFileContext(file)).toEqual({ branch: 'main', dirty: true })
+  }, { retry: 3 }) // A busy machine can exceed the 250 ms git limit; a changed index fails every try.
 
   it('detects local editors, AI CLIs, and serves capabilities & persistent scan cache from desktop agent', async () => {
     const caps = detectLocalCapabilities()
