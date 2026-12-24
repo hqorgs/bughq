@@ -326,18 +326,80 @@ async function refreshIngestRules(force = false): Promise<void> {
     ingestRules.set(rules)
 }
 
+const DEFAULT_INGEST_RULES: ProjectIngestRules = {
+  filter_bots: true,
+  filter_extensions: true,
+  filter_localhost: false,
+  filter_legacy_browsers: false,
+  pii_scrubbing: true,
+  spike_limit_per_min: 0,
+  sample_rate: 1,
+}
+
+const effectiveIngestRules = derived(() => ingestRules() ?? DEFAULT_INGEST_RULES)
+const sampleRatePct = derived(() => Math.round((effectiveIngestRules().sample_rate ?? 1) * 100))
+const activeFilterCount = derived(() => {
+  const r = effectiveIngestRules()
+  return (r.filter_bots ? 1 : 0) + (r.filter_extensions ? 1 : 0) + (r.filter_localhost ? 1 : 0) + (r.pii_scrubbing ? 1 : 0)
+})
+
+const usageRows = derived(() => usage().map((m) => {
+  const summary = quotaSummary(m)
+  const clampedPct = summary.pct === null ? null : Math.min(100, Math.max(0, summary.pct))
+  const remaining = m.limit != null && Number.isFinite(m.limit) && m.limit > 0
+    ? Math.max(0, m.limit - m.used)
+    : null
+  return {
+    label: m.label,
+    value: summary.value,
+    pct: summary.pct,
+    clampedPct,
+    remainingText: remaining !== null ? `${formatCount(remaining)} remaining` : 'No cap',
+  }
+}))
+
+const SAMPLE_RATE_OPTIONS = [1, 0.5, 0.25, 0.1] as const
+
 async function toggleIngestRule(key: 'filter_bots' | 'filter_extensions' | 'filter_localhost' | 'pii_scrubbing'): Promise<void> {
   const current = profile()
-  const cur = ingestRules()
-  if (!current || !cur || ingestRuleBusy())
+  if (!current || ingestRuleBusy())
+    return
+  const cur = effectiveIngestRules()
+  const nextVal = !cur[key]
+  ingestRuleBusy.set(true)
+  try {
+    const next = await updateProjectIngestRules(current, { [key]: nextVal })
+    ingestRules.set(next)
+    const names: Record<typeof key, string> = {
+      filter_bots: 'Bots filter',
+      filter_extensions: 'Extensions filter',
+      filter_localhost: 'Localhost filter',
+      pii_scrubbing: 'PII scrubbing',
+    }
+    showToast(`${names[key]} ${nextVal ? 'enabled' : 'disabled'}.`)
+  }
+  catch (err) {
+    showToast(err instanceof Error ? err.message : 'Could not update ingest filter.')
+  }
+  finally {
+    ingestRuleBusy.set(false)
+  }
+}
+
+async function setIngestSampleRate(rate: number): Promise<void> {
+  const current = profile()
+  if (!current || ingestRuleBusy())
+    return
+  if (Math.abs((effectiveIngestRules().sample_rate ?? 1) - rate) < 0.001)
     return
   ingestRuleBusy.set(true)
   try {
-    const next = await updateProjectIngestRules(current, { [key]: !cur[key] })
+    const next = await updateProjectIngestRules(current, { sample_rate: rate })
     ingestRules.set(next)
+    showToast(`Sample rate set to ${Math.round(rate * 100)}%.`)
   }
-  catch {
-    // Keep previous state on error
+  catch (err) {
+    showToast(err instanceof Error ? err.message : 'Could not update sample rate.')
   }
   finally {
     ingestRuleBusy.set(false)
@@ -2836,72 +2898,170 @@ onMount(() => {
       </DesktopPage>
 
       <DesktopPage :show="activeSection() === 'quotas'" testID="page-quotas">
-        <View :if="visitedQuotas()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
+        <View :if="visitedQuotas()" class="flex-col gap-[10px] pb-[14px] pt-[2px] px-[10px]">
+          <!-- Calm Header Row matching Overview, Hotspots & Observability -->
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
-            <Text class="flex-1 font-medium text-[13px]" :style="theme().text" :text="primaryQuota().summary" />
-            <Text class="text-[12px]" :style="theme().secondary" :text="countLabel(counts().events, 'event') + ' · ' + healthScore() + '% health · ' + refreshIntervalLabel()" />
+            <View class="flex-1 flex-col gap-[1px] min-w-0">
+              <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profile() ? profileName() : 'Quotas & Ingestion'" />
+              <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="'Plan usage, inbound filtering, PII scrubbing, and SDK setup'" />
+            </View>
+            <View class="flex-row gap-[6px] items-center shrink-0">
+              <View class="flex-row gap-[6px] items-center px-[9px] h-[22px] border rounded-full" :style="(primaryQuota().pct ?? 0) >= 90 ? theme().dangerTint : ((primaryQuota().pct ?? 0) >= 75 ? theme().warningTint : theme().button)">
+                <View class="h-[6px] w-[6px] rounded-full" :style="(primaryQuota().pct ?? 0) >= 90 ? theme().dotDanger : ((primaryQuota().pct ?? 0) >= 75 ? theme().dotWarning : theme().dotSuccess)" />
+                <Text class="font-semibold text-[11px]" :style="(primaryQuota().pct ?? 0) >= 90 ? theme().alert : ((primaryQuota().pct ?? 0) >= 75 ? theme().caution : theme().text)" :text="primaryQuota().summary" />
+              </View>
+            </View>
           </View>
+
+          <!-- 4 Symmetrical KPI Cards -->
+          <View :if="profile()" class="flex-row gap-[8px]">
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="navigate('issues')">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Captured Events'" />
+                <Icon symbol="waveform.path.ecg" class="h-[12px] w-[12px]" :style="theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="counts().events > 0 ? theme().text : theme().secondary" :numberOfLines="1" :text="formatCount(counts().events)" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="'Across ' + countLabel(counts().total, 'issue')" />
+            </Pressable>
+            <View class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Sample Rate'" />
+                <Icon symbol="slider.horizontal.3" class="h-[12px] w-[12px]" :style="theme().good" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="theme().text" :numberOfLines="1" :text="sampleRatePct() + '%'" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="sampleRatePct() === 100 ? 'Full fidelity capture' : 'Sampled ingestion'" />
+            </View>
+            <View class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Active Filters'" />
+                <Icon symbol="shield.lefthalf.filled" class="h-[12px] w-[12px]" :style="activeFilterCount() > 0 ? theme().good : theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="activeFilterCount() > 0 ? theme().good : theme().secondary" :numberOfLines="1" :text="activeFilterCount() + ' / 4'" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="effectiveIngestRules().pii_scrubbing ? 'PII scrubbing active' : 'PII scrubbing off'" />
+            </View>
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="openSettings('general')">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Auto-Sync'" />
+                <Icon symbol="clock" class="h-[12px] w-[12px]" :style="theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="theme().text" :numberOfLines="1" :text="refreshIntervalLabel()" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="fetchedAt() ? ('Synced ' + fetchedAt()) : 'Click to configure'" />
+            </Pressable>
+          </View>
+
           <!-- Project Quotas & Ingestion Card -->
-          <View class="flex-col gap-[6px] p-[10px] rounded-[10px]" :style="theme().card">
+          <View class="flex-col gap-[8px] p-[10px] rounded-[10px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <View class="flex-row gap-[8px] items-center">
+              <View class="flex-row gap-[6px] items-center">
                 <Icon symbol="gauge.with.dots.needle.67percent" class="h-[13px] w-[13px]" :style="theme().secondary" />
                 <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Project Quotas & Ingestion'" />
               </View>
-              <Text class="text-[11px]" :style="theme().secondary" :text="profileHost()" />
-            </View>
-            <Text :if="usage().length === 0" class="py-[6px] text-[12px]" :style="theme().secondary" :text="profile() ? 'This workspace has no reported plan limits.' : 'Connect a BugHQ project to view plan usage meters.'" />
-            <View :for="m in usage()" :key="m.label" class="flex-col gap-[6px] px-[12px] py-[10px] rounded-[8px]" :style="theme().track">
-              <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[13px]" :style="theme().text" :text="m.label" />
-                <Text class="font-semibold text-[12px]" :style="theme().good" :text="quotaSummary(m).value" />
+              <View class="flex-row gap-[8px] items-center">
+                <Text class="font-mono text-[11px]" :style="theme().secondary" :text="profileHost()" />
+                <Pressable :if="profile()" class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="theme().button" @click="openExternalUrl((profile()?.url || DEFAULT_BUG_URL) + '/settings/billing')">
+                  <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().text" :text="'Billing'" />
+                </Pressable>
               </View>
-              <View :if="quotaSummary(m).pct !== null" class="overflow-hidden h-[7px] rounded-full" :style="theme().track">
-                <View class="h-[7px] rounded-full" :style="'background-color: ' + theme().success + '; width: ' + Math.min(100, Math.max(0, quotaSummary(m).pct || 0)) + '%'" />
+            </View>
+            <View :if="usageRows().length === 0" class="flex-row gap-[10px] items-center justify-between px-[10px] py-[8px] rounded-[8px]" :style="theme().track">
+              <View class="flex-1 flex-col gap-[2px] min-w-0">
+                <Text class="font-semibold text-[12px]" :style="theme().text" :text="profile() ? 'Unmetered workspace' : 'No project connected'" />
+                <Text class="text-[11px]" :style="theme().secondary" :text="profile() ? ('No hard event cap reported · ' + countLabel(counts().events, 'event') + ' captured' + (effectiveIngestRules().spike_limit_per_min > 0 ? (' · Spike cap ' + effectiveIngestRules().spike_limit_per_min + '/m') : '')) : 'Connect a BugHQ project to inspect plan usage meters.'" />
+              </View>
+              <View :if="profile()" class="items-center justify-center shrink-0 px-[8px] h-[22px] rounded-full" :style="theme().successTint">
+                <Text class="h-[13px] font-semibold text-[10px] text-center" :style="theme().good" :text="'Unlimited'" />
+              </View>
+            </View>
+            <View :for="m in usageRows()" :key="m.label" class="flex-col gap-[6px] px-[10px] py-[8px] rounded-[8px]" :style="theme().track">
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[8px] items-center">
+                  <Text class="font-semibold text-[12px]" :style="theme().text" :text="m.label" />
+                  <Text class="text-[10px]" :style="theme().secondary" :text="m.remainingText" />
+                </View>
+                <Text class="font-mono font-semibold text-[12px]" :style="(m.pct ?? 0) >= 90 ? theme().alert : ((m.pct ?? 0) >= 75 ? theme().caution : theme().good)" :text="m.value + (m.pct !== null ? (' · ' + m.pct + '%') : '')" />
+              </View>
+              <View :if="m.clampedPct !== null" class="overflow-hidden h-[5px] rounded-full" :style="theme().button">
+                <View class="h-[5px] rounded-full" :style="{ backgroundColor: (m.pct ?? 0) >= 90 ? theme().danger : ((m.pct ?? 0) >= 75 ? theme().warning : theme().success), width: m.clampedPct + '%' }" />
               </View>
             </View>
           </View>
 
           <!-- Ingest Protection & Drop-In SDK Setup (2-Column Grid) -->
           <View :if="profile()" class="flex-row gap-[8px]">
-            <View class="flex-1 flex-col gap-[6px] p-[10px] rounded-[10px]" :style="theme().card">
+            <View class="flex-1 flex-col gap-[8px] p-[10px] rounded-[10px]" :style="theme().card">
               <View class="flex-row items-center justify-between">
-                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Inbound Filters & PII Scrubbing'" />
-                <Text class="font-mono text-[10px]" :style="theme().good" :text="ingestRules() ? ('Sample ' + Math.round((ingestRules()?.sample_rate ?? 1) * 100) + '%') : 'Default'" />
+                <View class="flex-row gap-[6px] items-center">
+                  <Icon symbol="line.3.horizontal.decrease.circle" class="h-[13px] w-[13px]" :style="theme().secondary" />
+                  <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Inbound Filters & PII Scrubbing'" />
+                </View>
+                <Text class="font-mono text-[10px]" :style="ingestRules() ? theme().good : theme().secondary" :text="ingestRules() ? ('Synced · ' + sampleRatePct() + '%') : 'Default'" />
               </View>
-              <Text class="text-[12px]" :style="theme().secondary" :text="'Drop noisy events before quota metering and scrub credit cards, emails, and SSNs server-side.'" />
-              <View class="flex-col gap-[8px]">
-                <View class="flex-row gap-[8px]">
-                  <Pressable testID="rule-bots" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[28px] rounded-full" :style="theme().button" @click="toggleIngestRule('filter_bots')">
-                    <Text class="flex-1 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Bots'" />
-                    <Text class="font-medium text-[11px]" :style="(ingestRules()?.filter_bots ?? true) ? theme().good : theme().secondary" :text="(ingestRules()?.filter_bots ?? true) ? 'Filtered' : 'Allowed'" />
+              <Text class="text-[11px]" :style="theme().secondary" :text="'Drop noisy events before quota metering and scrub credit cards, emails, and SSNs server-side.'" />
+              <View class="flex-col gap-[6px]">
+                <View class="flex-row gap-[6px]">
+                  <Pressable testID="rule-bots" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[30px] rounded-[8px]" :style="effectiveIngestRules().filter_bots ? theme().track : theme().button" @click="toggleIngestRule('filter_bots')">
+                    <View class="flex-row gap-[6px] items-center min-w-0">
+                      <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="effectiveIngestRules().filter_bots ? theme().dotSuccess : theme().dotMuted" />
+                      <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Bots'" />
+                    </View>
+                    <Text class="font-medium text-[11px]" :style="effectiveIngestRules().filter_bots ? theme().good : theme().secondary" :text="effectiveIngestRules().filter_bots ? 'Filtered' : 'Allowed'" />
                   </Pressable>
-                  <Pressable testID="rule-extensions" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[28px] rounded-full" :style="theme().button" @click="toggleIngestRule('filter_extensions')">
-                    <Text class="flex-1 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Extensions'" />
-                    <Text class="font-medium text-[11px]" :style="(ingestRules()?.filter_extensions ?? true) ? theme().good : theme().secondary" :text="(ingestRules()?.filter_extensions ?? true) ? 'Filtered' : 'Allowed'" />
+                  <Pressable testID="rule-extensions" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[30px] rounded-[8px]" :style="effectiveIngestRules().filter_extensions ? theme().track : theme().button" @click="toggleIngestRule('filter_extensions')">
+                    <View class="flex-row gap-[6px] items-center min-w-0">
+                      <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="effectiveIngestRules().filter_extensions ? theme().dotSuccess : theme().dotMuted" />
+                      <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Extensions'" />
+                    </View>
+                    <Text class="font-medium text-[11px]" :style="effectiveIngestRules().filter_extensions ? theme().good : theme().secondary" :text="effectiveIngestRules().filter_extensions ? 'Filtered' : 'Allowed'" />
                   </Pressable>
                 </View>
-                <View class="flex-row gap-[8px]">
-                  <Pressable testID="rule-localhost" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[28px] rounded-full" :style="theme().button" @click="toggleIngestRule('filter_localhost')">
-                    <Text class="flex-1 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Localhost'" />
-                    <Text class="font-medium text-[11px]" :style="(ingestRules()?.filter_localhost ?? false) ? theme().good : theme().secondary" :text="(ingestRules()?.filter_localhost ?? false) ? 'Filtered' : 'Allowed'" />
+                <View class="flex-row gap-[6px]">
+                  <Pressable testID="rule-localhost" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[30px] rounded-[8px]" :style="effectiveIngestRules().filter_localhost ? theme().track : theme().button" @click="toggleIngestRule('filter_localhost')">
+                    <View class="flex-row gap-[6px] items-center min-w-0">
+                      <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="effectiveIngestRules().filter_localhost ? theme().dotSuccess : theme().dotMuted" />
+                      <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'Localhost'" />
+                    </View>
+                    <Text class="font-medium text-[11px]" :style="effectiveIngestRules().filter_localhost ? theme().good : theme().secondary" :text="effectiveIngestRules().filter_localhost ? 'Filtered' : 'Allowed'" />
                   </Pressable>
-                  <Pressable testID="rule-pii" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[28px] rounded-full" :style="theme().button" @click="toggleIngestRule('pii_scrubbing')">
-                    <Text class="flex-1 font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'PII Scrub'" />
-                    <Text class="font-medium text-[11px]" :style="(ingestRules()?.pii_scrubbing ?? true) ? theme().good : theme().secondary" :text="(ingestRules()?.pii_scrubbing ?? true) ? 'On' : 'Off'" />
+                  <Pressable testID="rule-pii" class="flex-1 flex-row gap-[6px] items-center justify-between px-[10px] h-[30px] rounded-[8px]" :style="effectiveIngestRules().pii_scrubbing ? theme().track : theme().button" @click="toggleIngestRule('pii_scrubbing')">
+                    <View class="flex-row gap-[6px] items-center min-w-0">
+                      <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="effectiveIngestRules().pii_scrubbing ? theme().dotSuccess : theme().dotMuted" />
+                      <Text class="font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="'PII Scrub'" />
+                    </View>
+                    <Text class="font-medium text-[11px]" :style="effectiveIngestRules().pii_scrubbing ? theme().good : theme().secondary" :text="effectiveIngestRules().pii_scrubbing ? 'On' : 'Off'" />
+                  </Pressable>
+                </View>
+              </View>
+              <View class="flex-row gap-[6px] items-center justify-between pt-[6px] border-t" :style="theme().line">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Sampling'" />
+                <View class="flex-row gap-[4px] items-center">
+                  <Pressable
+                    :for="rate in SAMPLE_RATE_OPTIONS"
+                    :key="'sr-' + rate"
+                    class="items-center justify-center px-[8px] h-[22px] rounded-full"
+                    :style="Math.round(rate * 100) === sampleRatePct() ? theme().primary : theme().button"
+                    @click="setIngestSampleRate(rate)"
+                  >
+                    <Text class="h-[13px] font-mono font-semibold text-[10px] text-center" :style="Math.round(rate * 100) === sampleRatePct() ? theme().onPrimary : theme().text" :text="Math.round(rate * 100) + '%'" />
                   </Pressable>
                 </View>
               </View>
             </View>
 
             <View class="flex-1 flex-col gap-[6px] p-[10px] rounded-[10px]" :style="theme().card">
-              <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Drop-In SDK, Sentry DSN & MCP'" />
+              <View class="flex-row items-center justify-between">
+                <View class="flex-row gap-[6px] items-center">
+                  <Icon symbol="shippingbox" class="h-[13px] w-[13px]" :style="theme().secondary" />
+                  <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Drop-In SDK, Sentry DSN & MCP'" />
+                </View>
+                <Text class="font-mono text-[10px]" :style="theme().secondary" :text="'Key masked'" />
+              </View>
               <View class="flex-row gap-[8px] items-center justify-between px-[6px] py-[5px] rounded-[6px]" :style="theme().plain">
                 <View class="flex-1 min-w-0">
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Sentry Drop-In DSN'" />
-                  <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="sentryDsnText()" />
+                  <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="maskedSentryDsnText()" />
                 </View>
-                <Pressable testID="quotas-copy-dsn" class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copySetupValue('dsn', sentryDsnText())">
+                <Pressable testID="quotas-copy-dsn" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[24px] w-[86px] rounded-full" :style="theme().button" @click="copySetupValue('dsn', sentryDsnText(), 'Sentry DSN')">
+                  <Icon :symbol="copiedSetup() === 'dsn' ? 'checkmark' : 'doc.on.doc'" class="h-[9px] w-[9px]" :style="copiedSetup() === 'dsn' ? theme().good : theme().secondary" />
                   <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'dsn' ? theme().good : theme().text" :text="copiedSetup() === 'dsn' ? 'Copied' : 'Copy DSN'" />
                 </Pressable>
               </View>
@@ -2910,7 +3070,8 @@ onMount(() => {
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="'BugHQ MCP Server (AI Agents)'" />
                   <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="mcpEndpointText()" />
                 </View>
-                <Pressable testID="quotas-copy-mcp" class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copySetupValue('mcp', mcpEndpointText())">
+                <Pressable testID="quotas-copy-mcp" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[24px] w-[86px] rounded-full" :style="theme().button" @click="copySetupValue('mcp', mcpEndpointText(), 'MCP endpoint')">
+                  <Icon :symbol="copiedSetup() === 'mcp' ? 'checkmark' : 'doc.on.doc'" class="h-[9px] w-[9px]" :style="copiedSetup() === 'mcp' ? theme().good : theme().secondary" />
                   <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'mcp' ? theme().good : theme().text" :text="copiedSetup() === 'mcp' ? 'Copied' : 'Copy MCP'" />
                 </Pressable>
               </View>
@@ -2919,9 +3080,47 @@ onMount(() => {
                   <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Browser SDK (<script>)'" />
                   <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="browserSdkSnippet()" />
                 </View>
-                <Pressable testID="quotas-copy-sdk" class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copySetupValue('sdk', browserSdkSnippet())">
+                <Pressable testID="quotas-copy-sdk" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[24px] w-[86px] rounded-full" :style="theme().button" @click="copySetupValue('sdk', browserSdkSnippet(), 'Browser SDK snippet')">
+                  <Icon :symbol="copiedSetup() === 'sdk' ? 'checkmark' : 'doc.on.doc'" class="h-[9px] w-[9px]" :style="copiedSetup() === 'sdk' ? theme().good : theme().secondary" />
                   <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'sdk' ? theme().good : theme().text" :text="copiedSetup() === 'sdk' ? 'Copied' : 'Copy SDK'" />
                 </Pressable>
+              </View>
+              <View class="flex-row gap-[8px] items-center justify-between px-[6px] py-[5px] rounded-[6px]" :style="theme().plain">
+                <View class="flex-1 min-w-0">
+                  <Text class="font-semibold text-[11px]" :style="theme().text" :text="'Stacks .env Block'" />
+                  <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="'BUGHQ_URL · BUGHQ_PROJECT_ID · BUGHQ_READ_KEY'" />
+                </View>
+                <Pressable testID="quotas-copy-env" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[24px] w-[86px] rounded-full" :style="theme().button" @click="copySetupValue('env', stacksEnvSnippet(), 'Stacks .env block')">
+                  <Icon :symbol="copiedSetup() === 'env' ? 'checkmark' : 'doc.on.doc'" class="h-[9px] w-[9px]" :style="copiedSetup() === 'env' ? theme().good : theme().secondary" />
+                  <Text class="h-[13px] font-semibold text-[10px] text-center" :style="copiedSetup() === 'env' ? theme().good : theme().text" :text="copiedSetup() === 'env' ? 'Copied' : 'Copy .env'" />
+                </Pressable>
+              </View>
+            </View>
+          </View>
+
+          <!-- Workspace Connection & Diagnostics Strip -->
+          <View :if="profile()" class="flex-col gap-[8px] p-[10px] rounded-[10px]" :style="theme().card">
+            <View class="flex-row items-center justify-between">
+              <View class="flex-row gap-[6px] items-center">
+                <Icon symbol="network" class="h-[13px] w-[13px]" :style="theme().secondary" />
+                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Workspace Connection'" />
+              </View>
+              <Pressable class="items-center justify-center px-[10px] h-[22px] rounded-full" :style="theme().button" @click="openSettings('workspaces')">
+                <Text class="h-[13px] font-medium text-[10px] text-center" :style="theme().text" :text="'Manage Workspace'" />
+              </Pressable>
+            </View>
+            <View class="flex-row gap-[8px]">
+              <View class="flex-1 flex-col gap-[2px] px-[10px] py-[7px] rounded-[8px]" :style="theme().track">
+                <Text class="text-[10px]" :style="theme().secondary" :text="'Endpoint & Project'" />
+                <Text class="font-mono font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="(profile()?.url || '').replace(/^https?:\/\//, '') + ' / ' + profileProject()" />
+              </View>
+              <View class="flex-1 flex-col gap-[2px] px-[10px] py-[7px] rounded-[8px]" :style="theme().track">
+                <Text class="text-[10px]" :style="theme().secondary" :text="'Local Repository'" />
+                <Text class="font-mono font-medium text-[11px]" :style="profile()?.localPath ? theme().text : theme().secondary" :numberOfLines="1" :text="profile()?.localPath ? abbreviateLocalPath(profile()?.localPath) : 'Not linked (set in Settings)'" />
+              </View>
+              <View class="flex-1 flex-col gap-[2px] px-[10px] py-[7px] rounded-[8px]" :style="theme().track">
+                <Text class="text-[10px]" :style="theme().secondary" :text="'Credentials'" />
+                <Text class="font-medium text-[11px]" :style="profile()?.triageToken ? theme().good : theme().text" :numberOfLines="1" :text="profile()?.triageToken ? ('Read + Triage (' + profileSource() + ')') : ('Read Key · ' + maskBugKey(profile()?.readKey || ''))" />
               </View>
             </View>
           </View>
