@@ -108,6 +108,7 @@ describe('native issue filters', () => {
       '../../resources/native/desktop/Settings.stx',
       '../../resources/components/BugAiAssist.stx',
       '../../resources/components/BugIssueMeta.stx',
+      '../../resources/components/BugSettingsGroup.stx',
       '../../resources/components/BugStackTrace.stx',
       '../../resources/components/BugStatusBadge.stx',
     ]
@@ -124,5 +125,25 @@ describe('native issue filters', () => {
     expect(stepperLine).not.toContain('ml-[')
     expect(stepperLine).not.toContain('min-w-[70px]')
     expect(source).toContain('class="flex-1 flex-row flex-wrap gap-[6px] items-center min-w-0"')
+  })
+
+  it('keeps native Settings Rex-aligned, lazy-mounted, and free of per-dot NSView explosion', () => {
+    const settings = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Settings.stx'), 'utf8')
+    expect(settings).toContain('@pane="onPaneChange($event)"')
+    expect(settings).toContain(':if="visitedLightSwatches()"')
+    expect(settings).toContain(':if="visitedDarkSwatches()"')
+    expect(settings).toContain(':if="visitedInterface()"')
+    expect(settings).toContain(':if="visitedTabs()"')
+    expect(settings).toContain('testID="light-theme"')
+    expect(settings).toContain('testID="dark-theme"')
+    expect(settings).toContain('testID="preferred-editor"')
+    expect(settings).toContain('testID="antigravity-model"')
+    // ANSI dots must stay vectorized inside <svg> instead of mounting 328 individual <View> dots
+    expect(settings).not.toContain(':for="(dot, di) in sw.ansi"')
+    // Extended palette switch appears once in Palette Options rather than duplicated across Light/Dark
+    expect(settings.match(/setting="extended-palette/g)?.length).toBe(1)
+    // Keep currentPane synced with @pane and avoid hardcoding initialPane so deep links always win
+    expect(settings).not.toContain('initialPane="workspaces"')
+    expect(settings).toContain('currentPane.set(id)')
   })
 })
