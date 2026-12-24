@@ -70,76 +70,60 @@ import {
   setRefreshIntervalSec,
   sourceLabel,
 } from '../desktop-sync'
-
-import type { InterfacePrefs } from './interface'
+import type { DesktopInterfacePrefs } from '@stacksjs/stx/native/desktop'
 import {
-  BEHAVIOR_OPTIONS,
-  dressTheme,
-  ICON_COLOR_OPTIONS,
-  INTERFACE_MESSAGE,
-  interfaceCommand,
-  isHorizontal,
-  LAYOUT_OPTIONS,
-  loadInterfacePrefs,
-  PANE_OPTIONS,
-  parseInterfacePrefs,
-  saveInterfacePrefs,
-  STYLE_OPTIONS,
-  tabIconMode,
-} from './interface'
+  DESKTOP_INTERFACE_STYLE_OPTIONS,
+  DESKTOP_PANE_MATERIAL_OPTIONS,
+  DESKTOP_TAB_ICON_COLOR_OPTIONS,
+  DESKTOP_TOOLBAR_BEHAVIOR_OPTIONS,
+  DESKTOP_TOOLBAR_LAYOUT_OPTIONS,
+  desktopInterfaceCommand,
+  desktopTabIconMode,
+  dressDesktopTheme,
+  isHorizontalToolbar,
+} from '@stacksjs/stx/native/desktop'
 import {
   desktopTheme,
   interfaceOptions,
-  selectedAppearanceMode,
-  selectedCompactSidebar,
-  selectedExtendedPalette,
-  selectedShortcutHintMode,
-  selectedSidebarIconMode,
-  selectedTheme,
-  selectedTintWindow,
+  lookFromMessage,
   selectAppearanceMode,
   selectCompactSidebar,
+  selectedExtendedPalette,
+  selectedLook,
   selectExtendedPalette,
   selectShortcutHintMode,
   selectSidebarIconMode,
   selectTheme,
   selectTintWindow,
-  sidebarIconFrameStyle,
+  shell,
+  sidebarBadge,
   sidebarIconModeOptions,
-  sidebarIconPath,
-  sidebarIconScreenStyle,
-  sidebarIconStroke,
   themeOptions,
   themeSwatches,
 } from './appearance'
 
+const iconModeOptions = sidebarIconModeOptions
 const lightThemes = themeOptions('light')
 const darkThemes = themeOptions('dark')
 const lightSwatches = themeSwatches('light')
 const darkSwatches = themeSwatches('dark')
-const lightId = state(selectedTheme('light'))
-const darkId = state(selectedTheme('dark'))
-const iconMode = state(selectedSidebarIconMode())
-const iconModeOptions = sidebarIconModeOptions
-const appearanceMode = state(selectedAppearanceMode())
+const look = state(selectedLook())
 const extendedPalette = state(selectedExtendedPalette())
-const shortcutHintMode = state(selectedShortcutHintMode())
-const tintWindow = state(selectedTintWindow())
-const compactSidebar = state(selectedCompactSidebar())
-const prefs = state<InterfacePrefs>(loadInterfacePrefs())
+const prefs = state<DesktopInterfacePrefs>(shell.load())
 const systemScheme = state(desktopScheme())
 // Read the mode once: two calls are two values to the checker, so the second
 // one kept 'system' in its type and scheme() could not be passed as a scheme.
 const scheme = derived(() => {
-  const mode = appearanceMode()
+  const mode = look().appearanceMode
   return mode === 'system' ? systemScheme() : mode
 })
-const activeThemeId = derived(() => (scheme() === 'dark' ? darkId() : lightId()))
-const theme = derived(() => dressTheme(desktopTheme(scheme(), activeThemeId()), scheme(), {
+const activeThemeId = derived(() => look()[scheme()])
+const theme = derived(() => dressDesktopTheme(desktopTheme(scheme(), activeThemeId()), scheme(), {
   style: prefs().style,
   paneMaterial: prefs().paneMaterial,
-  tint: tintWindow(),
+  tint: look().tintWindow,
 }))
+const horizontalToolbar = derived(() => isHorizontalToolbar(prefs().layout))
 
 const COLOR_SCHEMES = [
   { value: 'system', label: 'Auto' },
@@ -179,8 +163,8 @@ function labelOf(options: ReadonlyArray<{ value: string, label: string }>, value
   return options.find(option => option.value === value)?.label ?? value
 }
 
-function setInterface(change: Partial<InterfacePrefs>): void {
-  prefs.set(saveInterfacePrefs(change))
+function setInterface(change: Partial<DesktopInterfacePrefs>): void {
+  prefs.set(shell.save(change))
 }
 
 const paneMaterialNote = derived(() => {
@@ -196,11 +180,11 @@ const behaviorNote = derived(() => (prefs().behavior === 'hover'
 
 function chooseAppearanceMode(mode: 'system' | 'light' | 'dark') {
   const saved = selectAppearanceMode(mode)
-  appearanceMode.set(saved)
+  look.set({ ...look(), appearanceMode: saved })
   void setNativeAppearance(saved)
 }
-const lightThemeLabel = derived(() => lightThemes.find(t => t.value === lightId())?.label || lightId())
-const darkThemeLabel = derived(() => darkThemes.find(t => t.value === darkId())?.label || darkId())
+const lightThemeLabel = derived(() => lightThemes.find(t => t.value === look().light)?.label || look().light)
+const darkThemeLabel = derived(() => darkThemes.find(t => t.value === look().dark)?.label || look().dark)
 const activeThemeLabel = derived(() => (scheme() === 'dark' ? darkThemeLabel() : lightThemeLabel()))
 
 const explicitPaneParam = getInitialWindowParam('pane')
@@ -494,13 +478,13 @@ function chooseReviewAi(tool: AiCliTool): void {
 function pickLightTheme(id: string): void {
   if (!id)
     return
-  lightId.set(selectTheme('light', id))
+  look.set({ ...look(), light: selectTheme('light', id) })
 }
 
 function pickDarkTheme(id: string): void {
   if (!id)
     return
-  darkId.set(selectTheme('dark', id))
+  look.set({ ...look(), dark: selectTheme('dark', id) })
 }
 
 function saveTriageToken(): void {
@@ -764,35 +748,24 @@ onMount(() => {
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
   // A View menu command goes to the key window, which may be this one.
   const stopCommands = onDesktopCommand((id) => {
-    const change = interfaceCommand(id)
+    const change = desktopInterfaceCommand(id)
     if (change)
       setInterface(change)
   })
   const stopMessages = onDesktopMessage((msg) => {
-    if (msg.type === INTERFACE_MESSAGE)
-      prefs.set(parseInterfacePrefs(msg.prefs))
+    const nextPrefs = shell.fromMessage(msg)
+    if (nextPrefs)
+      prefs.set(nextPrefs)
     if (msg.type === 'hq:settings-pane' && typeof msg.pane === 'string' && msg.pane) {
       markPaneVisited(msg.pane)
       currentPane.set(msg.pane)
     }
-    if (msg.type === 'bughq:theme') {
+    const nextLook = lookFromMessage(msg)
+    if (nextLook) {
       batch(() => {
-        if (typeof msg.id === 'string') {
-          if (msg.scheme === 'light') lightId.set(msg.id)
-          else if (msg.scheme === 'dark') darkId.set(msg.id)
-        }
-        if (msg.iconMode === 'theme' || msg.iconMode === 'rex-green' || msg.iconMode === 'monochrome')
-          iconMode.set(msg.iconMode)
-        if (msg.appearanceMode === 'system' || msg.appearanceMode === 'light' || msg.appearanceMode === 'dark')
-          appearanceMode.set(msg.appearanceMode)
+        look.set({ ...look(), ...nextLook })
         if (typeof msg.extendedPalette === 'boolean')
           extendedPalette.set(msg.extendedPalette)
-        if (msg.shortcutHintMode === 'command' || msg.shortcutHintMode === 'always' || msg.shortcutHintMode === 'never')
-          shortcutHintMode.set(msg.shortcutHintMode)
-        if (typeof msg.tintWindow === 'boolean')
-          tintWindow.set(msg.tintWindow)
-        if (typeof msg.compactSidebar === 'boolean')
-          compactSidebar.set(msg.compactSidebar)
       })
     }
     if (msg.type === 'hq:sync') {
@@ -1256,8 +1229,8 @@ onMount(() => {
         <View class="flex-1 flex-col gap-[6px]">
           <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Color scheme'" />
           <View class="flex-row gap-[4px]">
-            <Pressable :for="opt in COLOR_SCHEMES" :key="opt.value" :testID="'appearance-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: appearanceMode() === opt.value }" @click="chooseAppearanceMode(opt.value)">
-              <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: appearanceMode() === opt.value ? '#0a5cf5' : 'transparent' }">
+            <Pressable :for="opt in COLOR_SCHEMES" :key="opt.value" :testID="'appearance-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: look().appearanceMode === opt.value }" @click="chooseAppearanceMode(opt.value)">
+              <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: look().appearanceMode === opt.value ? '#0a5cf5' : 'transparent' }">
                 <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
                   <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
                     <path d="M0 22 L44 0 L24 0 L0 9 Z" fill="#7cc4ff" fill-opacity="0.45" />
@@ -1279,7 +1252,7 @@ onMount(() => {
                   </svg>
                 </View>
               </View>
-              <Text class="text-[11.5px] text-center" :class="appearanceMode() === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
+              <Text class="text-[11.5px] text-center" :class="look().appearanceMode === opt.value ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'" :text="opt.label" />
             </Pressable>
           </View>
         </View>
@@ -1287,7 +1260,7 @@ onMount(() => {
         <View class="flex-col gap-[6px] shrink-0">
           <Text class="pl-[5px] font-semibold text-[#000000]/55 text-[12px] dark:text-[#ffffff]/55" :text="'Interface style'" />
           <View class="flex-row gap-[4px]">
-            <Pressable :for="opt in STYLE_OPTIONS" :key="opt.value" :testID="'style-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: prefs().style === opt.value }" @click="setInterface({ style: opt.value })">
+            <Pressable :for="opt in DESKTOP_INTERFACE_STYLE_OPTIONS" :key="opt.value" :testID="'style-' + opt.value" class="flex-col gap-[6px] items-center" accessibilityRole="button" :accessibilityLabel="opt.label" :accessibilityState="{ selected: prefs().style === opt.value }" @click="setInterface({ style: opt.value })">
               <View class="items-center justify-center h-[67px] w-[85px] border-[2.5px] rounded-[17px]" :style="{ borderColor: prefs().style === opt.value ? '#0a5cf5' : 'transparent' }">
                 <View class="overflow-hidden items-center justify-center h-[59px] w-[77px] rounded-[13px]" :style="PREVIEW_SKY">
                   <svg viewBox="0 0 77 59" class="absolute left-0 top-0 h-[59px] w-[77px]">
@@ -1306,16 +1279,16 @@ onMount(() => {
       </View>
       <View :if="visitedInterface()" class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
       <SettingsRow label="Tint with theme" setting="tint-window" keywords="tint theme color glass background vibrancy">
-        <Switch variant="mac" :checked="tintWindow()" @change="tintWindow.set(selectTintWindow($event))" />
+        <Switch variant="mac" :checked="look().tintWindow" @change="look.set({ ...look(), tintWindow: selectTintWindow($event) })" />
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
       <SettingsRow label="Pane material" setting="pane-material" keywords="pane glass regular material opaque">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="prefs().style === 'classic' ? 'opacity-50' : ''">
-          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(PANE_OPTIONS, prefs().paneMaterial)" />
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(DESKTOP_PANE_MATERIAL_OPTIONS, prefs().paneMaterial)" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="pane-material" accessibilityLabel="Pane material" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="PANE_OPTIONS" :value="prefs().paneMaterial" :disabled="prefs().style === 'classic'" @change="setInterface({ paneMaterial: readEventText($event) })" />
+          <Picker testID="pane-material" accessibilityLabel="Pane material" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="DESKTOP_PANE_MATERIAL_OPTIONS" :value="prefs().paneMaterial" :disabled="prefs().style === 'classic'" @change="setInterface({ paneMaterial: readEventText($event) })" />
         </View>
       </SettingsRow>
     </BugSettingsGroup>
@@ -1327,7 +1300,7 @@ onMount(() => {
       <SettingsRow label="Toolbar layout" setting="toolbar-layout" keywords="toolbar sidebar position above top left right below bottom nav">
         <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
           <Pressable
-            :for="opt in LAYOUT_OPTIONS"
+            :for="opt in DESKTOP_TOOLBAR_LAYOUT_OPTIONS"
             :key="opt.value"
             :testID="'layout-' + opt.value"
             class="flex-row gap-[4px] items-center justify-center shrink-0 px-[11px] h-[24px] rounded-full"
@@ -1344,11 +1317,11 @@ onMount(() => {
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
       <SettingsRow label="Toolbar behavior" setting="toolbar-behavior" keywords="toolbar always show hover hidden auto hide">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
-          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(BEHAVIOR_OPTIONS, prefs().behavior)" />
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(DESKTOP_TOOLBAR_BEHAVIOR_OPTIONS, prefs().behavior)" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="toolbar-behavior" accessibilityLabel="Toolbar behavior" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="BEHAVIOR_OPTIONS" :value="prefs().behavior" @change="setInterface({ behavior: readEventText($event) })" />
+          <Picker testID="toolbar-behavior" accessibilityLabel="Toolbar behavior" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="DESKTOP_TOOLBAR_BEHAVIOR_OPTIONS" :value="prefs().behavior" @change="setInterface({ behavior: readEventText($event) })" />
         </View>
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
@@ -1360,21 +1333,15 @@ onMount(() => {
   <SettingsPane id="tabs" title="Tabs" parent="interface" keywords="tabs icons color theme fill space compact rows shortcut hints">
     <BugSettingsGroup header="Tab icons">
       <View :if="visitedTabs()" class="items-center justify-center m-[5px] h-[80px] rounded-[8px]" :style="{ backgroundColor: theme().sidebarBackground }">
-        <View testID="tabs-preview" class="gap-[2px] p-[6px]" :class="isHorizontal(prefs().layout) ? 'flex-row' : 'flex-col'">
+        <View testID="tabs-preview" class="gap-[2px] p-[6px]" :class="horizontalToolbar() ? 'flex-row' : 'flex-col'">
           <View
             :for="item in PREVIEW_TABS"
             :key="item.id"
             class="flex-row gap-[5px] items-center px-[10px] rounded-[15px]"
-            :class="(isHorizontal(prefs().layout) ? (prefs().fillTabs ? 'justify-center w-[180px] ' : '') : 'w-[220px] ') + (compactSidebar() && !isHorizontal(prefs().layout) ? 'h-[26px]' : 'h-[30px]')"
+            :class="(horizontalToolbar() ? (prefs().fillTabs ? 'justify-center w-[180px] ' : '') : 'w-[220px] ') + (look().compactSidebar && !horizontalToolbar() ? 'h-[26px]' : 'h-[30px]')"
             :style="item.active ? theme().selection : {}"
           >
-            <View :if="prefs().showIcons" class="items-center justify-center shrink-0 h-[16px] w-[20px]" :style="sidebarIconFrameStyle(scheme())">
-              <View class="items-center justify-center h-[14px] w-[18px]" :style="sidebarIconScreenStyle(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))">
-                <svg viewBox="0 0 24 24" class="h-[10px] w-[10px]">
-                  <path :d="sidebarIconPath(item.id)" fill="none" :stroke="sidebarIconStroke(scheme(), activeThemeId(), tabIconMode(iconMode(), prefs().iconColor, item.active))" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                </svg>
-              </View>
-            </View>
+            <DesktopSidebarBadge :if="prefs().showIcons" :badge="sidebarBadge(item.id, scheme(), activeThemeId(), desktopTabIconMode(look().iconMode, prefs().iconColor, item.active))" />
             <Text class="mb-[2px] text-[13px]" :style="item.active ? theme().text : theme().sidebarText" :text="item.label" />
           </View>
         </View>
@@ -1385,21 +1352,21 @@ onMount(() => {
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
       <SettingsRow label="Use color for tab icons" setting="tab-icon-color" keywords="color tab icons always active never">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
-          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(ICON_COLOR_OPTIONS, prefs().iconColor)" />
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(DESKTOP_TAB_ICON_COLOR_OPTIONS, prefs().iconColor)" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="tab-icon-color" accessibilityLabel="Use color for tab icons" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="ICON_COLOR_OPTIONS" :value="prefs().iconColor" :disabled="!prefs().showIcons" @change="setInterface({ iconColor: readEventText($event) })" />
+          <Picker testID="tab-icon-color" accessibilityLabel="Use color for tab icons" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="DESKTOP_TAB_ICON_COLOR_OPTIONS" :value="prefs().iconColor" :disabled="!prefs().showIcons" @change="setInterface({ iconColor: readEventText($event) })" />
         </View>
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
       <SettingsRow label="Icon theme" setting="sidebar-icon-mode" keywords="icons color green monochrome rex theme">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]" :class="!prefs().showIcons ? 'opacity-50' : ''">
-          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(iconModeOptions, iconMode())" />
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(iconModeOptions, look().iconMode)" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="sidebar-icon-mode" accessibilityLabel="Icon theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="iconModeOptions" :value="iconMode()" :disabled="!prefs().showIcons" @change="iconMode.set(selectSidebarIconMode(readEventText($event)))" />
+          <Picker testID="sidebar-icon-mode" accessibilityLabel="Icon theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="iconModeOptions" :value="look().iconMode" :disabled="!prefs().showIcons" @change="look.set({ ...look(), iconMode: selectSidebarIconMode(readEventText($event)) })" />
         </View>
       </SettingsRow>
     </BugSettingsGroup>
@@ -1410,17 +1377,17 @@ onMount(() => {
     </BugSettingsGroup>
     <BugSettingsGroup header="Vertical tab behavior" footer="Used when the toolbar is on the left or right.">
       <SettingsRow label="Compact rows" setting="compact-sidebar" keywords="compact density row height">
-        <Switch variant="mac" :checked="compactSidebar()" @change="compactSidebar.set(selectCompactSidebar($event))" />
+        <Switch variant="mac" :checked="look().compactSidebar" @change="look.set({ ...look(), compactSidebar: selectCompactSidebar($event) })" />
       </SettingsRow>
     </BugSettingsGroup>
     <BugSettingsGroup header="Shortcuts">
       <SettingsRow label="Show shortcut hints" setting="shortcut-hints" keywords="shortcut hints command key">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[190px]">
-          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(interfaceOptions.shortcutHintModes, shortcutHintMode())" />
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(interfaceOptions.shortcutHintModes, look().shortcutHintMode)" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="interfaceOptions.shortcutHintModes" :value="shortcutHintMode()" @change="shortcutHintMode.set(selectShortcutHintMode(readEventText($event)))" />
+          <Picker testID="shortcut-hint-mode" accessibilityLabel="Show shortcut hints" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="interfaceOptions.shortcutHintModes" :value="look().shortcutHintMode" @change="look.set({ ...look(), shortcutHintMode: selectShortcutHintMode(readEventText($event)) })" />
         </View>
       </SettingsRow>
     </BugSettingsGroup>
@@ -1437,10 +1404,10 @@ onMount(() => {
               :testID="'swatch-' + sw.id"
               class="flex-col gap-[5px] items-center shrink-0 w-[124px]"
               :accessibilityLabel="sw.name"
-              :accessibilityState="{ selected: lightId() === sw.id }"
+              :accessibilityState="{ selected: look().light === sw.id }"
               @click="pickLightTheme(sw.id)"
             >
-              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: lightId() === sw.id ? '#0a5cf5' : 'transparent' }">
+              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: look().light === sw.id ? '#0a5cf5' : 'transparent' }">
                 <svg viewBox="0 0 112 66" class="h-[66px] w-[112px]">
                   <rect x="0.5" y="0.5" width="111" height="65" rx="10.5" :fill="sw.backgroundHex" stroke="#00000018" stroke-width="1" />
                   <path d="M10.5 1 H29 V65 H10.5 A9.5 9.5 0 0 1 1 55.5 V10.5 A9.5 9.5 0 0 1 10.5 1 Z" :fill="sw.selectionHex" fill-opacity="0.42" />
@@ -1464,7 +1431,7 @@ onMount(() => {
               </View>
               <Text
                 class="text-[11.5px] text-center"
-                :class="lightId() === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
+                :class="look().light === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
                 :numberOfLines="1"
                 :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
               />
@@ -1479,7 +1446,7 @@ onMount(() => {
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="light-theme" accessibilityLabel="Light theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="lightThemes" :value="lightId()" @change="pickLightTheme(readEventText($event))" />
+          <Picker testID="light-theme" accessibilityLabel="Light theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="lightThemes" :value="look().light" @change="pickLightTheme(readEventText($event))" />
         </View>
       </SettingsRow>
     </BugSettingsGroup>
@@ -1494,10 +1461,10 @@ onMount(() => {
               :testID="'swatch-' + sw.id"
               class="flex-col gap-[5px] items-center shrink-0 w-[124px]"
               :accessibilityLabel="sw.name"
-              :accessibilityState="{ selected: darkId() === sw.id }"
+              :accessibilityState="{ selected: look().dark === sw.id }"
               @click="pickDarkTheme(sw.id)"
             >
-              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: darkId() === sw.id ? '#0a5cf5' : 'transparent' }">
+              <View class="items-center justify-center h-[74px] w-[120px] border-[2.5px] rounded-[15px]" :style="{ borderColor: look().dark === sw.id ? '#0a5cf5' : 'transparent' }">
                 <svg viewBox="0 0 112 66" class="h-[66px] w-[112px]">
                   <rect x="0.5" y="0.5" width="111" height="65" rx="10.5" :fill="sw.backgroundHex" stroke="#ffffff22" stroke-width="1" />
                   <path d="M10.5 1 H29 V65 H10.5 A9.5 9.5 0 0 1 1 55.5 V10.5 A9.5 9.5 0 0 1 10.5 1 Z" :fill="sw.selectionHex" fill-opacity="0.45" />
@@ -1521,7 +1488,7 @@ onMount(() => {
               </View>
               <Text
                 class="text-[11.5px] text-center"
-                :class="darkId() === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
+                :class="look().dark === sw.id ? 'font-semibold text-[#000000]/85 dark:text-[#ffffff]/85' : 'text-[#000000]/55 dark:text-[#ffffff]/55'"
                 :numberOfLines="1"
                 :text="sw.isDefault ? (sw.name + ' ★') : sw.name"
               />
@@ -1536,7 +1503,7 @@ onMount(() => {
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="darkThemes" :value="darkId()" @change="pickDarkTheme(readEventText($event))" />
+          <Picker testID="dark-theme" accessibilityLabel="Dark theme" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="darkThemes" :value="look().dark" @change="pickDarkTheme(readEventText($event))" />
         </View>
       </SettingsRow>
     </BugSettingsGroup>

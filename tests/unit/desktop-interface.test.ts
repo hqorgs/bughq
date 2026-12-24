@@ -1,127 +1,176 @@
-import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
-import { desktopTheme } from '../../resources/native/desktop/appearance'
-import {
-  dressTheme,
-  interfaceCommand,
-  loadInterfacePrefs,
-  parseInterfacePrefs,
-  pointerZone,
-  saveInterfacePrefs,
-  tabIconMode,
-  viewMenuItems,
-  withOpacity,
-} from '../../resources/native/desktop/interface'
+import type { DesktopToolbarLayout } from '@stacksjs/stx/native/desktop'
+import { dressDesktopTheme } from '@stacksjs/stx/native/desktop'
+import { compileNativeBundle } from '@stacksjs/stx/native'
+import { mountNativeScreen } from '@stacksjs/stx/native/testing'
+import { afterAll, beforeAll, describe, expect, it } from 'bun:test'
+import { resolve } from 'node:path'
+import { desktopTheme, sidebarBadge } from '../../resources/native/desktop/appearance'
 
-const host = globalThis as Record<string, any>
-const original = host.craft
-let stored: Map<string, string>
-let posted: any[]
+const root = resolve(import.meta.dir, '../..')
+const pages = ['overview', 'issues', 'hotspots', 'observability', 'quotas']
+const layouts: DesktopToolbarLayout[] = ['above', 'left', 'right', 'below']
+const profile = { id: 'p1', name: 'Shop', project: 'shop', url: 'https://bug.test', readKey: 'sample', source: 'saved' }
+const issue = { title: 'Broken', level: 'error', count: 1, users: 1, culprit: 'app/a.ts:1', firstSeen: '2026-01-01T00:00:00Z', lastSeen: '2026-01-01T00:00:00Z' }
+const issues = [{ ...issue, id: 'a', status: 'unresolved' }, { ...issue, id: 'b', status: 'unresolved' }]
 
-beforeEach(() => {
-  stored = new Map()
-  posted = []
-  host.craft = {
-    storage: { getSync: (key: string) => stored.get(key) ?? null, setSync: (key: string, value: string) => stored.set(key, value) },
-    desktop: { post: (message: unknown) => posted.push(message) },
+let code = ''
+beforeAll(async () => {
+  const screens = { Main: 'resources/native/desktop/Main.stx', Settings: 'resources/native/desktop/Settings.stx' }
+  code = (await compileNativeBundle({ root, screens: Object.fromEntries(Object.entries(screens).map(([name, file]) => [name, resolve(root, file)])), initialScreen: 'Main' })).code
+}, 30000)
+
+const open: Array<() => void> = []
+afterAll(() => open.forEach(close => close()))
+
+/** A window of the app on its own preference store, with the host's side of the bridge in reach. */
+async function launch(name: 'Main' | 'Settings', storage: Record<string, string> = {}) {
+  const host = {
+    command: (_id: string) => {},
+    message: (_message: unknown) => {},
+    modifiers: (_held: { command: boolean }) => {},
+    sent: [] as unknown[],
+    menus: [] as Array<{ label: string, items: Array<{ id?: string, checked?: boolean }> }>,
   }
-})
-afterEach(() => {
-  host.craft = original
-})
-
-describe('interface preferences', () => {
-  it('starts as Rex does: a glass window with its toolbar always on the left', () => {
-    expect(loadInterfacePrefs()).toEqual({
-      style: 'glass',
-      paneMaterial: 'glass',
-      layout: 'left',
-      behavior: 'always',
-      showIcons: true,
-      iconColor: 'always',
-      fillTabs: false,
-    })
+  const off = () => {}
+  const screen = mountNativeScreen(code, name, {
+    platform: 'macos',
+    reducedMotion: true,
+    api: () => { throw new Error('offline') },
+    storage: {
+      'bughq.native.profiles.v1': JSON.stringify({ activeId: 'p1', profiles: [profile] }),
+      'bughq.native.dashCache.v1.p1': JSON.stringify({ issues, usage: [], fetchedAt: '10:00' }),
+      ...storage,
+    },
+    craft: {
+      appearance: { onChange: () => off },
+      desktop: {
+        onCommand(handler: typeof host.command) { host.command = handler; return off },
+        onMessage(handler: typeof host.message) { host.message = handler; return off },
+        onModifiers(handler: typeof host.modifiers) { host.modifiers = handler; return off },
+        post(message: unknown) { host.sent.push(message) },
+        setMenus(menus: typeof host.menus) { host.menus = menus },
+      },
+    },
   })
+  open.push(() => screen.unmount())
+  const node = (id: string) => screen.byTestID(id)
+  // The window works behind its launch splash, so there is no need to wait that out.
+  if (name === 'Main')
+    await screen.waitFor(() => host.menus.length > 0, 'the main window')
+  const act = async (change: () => void) => {
+    change()
+    await screen.settle()
+  }
+  return { screen, host, node, act }
+}
 
-  it('keeps every saved choice, and tells the other windows about it', () => {
-    saveInterfacePrefs({ layout: 'above' })
-    saveInterfacePrefs({ behavior: 'hover', fillTabs: true })
-    expect(loadInterfacePrefs()).toMatchObject({ layout: 'above', behavior: 'hover', fillTabs: true })
-    const last = posted.filter(message => message.type === 'bughq:interface').at(-1)
-    expect(last.prefs).toEqual(loadInterfacePrefs())
-  })
+const saved = (prefs: object) => ({ 'bughq.native.interface.v1': JSON.stringify(prefs) })
+const isSelected = (node: { props: Record<string, any> } | undefined) => node?.props.accessibilityState?.selected === true
 
-  it('carries over a sidebar that was already on the right', () => {
-    saveInterfacePrefs({ layout: 'right' })
-    stored.delete('bughq.native.interface.v1')
-    expect(loadInterfacePrefs().layout).toBe('right')
-  })
-
-  it('drops only the fields it cannot read', () => {
-    expect(parseInterfacePrefs({ layout: 'sideways', behavior: 'hidden', showIcons: false }))
-      .toMatchObject({ layout: 'left', behavior: 'hidden', showIcons: false })
-    stored.set('bughq.native.interface.v1', '{broken')
-    expect(loadInterfacePrefs().layout).toBe('left')
-  })
-})
-
-describe('a toolbar that shows on hover', () => {
-  it('finds the pointer on its edge, over the toolbar, or on the page, on every side', () => {
-    const window = { width: 1180, height: 760 }
-    const at = (layout: Parameters<typeof pointerZone>[0], x: number, y: number) => pointerZone(layout, { ...window, x, y })
-    expect([at('above', 600, 5), at('above', 600, 40), at('above', 600, 47)]).toEqual(['edge', 'toolbar', 'page'])
-    expect([at('below', 600, 755), at('below', 600, 720), at('below', 600, 700)]).toEqual(['edge', 'toolbar', 'page'])
-    expect([at('left', 5, 300), at('left', 200, 300), at('left', 241, 300)]).toEqual(['edge', 'toolbar', 'page'])
-    expect([at('right', 1175, 300), at('right', 1000, 300), at('right', 900, 300)]).toEqual(['edge', 'toolbar', 'page'])
-  })
-})
-
-describe('the View menu', () => {
-  it('checks the current choices and turns each command into its change', () => {
-    const prefs = parseInterfacePrefs({ layout: 'below', behavior: 'hover', style: 'classic' })
-    const items = viewMenuItems(prefs)
-    expect(items.filter(item => item.checked).map(item => item.id)).toEqual(['layout-below', 'behavior-hover', 'style-classic'])
-    for (const item of items.filter(item => 'checked' in item))
-      expect(interfaceCommand(String(item.id))).not.toBeNull()
-    expect(interfaceCommand('layout-above')).toEqual({ layout: 'above' })
-    expect(interfaceCommand('layout-nowhere')).toBeNull()
-    expect(interfaceCommand('refresh')).toBeNull()
-  })
-})
-
-describe('the interface style', () => {
-  it('is see-through in Glass and opaque in Classic, in both schemes', () => {
-    for (const [scheme, id] of [['light', 'ivory-gallery'], ['dark', 'oxblood-library']] as const) {
-      const theme = desktopTheme(scheme, id)
-      const glass = dressTheme(theme, scheme, { style: 'glass', paneMaterial: 'glass', tint: true })
-      const regular = dressTheme(theme, scheme, { style: 'glass', paneMaterial: 'regular', tint: true })
-      const classic = dressTheme(theme, scheme, { style: 'classic', paneMaterial: 'glass', tint: true })
-      expect(glass.canvas.backgroundColor).toContain(' / ')
-      expect(glass.pane.backgroundColor).toContain(' / ')
-      expect(regular.canvas.backgroundColor).toContain(' / ')
-      expect(regular.pane.backgroundColor).not.toContain(' / ')
-      expect(classic.canvas.backgroundColor).not.toContain(' / ')
-      expect(classic.pane.backgroundColor).not.toContain(' / ')
-      expect(classic.selection.boxShadow).toEqual([])
+describe('the toolbar', () => {
+  it('sits on the chosen edge with the page beside it, and opens every page from there', async () => {
+    const docked = {
+      above: { marginTop: 46, marginLeft: 8, marginRight: 8, marginBottom: 8 },
+      left: { marginTop: 8, marginLeft: 240, marginRight: 8, marginBottom: 8 },
+      right: { marginTop: 8, marginLeft: 8, marginRight: 240, marginBottom: 8 },
+      below: { marginTop: 8, marginLeft: 8, marginRight: 8, marginBottom: 46 },
     }
+    await Promise.all(layouts.map(async (layout) => {
+      const { screen, node, act } = await launch('Main', saved({ layout }))
+      const [bar, link] = layout === 'left' || layout === 'right' ? ['sidebar', 'nav-'] : ['topbar', 'tab-']
+      expect(node(bar)).toBeDefined()
+      expect(node(bar === 'sidebar' ? 'topbar' : 'sidebar')).toBeUndefined()
+      expect(node('workspace')?.style).toMatchObject(docked[layout])
+      expect(node(link + 'issues')?.props.accessibilityLabel).toBe('Issues, 2')
+      for (const page of pages) {
+        await act(() => screen.press(node(link + page)!))
+        expect(pages.filter(id => isSelected(node(link + id)))).toEqual([page])
+      }
+      expect(screen.mutationErrors).toEqual([])
+    }))
+  }, 30000)
+
+  it('keeps a sidebar that was on the right before there were four layouts', async () => {
+    const { node } = await launch('Main', { 'bughq.desktop.sidebarPosition': 'right' })
+    expect(node('workspace')?.style).toMatchObject({ marginLeft: 8, marginRight: 240 })
+  }, 15000)
+
+  it('shows at its edge under Show on hover, and hides when the pointer leaves', async () => {
+    const { screen, node, act } = await launch('Main', saved({ behavior: 'hover' }))
+    const move = (x: number) => act(() => screen.press(node('toolbar-hover-sensor')!, 'onPointerMove', { x, y: 300, width: 1180, height: 760 }))
+    await move(600)
+    expect(node('sidebar')).toBeUndefined()
+    await move(3)
+    expect(node('sidebar')).toBeDefined()
+    expect(node('workspace')?.style).toMatchObject({ marginLeft: 8 })
+    await move(700)
+    await screen.waitFor(() => !node('sidebar'), 'the toolbar to hide')
+  }, 15000)
+
+  it('follows the View menu and tells the other windows', async () => {
+    const { host, node, act } = await launch('Main')
+    const checked = () => host.menus.find(menu => menu.label === 'View')?.items.filter(item => item.checked).map(item => item.id)
+    expect(checked()).toEqual(['layout-left', 'behavior-always', 'style-glass'])
+    await act(() => host.command('toggle-toolbar'))
+    expect(node('sidebar')).toBeUndefined()
+    await act(() => host.command('toggle-toolbar'))
+    expect(node('sidebar')).toBeDefined()
+    await act(() => host.command('behavior-hidden'))
+    expect(checked()).toEqual(['layout-left', 'behavior-hidden', 'style-glass'])
+    expect(host.sent.at(-1)).toMatchObject({ type: 'bughq:interface', prefs: { behavior: 'hidden' } })
+    expect(node('sidebar')).toBeUndefined()
+    await act(() => host.command('reveal-toolbar'))
+    expect(node('sidebar')).toBeDefined()
+    await act(() => host.command('escape'))
+    expect(node('sidebar')).toBeUndefined()
+  }, 15000)
+
+  it('shows shortcuts in place of the count while Command is held', async () => {
+    const { screen, host, act } = await launch('Main')
+    const hints = () => screen.texts().filter(text => /^⌘[\dK,]$/.test(text)).sort()
+    expect(hints()).toEqual([])
+    await act(() => host.modifiers({ command: true }))
+    expect(hints()).toEqual(['⌘,', '⌘1', '⌘2', '⌘3', '⌘4', '⌘5', '⌘K'])
+    await act(() => host.modifiers({ command: false }))
+    expect(hints()).toEqual([])
+  }, 15000)
+})
+
+describe('Settings', () => {
+  it('saves each choice, shows it in the preview and sends it to the main window', async () => {
+    const main = await launch('Main')
+    const settings = await launch('Settings', { 'stx:settings:bughq-settings': 'interface' })
+    await settings.screen.waitFor(() => !!settings.node('layout-below'), 'the Interface pane')
+    const relay = () => main.act(() => settings.host.sent.splice(0).forEach(message => main.host.message(message)))
+    await settings.act(() => settings.screen.press(settings.node('layout-below')!))
+    await relay()
+    expect(isSelected(settings.node('layout-below'))).toBe(true)
+    expect(main.node('topbar')).toBeDefined()
+    await settings.act(() => settings.screen.press(settings.node('toolbar-behavior')!, 'onValueChange', { value: 'hidden' }))
+    await relay()
+    expect(main.node('topbar')).toBeUndefined()
+    const pane = main.node('workspace')?.style.backgroundColor
+    await settings.act(() => settings.screen.press(settings.node('light-theme')!, 'onValueChange', { value: 'merino-light' }))
+    await relay()
+    expect(main.node('workspace')?.style.backgroundColor).not.toBe(pane)
+  }, 20000)
+})
+
+describe('the crimson', () => {
+  const screens = (id: string, mode?: 'theme' | 'monochrome') => sidebarBadge('issues', 'light', id, mode).screen.gradientVia
+
+  it('colors the badges of the default themes only', () => {
+    expect(screens('ivory-gallery', 'theme')).toBe('#c22724')
+    expect(screens('merino-light', 'theme')).not.toBe('#c22724')
+    expect(screens('ivory-gallery', 'monochrome')).not.toBe('#c22724')
+    expect(sidebarBadge('issues', 'dark', 'oxblood-library', 'theme').screen.gradientVia).toBe('#b32321')
   })
 
-  it('takes the theme out of the window, not out of the page, without tint', () => {
-    const theme = desktopTheme('dark', 'oxblood-library')
-    const plain = dressTheme(theme, 'dark', { style: 'glass', paneMaterial: 'regular', tint: false })
-    expect(plain.canvas.backgroundColor).not.toContain(theme.sidebarBackground.slice(0, -1))
-    expect(plain.pane.backgroundColor).toBe(theme.paneBackground)
-  })
-
-  it('sets one opacity on a color, whether or not it had one', () => {
-    expect(withOpacity('color(display-p3 1 1 1)', 0.5)).toBe('color(display-p3 1 1 1 / 0.5)')
-    expect(withOpacity('color(display-p3 1 1 1 / 0.9)', 0.5)).toBe('color(display-p3 1 1 1 / 0.5)')
-    expect(withOpacity('color(display-p3 1 1 1 / 0.9)', 1)).toBe('color(display-p3 1 1 1)')
-  })
-
-  it('colors tab icons always, on the active tab, or never', () => {
-    expect(tabIconMode('theme', 'always', false)).toBe('theme')
-    expect(tabIconMode('theme', 'active', true)).toBe('theme')
-    expect(tabIconMode('theme', 'active', false)).toBe('monochrome')
-    expect(tabIconMode('rex-green', 'never', true)).toBe('monochrome')
+  it('replaces the blue accent of the default light theme, in Glass and in Classic', () => {
+    for (const style of ['glass', 'classic'] as const) {
+      const theme = dressDesktopTheme(desktopTheme('light', 'ivory-gallery'), 'light', { style, paneMaterial: 'glass', tint: true })
+      expect(theme.link.color).toBe('color(display-p3 0.78 0.16 0.16)')
+      expect(theme.canvas.backgroundColor.includes(' / ')).toBe(style === 'glass')
+    }
   })
 })
