@@ -703,11 +703,11 @@ onMount(() => {
             setting="active-key"
             keywords="read key token copy test ping"
           >
-            <View class="flex-row gap-[6px] items-center">
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="runConnectionTest()">
+            <View class="flex-row gap-[6px] items-center shrink-0">
+              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="runConnectionTest()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="pingBusy() ? 'Testing...' : 'Test'" />
               </Pressable>
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyActiveKey()">
+              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyActiveKey()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="copiedKey() ? theme().good : theme().text" :text="copiedKey() ? 'Copied' : 'Copy Key'" />
               </Pressable>
             </View>
@@ -721,7 +721,7 @@ onMount(() => {
             keywords="local repo path folder git blame source snippet"
             multiline
           >
-            <View class="flex-row gap-[6px] items-center">
+            <View class="flex-row gap-[6px] items-center shrink-0">
               <TextInput
                 :bordered="false"
                 class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
@@ -730,7 +730,7 @@ onMount(() => {
                 :value="localPathInput()"
                 @input="localPathInput.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveLocalRepoPath()">
+              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveLocalRepoPath()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
               </Pressable>
             </View>
@@ -744,7 +744,7 @@ onMount(() => {
             keywords="triage api token resolve ignore"
             multiline
           >
-            <View class="flex-row gap-[6px] items-center">
+            <View class="flex-row gap-[6px] items-center shrink-0">
               <TextInput
                 :bordered="false"
                 class="px-[8px] h-[24px] w-[170px] text-[12px] rounded-[6px]"
@@ -754,7 +754,7 @@ onMount(() => {
                 :value="triageTokenInput()"
                 @input="triageTokenInput.set(readEventText($event))"
               />
-              <Pressable class="items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveTriageToken()">
+              <Pressable class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="theme().button" @click="saveTriageToken()">
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Save'" />
               </Pressable>
             </View>
@@ -808,7 +808,7 @@ onMount(() => {
             </Pressable>
           </SettingsRow>
 
-          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
+          <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" :if="profiles().length > 0" />
           <SettingsRow
             :for="item in profiles()"
             :key="item.id"
@@ -817,21 +817,21 @@ onMount(() => {
             :setting="'workspace-' + item.id"
             keywords="workspace project switch"
           >
-            <View class="flex-row gap-[8px] items-center">
+            <View class="flex-row gap-[8px] items-center shrink-0">
               <Pressable
                 :if="!isProfileActive(item)"
-                class="items-center justify-center px-[10px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full"
                 :style="theme().button"
                 @click="chooseWorkspace(item.id)"
               >
                 <Text class="h-[15px] font-medium text-[12px] text-center" :style="theme().text" :text="'Use'" />
               </Pressable>
-              <View :if="isProfileActive(item)" class="items-center justify-center px-[9px] h-[24px] rounded-full" :style="theme().tint">
+              <View :if="isProfileActive(item)" class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" :style="theme().tint">
                 <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().link" :text="'Active'" />
               </View>
               <Pressable
                 :if="isManualProfile(item)"
-                class="items-center justify-center px-[8px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[8px] h-[24px] rounded-full"
                 @click="removeWorkspace(item.id)"
               >
                 <Text class="h-[15px] text-[12px] text-center" :style="theme().alert" :text="'Remove'" />
@@ -1026,11 +1026,11 @@ onMount(() => {
 
         <BugSettingsGroup header="AI Providers & Cross-Check">
           <SettingsRow label="Primary Fixer AI" description="Default provider shown in the Issue Detail AI Fix card." setting="primary-ai" keywords="ai provider neon claude codex primary fixer">
-            <View class="flex-row gap-[4px] items-center">
+            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
               <Pressable
                 :for="p in aiProviderOptions"
                 :key="'ai-p-' + p.id"
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="primaryAi() === p.id ? theme().primary : theme().button"
                 @click="choosePrimaryAi(p.id)"
               >
@@ -1040,11 +1040,11 @@ onMount(() => {
           </SettingsRow>
           <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
           <SettingsRow label="Peer Reviewer AI" description="Second configured provider used when clicking Cross-Check to verify diffs and tests." setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
-            <View class="flex-row gap-[4px] items-center">
+            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
               <Pressable
                 :for="p in aiProviderOptions"
                 :key="'ai-r-' + p.id"
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="reviewAi() === p.id ? theme().primary : theme().button"
                 @click="chooseReviewAi(p.id)"
               >
@@ -1054,12 +1054,12 @@ onMount(() => {
           </SettingsRow>
           <View class="mx-[10px] h-[1px] bg-[#000000]/7 dark:bg-[#ffffff]/9" />
           <SettingsRow label="Antigravity Neon Model" description="Gemini 4 Neon reasoning tier used when Neon is active." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
-            <View class="flex-row gap-[4px] items-center">
+            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
               <Pressable
                 :for="m in neonModelOptions"
                 :key="'eai-m-' + m.id"
                 :testID="'settings-neon-' + m.id"
-                class="items-center justify-center px-[8px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[8px] h-[24px] rounded-full"
                 :style="antigravityModel() === m.id ? theme().primary : theme().button"
                 @click="chooseNeonModel(m.id)"
               >
@@ -1362,30 +1362,30 @@ onMount(() => {
         </BugSettingsGroup>
         <BugSettingsGroup header="Sync & Startup">
           <SettingsRow label="Auto-refresh interval" description="Keep issue counts and events updated while BugHQ is open." setting="refresh-interval" keywords="poll refresh interval">
-            <View class="flex-row gap-[4px] items-center">
+            <View class="flex-row flex-wrap gap-[4px] items-center justify-end shrink-0">
               <Pressable
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 0 ? theme().primary : theme().button"
                 @click="setRefreshSec(0)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 0 ? theme().onPrimary : theme().text" :text="'Off'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 30 ? theme().primary : theme().button"
                 @click="setRefreshSec(30)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 30 ? theme().onPrimary : theme().text" :text="'30s'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 60 ? theme().primary : theme().button"
                 @click="setRefreshSec(60)"
               >
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="refreshIntervalSec() === 60 ? theme().onPrimary : theme().text" :text="'60s'" />
               </Pressable>
               <Pressable
-                class="items-center justify-center px-[9px] h-[24px] rounded-full"
+                class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full"
                 :style="refreshIntervalSec() === 300 ? theme().primary : theme().button"
                 @click="setRefreshSec(300)"
               >

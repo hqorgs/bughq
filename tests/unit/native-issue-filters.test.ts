@@ -116,4 +116,13 @@ describe('native issue filters', () => {
       expect(source).not.toMatch(/[—–]/)
     }
   })
+
+  it('keeps the Issue Detail event stepper unclipped inside a flexible badge row', () => {
+    const source = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Main.stx'), 'utf8')
+    const stepperLine = source.split('\n').find(line => line.includes('testID="event-stepper"'))
+    expect(stepperLine).toBeDefined()
+    expect(stepperLine).not.toContain('ml-[')
+    expect(stepperLine).not.toContain('min-w-[70px]')
+    expect(source).toContain('class="flex-1 flex-row flex-wrap gap-[6px] items-center min-w-0"')
+  })
 })
