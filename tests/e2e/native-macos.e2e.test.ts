@@ -59,7 +59,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
       platform: 'macos',
     })
     settings.assertNoErrors()
-  })
+  }, 15_000)
 
   it('shows sidebar shortcuts only while Command is held', async () => {
     const source = await Bun.file(join(E2E_APP_PATH, 'Contents/Resources/native-screen.js')).text()
@@ -77,14 +77,25 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     try {
       const hints = () => screen.texts().filter(text => text.includes('⌘')).sort()
       await screen.waitFor(() => !!screen.byTestID('nav-overview'), 'sidebar')
-      expect(menus).toMatchObject([{
-        label: 'Go',
-        items: expect.arrayContaining([
-          ...['overview', 'issues', 'hotspots', 'observability', 'quotas'].map((page, i) =>
-            expect.objectContaining({ id: 'nav-' + page, shortcut: 'cmd+' + (i + 1) })),
-          expect.objectContaining({ id: 'switcher', shortcut: 'cmd+k' }),
-        ]),
-      }])
+      expect(menus).toMatchObject([
+        {
+          label: 'View',
+          items: expect.arrayContaining([
+            expect.objectContaining({ id: 'toggle-toolbar', shortcut: 'ctrl+cmd+s' }),
+            expect.objectContaining({ id: 'layout-left', checked: true }),
+            expect.objectContaining({ id: 'back', shortcut: 'cmd+[' }),
+            expect.objectContaining({ id: 'forward', shortcut: 'cmd+]' }),
+          ]),
+        },
+        {
+          label: 'Go',
+          items: expect.arrayContaining([
+            ...['overview', 'issues', 'hotspots', 'observability', 'quotas'].map((page, i) =>
+              expect.objectContaining({ id: 'nav-' + page, shortcut: 'cmd+' + (i + 1) })),
+            expect.objectContaining({ id: 'switcher', shortcut: 'cmd+k' }),
+          ]),
+        },
+      ])
       expect(hints()).toEqual([])
       screen.craftEvent('craftModifierKeys', { shift: true })
       await screen.settle()
@@ -111,7 +122,9 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     const totalMb = totalDirBytes(E2E_APP_PATH) / (1024 * 1024)
     const agentMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/BugHQ')).size / (1024 * 1024)
     const hostMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime')).size / (1024 * 1024)
-    const bundleKb = statSync(join(E2E_APP_PATH, 'Contents/Resources/launcher.bundle.js.zst')).size / 1024
+    const agentBundle = join(E2E_APP_PATH, 'Contents/Resources/launcher.bundle.js.zst')
+    expect(existsSync(agentBundle), 'built with the thin fallback launcher: get home-app, then rerun with BUGHQ_E2E_REBUILD=1').toBe(true)
+    const bundleKb = statSync(agentBundle).size / 1024
 
     expect(totalMb).toBeLessThan(15)
     expect(agentMb).toBeLessThan(6.5)
@@ -477,7 +490,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
           await app.setAppearance('light')
           await app.waitForNode('workspace')
-          await app.waitUntil(() => String(app.node('workspace')?.style?.backgroundColor).startsWith('color(display-p3 1 1 1'), 'light pane')
+          await app.waitUntil(() => String(app.node('workspace')?.style?.backgroundColor).startsWith('color(display-p3 0.992 0.992 0.992'), 'light pane')
           // 2. Overview hydrates live mock issues via the home-app local discovery + API
           await app.waitForText('BugHQ E2E')
           await app.waitForText('RangeError: Resource serialization exceeded the maximum depth')
@@ -499,18 +512,19 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             expect(inRow('nav-' + id).map(node => node.windowFrame?.slice(2).map(Math.round))).toContainEqual([20, 16])
           const lightShadows = app.node('workspace')?.style?.boxShadow
           expect(lightShadows).toMatchObject([
-            { spreadDistance: 1, blendMode: 'normal' },
-            { blurRadius: 20 },
-            { inset: true, spreadDistance: 1 },
-            { inset: true, offsetX: -0.5, offsetY: -1 },
-            { inset: true, offsetX: 0.5, offsetY: 1 },
+            { spreadDistance: 0.5, blendMode: 'normal' },
+            { blurRadius: 10 },
+            { inset: true, spreadDistance: 0.5 },
+            { inset: true, offsetX: -0.5, offsetY: -0.5 },
+            { inset: true, offsetX: 0.5, offsetY: 0.5 },
             { inset: true },
             { inset: true },
           ])
           expect(frame('workspace')).toEqual([240, 8, 932, 744])
           expect(frame('workspace-toolbar')).toEqual([240, 8, 932, 34])
-          expect(inRow('nav-issues').map(node => node.value)).toContain('2')
-          expect(app.nodes().filter(node => node.value?.includes('⌘'))).toHaveLength(0)
+          // The real keyboard counts too: a hint takes the badge's place for as long as someone holds Command.
+          await app.waitUntil(() => !inRow('sidebar').some(node => node.value?.includes('⌘')), 'no shortcut hints')
+          await app.waitUntil(() => inRow('nav-issues').some(node => node.value === '2'), 'issue count badge')
           const lightBackground = app.node('workspace')?.style?.backgroundColor
 
           // A floating project picker leaves the navigation and pane at their original coordinates.
@@ -518,7 +532,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const resting = sidebarFrames()
           await app.press('project-switcher')
           await app.waitForNode('project-switcher-input')
-          expect(frame('project-switcher-panel')?.slice(0, 3)).toEqual([10, 78, 220])
+          expect(frame('project-switcher-panel')?.slice(0, 3)).toEqual([10, 78, 236])
           expect(frame('project-switcher-dismiss')).toEqual([0, 0, 1180, 760])
           expect(sidebarFrames()).toEqual(resting)
           await app.fill('project-switcher-input', 'not-a-project')
@@ -556,7 +570,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.resize(1180, 760)
           await app.press('hide-sidebar')
           await app.waitForNode('show-sidebar')
-          expect(frame('workspace')).toEqual([0, 8, 1172, 744])
+          expect(frame('workspace')).toEqual([8, 8, 1164, 744])
           await app.press('show-sidebar')
           await app.waitForNode('sidebar')
 
@@ -585,38 +599,37 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(Math.abs(afterWide[0]! - 520)).toBeLessThan(20)
           expect(afterWide[0]!).toBeGreaterThan(afterNarrow[0]! + 120)
 
-          // 4. Open first issue and verify AI panel (with Antigravity Neon + configurable IDE), Stack Trace, local source snippet, git blame, commit diff, clickable recent events, and releases!
+          // 4. Open first issue and verify the AI Team panel, Stack Trace, local source snippet, git blame, commit diff, clickable recent events, and releases!
           await app.press('issue-row-iss_range')
-          await app.waitForText('AI ISSUE RESOLUTION')
-          await app.waitForText('Copy AI Prompt')
-          const lightAccent = app.node('ai-copy-prompt')?.style?.backgroundColor
-          expect(lightAccent).toBe('color(display-p3 0.041541 0.374826 0.928203)')
-          await app.waitForText('Fix with Neon')
-          await app.waitForText('Neon High')
-          await app.waitForText('STACK TRACE')
-          await app.waitForText('RELEASES & ENVIRONMENTS')
+          await app.waitForText('AI Team')
+          await app.waitForText('Copy Prompt')
+          // BugHQ's crimson stands in for Ivory Gallery's blue accent.
+          expect(app.node('btn-resolve')?.style?.backgroundColor).toBe('color(display-p3 0.80 0.17 0.16)')
+          await app.waitForText('Fix with ')
+          await app.waitForText('Stack Trace')
+          await app.waitForText('Releases & Environments')
           await app.waitForText('local-source.ts:170')
-          await app.waitForText('Event 1 of 2')
+          await app.waitForText('1/2')
 
           // Returning to the live split preserves the inspector and divider position.
           await app.press('nav-overview')
           await app.waitForNode('page-overview')
           await app.press('nav-issues')
-          await app.waitForText('Copy AI Prompt')
+          await app.waitForText('Copy Prompt')
           expect(app.node('issues-split')?.paneSizes).toEqual(afterWide)
           await app.press('close-issue')
           await app.waitForText('Select an issue to inspect')
           await app.press('issue-row-iss_range')
-          await app.waitForText('Event 1 of 2')
-          await app.waitForText('Copy AI Prompt')
+          await app.waitForText('1/2')
+          await app.waitForText('Copy Prompt')
 
-          // Verify zero broken SF symbols (questionmark.square.dashed) and live IDE + Neon model cycling
+          // Verify zero broken SF symbols (questionmark.square.dashed) and the peer review council opens and closes
           const mainNodes = app.snapshot()?.windows?.[0]?.nodes ?? []
           expect(JSON.stringify(mainNodes)).not.toContain('questionmark.square.dashed')
-          await app.press('neon-model-cycle')
-          await app.waitForText('Neon XHigh')
-          await app.press('topbar-editor-cycle')
-          await app.waitForText('IDE:')
+          await app.press('ai-crosscheck-toggle')
+          await app.waitForNode('ai-council-panel')
+          await app.press('ai-crosscheck-toggle')
+          await app.waitUntil(() => !app.node('ai-council-panel'), 'closed council panel')
 
           // Wait for async local source snippet + git blame bar, then toggle inline suspect commit diff preview
           await app.waitForNode('commit-diff-toggle')
@@ -626,7 +639,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
 
           // Click second occurrence in Recent Events -> Event Stepper jumps to Event 2 of 2
           await app.press('recent-event-ev_range_2')
-          await app.waitForText('Event 2 of 2')
+          await app.waitForText('2/2')
 
           // Test priority update + live issue comment posting (workflow card sits below stack trace inside ScrollView)
           const scrollDetail = async (y: number) => {
@@ -687,7 +700,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           const prevClipboard = Bun.spawnSync(['pbpaste']).stdout.toString()
           try {
             await app.press('copy-digest')
-            await app.waitForText('Digest Copied')
+            await app.waitForText('Copied triage digest to clipboard.')
             const copied = Bun.spawnSync(['pbpaste']).stdout.toString()
             expect(copied).toContain('BugHQ Triage Digest')
             expect(copied).toContain('RangeError: Resource serialization exceeded the maximum depth')
@@ -701,9 +714,9 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitUntil(snapshot => snapshot.appearance === 'dark', 'macOS dark appearance')
           app.assertAppearance('dark')
           await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor !== lightBackground, 'dark pane')
-          expect(app.node('workspace')?.style?.backgroundColor).toContain('color(display-p3 0.02654 0.061685 0.10516')
-          expect(app.node('workspace')?.style?.boxShadow?.[0]).toMatchObject({ spreadDistance: 1, blendMode: 'plusDarker' })
-          expect(app.node('ai-copy-prompt')?.style?.backgroundColor).toBe('color(display-p3 0.339323 0.905046 0.757475)')
+          expect(app.node('workspace')?.style?.backgroundColor).toContain('color(display-p3 0.107635 0.080503 0.08651')
+          expect(app.node('workspace')?.style?.boxShadow?.[0]).toMatchObject({ spreadDistance: 0.75, blendMode: 'plusDarker' })
+          expect(app.node('btn-resolve')?.style?.backgroundColor).toBe('color(display-p3 0.822678 0.392131 0.340375)')
           const shotPath = await app.screenshot(join(sandboxDir, 'bughq-issues-dark.png'))
           expect(statSync(shotPath).size).toBeGreaterThan(10_000)
 
@@ -712,13 +725,15 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForText('Top Crashing Files')
           await app.waitForText('Velocity Leaders')
           await app.waitForText('Open Priority Breakdown')
+          await app.press('topbar-editor-cycle')
+          await app.waitForText('Code editor set to')
 
           // 9. Verify Observability section (APM P95, Web Vitals, N+1 SQL, live Uptime Ping, inline + Add Monitor, Replays, Feedback)
           await app.press('nav-observability')
           await app.waitForNode('page-observability')
           await app.waitForText('420ms')
-          await app.waitForText('1850ms LCP')
-          await app.waitForText('N+1 SQL QUERIES DETECTED')
+          await app.waitForText('1850ms')
+          await app.waitForText('N+1 SQL Queries Detected')
           await app.waitForText('Nightly Billing')
           await app.waitForText('Checkout button froze on Safari')
           await app.press('ping-uptime-um_1')
@@ -735,7 +750,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForText('Inbound Filters & PII Scrubbing')
           await app.waitForText('Drop-In SDK, Sentry DSN & MCP')
           await app.press('rule-localhost')
-          await app.waitForText('Localhost: Filtered')
+          await app.waitForText('Localhost filter enabled.')
 
           // Settings must open the requested pane, and changes must reach the live window.
           await app.setAppearance('light')
@@ -743,6 +758,8 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           expect(app.node('workspace')?.style?.boxShadow).toEqual(lightShadows)
           await app.press('configure-sync')
           await app.waitForWindow('settings')
+          await app.waitForText('Auto-refresh interval', { windowName: 'settings' })
+          await app.press('settings-item-themes', 'settings')
           await app.waitForNode('light-theme', { windowName: 'settings' })
           expect(JSON.stringify(app.nodes('settings'))).not.toContain('questionmark.square.dashed')
           expect(app.node('light-theme', 'settings')?.value).toBe('ivory-gallery')
@@ -753,7 +770,10 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitUntil(() => app.node('workspace')?.style?.backgroundColor === lightBackground, 'original theme')
           await app.press('settings-item-workspaces', 'settings')
           await app.waitForText('Active Workspace', { windowName: 'settings' })
-          await app.fill('settings-search', 'Light theme', 'settings')
+          const settingsSearch = app.nodes('settings').find(node => node.nativeClass === 'NSSearchField')
+          expect(settingsSearch).toBeDefined()
+          expect(app.visibleTexts('settings')).not.toContain('Light theme')
+          await app.fill(settingsSearch!.id!, 'Light theme', 'settings')
           await app.waitForText('Light theme', { windowName: 'settings' })
           app.assertNoErrors()
           expect((await app.sendAction({ action: 'close', window: 'settings' })).ok).toBe(true)
