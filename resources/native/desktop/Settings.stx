@@ -163,8 +163,9 @@ function labelOf(options: ReadonlyArray<{ value: string, label: string }>, value
   return options.find(option => option.value === value)?.label ?? value
 }
 
-function setInterface(change: Partial<DesktopInterfacePrefs>): void {
-  prefs.set(shell.save(change))
+// A picker hands over plain text. Saving checks each field and keeps only known values.
+function setInterface(change: { [K in keyof DesktopInterfacePrefs]?: DesktopInterfacePrefs[K] | string }): void {
+  prefs.set(shell.save(change as Partial<DesktopInterfacePrefs>))
 }
 
 const paneMaterialNote = derived(() => {
@@ -202,30 +203,18 @@ const visitedTabs = state(initialPaneParam === 'tabs')
 const visitedLightSwatches = state(initialPaneParam === 'themes' && scheme() === 'light')
 const visitedDarkSwatches = state(initialPaneParam === 'themes' && scheme() === 'dark')
 let capabilitiesLoaded = false
-let secondSchemeTimer: ReturnType<typeof setTimeout> | null = null
+const mountSecondScheme = useTimeout(() => {
+  visitedLightSwatches.set(true)
+  visitedDarkSwatches.set(true)
+}, 16)
+mountSecondScheme.stop()
 
 function ensureThemesMounted(): void {
-  const isDark = scheme() === 'dark'
-  if (isDark) {
-    if (!visitedDarkSwatches())
-      visitedDarkSwatches.set(true)
-    if (!visitedLightSwatches() && !secondSchemeTimer) {
-      secondSchemeTimer = setTimeout(() => {
-        secondSchemeTimer = null
-        visitedLightSwatches.set(true)
-      }, 16)
-    }
-  }
-  else {
-    if (!visitedLightSwatches())
-      visitedLightSwatches.set(true)
-    if (!visitedDarkSwatches() && !secondSchemeTimer) {
-      secondSchemeTimer = setTimeout(() => {
-        secondSchemeTimer = null
-        visitedDarkSwatches.set(true)
-      }, 16)
-    }
-  }
+  if (visitedLightSwatches() && visitedDarkSwatches())
+    return
+  const active = scheme() === 'dark' ? visitedDarkSwatches : visitedLightSwatches
+  active.set(true)
+  mountSecondScheme.start()
 }
 
 function ensureCapabilitiesLoaded(): void {
@@ -724,25 +713,30 @@ async function beginBrowserSignIn(): Promise<void> {
   }
 }
 
+// Defer background host probes past frame 0 so the Settings window opens instantaneously.
+const hydrate = useTimeout(() => {
+  if (explicitPaneParam)
+    currentPane.set(explicitPaneParam)
+  void refreshDiscovery(false)
+  void Promise.all([getLaunchAtLogin(), getDesktopUpdateStatus()]).then(([login, upd]) => {
+    batch(() => {
+      launchAtLogin.set(login)
+      updateStatus.set(upd)
+    })
+  }).catch(() => {})
+  if (initialPaneParam === 'editor-ai')
+    ensureCapabilitiesLoaded()
+  if (initialPaneParam === 'themes')
+    ensureThemesMounted()
+}, 0)
+hydrate.stop()
+// Warm local editor/AI detection quietly after initial paint so Editor & AI opens populated.
+const warmCapabilities = useTimeout(ensureCapabilitiesLoaded, 350)
+warmCapabilities.stop()
+
 onMount(() => {
-  // Defer background host probes past frame 0 so the Settings window opens instantaneously.
-  const hydrateTimer = setTimeout(() => {
-    if (explicitPaneParam)
-      currentPane.set(explicitPaneParam)
-    void refreshDiscovery(false)
-    void Promise.all([getLaunchAtLogin(), getDesktopUpdateStatus()]).then(([login, upd]) => {
-      batch(() => {
-        launchAtLogin.set(login)
-        updateStatus.set(upd)
-      })
-    }).catch(() => {})
-    if (initialPaneParam === 'editor-ai')
-      ensureCapabilitiesLoaded()
-    if (initialPaneParam === 'themes')
-      ensureThemesMounted()
-  }, 0)
-  // Warm local editor/AI detection quietly after initial paint so Editor & AI opens populated.
-  const capsWarmTimer = setTimeout(() => ensureCapabilitiesLoaded(), 350)
+  hydrate.start()
+  warmCapabilities.start()
 
   const stopScheme = onDesktopScheme(next => systemScheme.set(next))
   const stopUpdates = onDesktopUpdateChange(next => updateStatus.set(next))
@@ -793,10 +787,9 @@ onMount(() => {
     }
   })
   return () => {
-    clearTimeout(hydrateTimer)
-    clearTimeout(capsWarmTimer)
-    if (secondSchemeTimer)
-      clearTimeout(secondSchemeTimer)
+    hydrate.stop()
+    warmCapabilities.stop()
+    mountSecondScheme.stop()
     stopPolling()
     stopScheme()
     stopUpdates()

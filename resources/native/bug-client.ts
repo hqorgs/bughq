@@ -1253,6 +1253,7 @@ export async function updateBugDiscoverySettings(input: {
   scanRoots?: string[]
   refreshIntervalSec?: number
   resetRoots?: boolean
+  geminiApiKey?: string
 }): Promise<{ store: StoredProfiles, snapshot: LocalDiscoverySnapshot }> {
   const snapshot = await saveDesktopDiscoverySettings(input)
   const store = snapshot.agentAvailable ? mergeDiscoveredProfiles(snapshot) : loadProfiles()
