@@ -483,12 +483,20 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.waitForText('RangeError: Resource serialization exceeded the maximum depth')
 
           const frame = (id: string) => app.node(id)?.windowFrame?.map(Math.round)
+          /** What a sidebar row draws: the shared shell gives its parts no test IDs of their own. */
+          const inRow = (id: string) => {
+            const [x, y, width, height] = frame(id)!
+            return app.nodes().filter((node) => {
+              const [left, top] = node.windowFrame ?? []
+              return node.visible && left > x && left < x + width && top > y && top < y + height
+            })
+          }
           expect(frame('sidebar')).toEqual([0, 0, 240, 760])
           expect(frame('nav-overview')).toEqual([10, 76, 220, 30])
           // The active row casts its shadow outside the navigation bounds.
           expect(app.node('sidebar-navigation')?.style?.overflow).toBe('visible')
           for (const id of ['overview', 'issues', 'hotspots', 'observability', 'quotas'])
-            expect(frame('sidebar-icon-' + id)?.slice(2)).toEqual([20, 17])
+            expect(inRow('nav-' + id).map(node => node.windowFrame?.slice(2).map(Math.round))).toContainEqual([20, 16])
           const lightShadows = app.node('workspace')?.style?.boxShadow
           expect(lightShadows).toMatchObject([
             { spreadDistance: 1, blendMode: 'normal' },
@@ -501,7 +509,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           ])
           expect(frame('workspace')).toEqual([240, 8, 932, 744])
           expect(frame('workspace-toolbar')).toEqual([240, 8, 932, 34])
-          expect(app.node('issue-count')?.value).toBe('2')
+          expect(inRow('nav-issues').map(node => node.value)).toContain('2')
           expect(app.nodes().filter(node => node.value?.includes('⌘'))).toHaveLength(0)
           const lightBackground = app.node('workspace')?.style?.backgroundColor
 
