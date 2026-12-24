@@ -43,5 +43,10 @@ route.post('/api/me/avatar', 'Actions/Account/UploadAvatarAction').skipCsrf().ra
 route.delete('/api/me/avatar', 'Actions/Account/DeleteAvatarAction').skipCsrf().rateLimit(20, 'minute')
 route.get('/api/avatars/{userId}', 'Actions/Account/ShowAvatarAction')
 
+// The Rex theme picker on the account page posts here (hqorgs/bughq#77). A
+// plain form, so it answers with a 303 back to /account#appearance. The theme
+// is a cookie, not account data, so it needs no session.
+route.post('/api/theme', 'Actions/Account/SaveThemeAction').skipCsrf().rateLimit(30, 'minute')
+
 route.post('/payments/checkout', 'Actions/Payment/CreateCheckoutAction').middleware('auth').skipCsrf()
 route.post('/webhooks/stripe', 'Actions/StripeWebhook').skipCsrf()

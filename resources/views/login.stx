@@ -1,6 +1,13 @@
 <script server>
 import { authReturnPath } from '../functions/return-path'
 
+import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+
 // Show a provider's sign-in button only when it's actually configured, so the
 // buttons stay hidden until credentials are set (then reappear automatically —
 // no code change). See config/services.ts.
@@ -178,6 +185,8 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
   }
 }
 </script>
+
+{!! themeStyle !!}
 
 
 

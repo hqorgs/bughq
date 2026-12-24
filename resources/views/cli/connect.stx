@@ -1,6 +1,13 @@
 <script server>
 import { withConnectReturn } from '@stacksjs/hq/connect-return'
 
+import { themeHead, themeStyleTag } from '../../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+
 useSeoMeta({
   title: 'Connect an app - bughq',
   // Auth-walled and single-use: nothing here is worth an index entry.
@@ -104,6 +111,8 @@ async function approve(e: Event): Promise<void> {
   }
 }
 </script>
+
+{!! themeStyle !!}
 
 <div class="flex items-center justify-center px-5 py-12 min-h-[100dvh]">
   <div class="max-w-md w-full">

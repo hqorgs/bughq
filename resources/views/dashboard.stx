@@ -1,5 +1,12 @@
 <script server>
 import { withQueryTimeout } from '../../app/Support/query-timeout'
+
+import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
 // bughq issues dashboard. Authenticates the current user from the HttpOnly
 // `auth-token` session cookie (set server-side at login/register), loads THEIR
 // projects owner-scoped, and renders the active one (from ?project=, else the first).
@@ -974,6 +981,8 @@ fetch('/api/me', { credentials: 'same-origin' })
   })
   .catch(() => { /* offline or transient — do not sign a valid session out */ })
 </script>
+
+{!! themeStyle !!}
 
 
 

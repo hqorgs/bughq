@@ -5,6 +5,13 @@ import { highlightCode, highlightJson } from '../../../app/Support/highlight'
 import { withQueryTimeout } from '../../../app/Support/query-timeout'
 import { buildCurlReplayCommand, parseStackTrace } from '../../functions/bughq-issues'
 
+import { themeHead, themeStyleTag } from '../../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+
 // bughq issue detail. Reads one Issue + its recent ErrorEvents from Postgres
 // via db.unsafe (parameterized, schema-independent). Served at `/issue/{id}`.
 //
@@ -761,6 +768,8 @@ function copyStack() {
     flash('Press ⌘C')
 }
 </script>
+
+{!! themeStyle !!}
 
 
 {{-- No <style> block: rule 3 / §11.1, and this was the last one in the app.

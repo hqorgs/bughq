@@ -1,4 +1,11 @@
 <script server>
+import { themeHead, themeStyleTag } from '../../app/Support/web-theme'
+
+// Rex theme catalog (hqorgs/bughq#77): the chosen or default palette, printed
+// as a <style> at the top of the page body, so the first paint is themed.
+useHead(themeHead(typeof cookies !== 'undefined' ? cookies : undefined))
+const themeStyle = themeStyleTag(typeof cookies !== 'undefined' ? cookies : undefined)
+
 // Per-project settings (owner-only admin surface): the API key, team members,
 // Slack/Discord alerts, and deletion. Authenticates from the HttpOnly auth-token
 // cookie and resolves the active project from the bughq_project cookie (same browsing
@@ -1185,6 +1192,8 @@ function unarchive(): void {
     .catch(() => unarchiving.set(false))
 }
 </script>
+
+{!! themeStyle !!}
 
 
 {{-- No <style> block: rule 3 / §11.1, and this was the largest one left in the
