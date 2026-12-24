@@ -634,11 +634,16 @@ const topCulprits = derived(() => {
   const list = [...map.values()].sort((a, b) => b.events - a.events).slice(0, 8)
   const max = Math.max(1, list[0]?.events ?? 1)
   const total = totalCapturedEvents()
-  return list.map(row => ({
-    ...row,
-    pct: Math.max(8, Math.round((row.events / max) * 100)),
-    sharePct: Math.max(1, Math.round((row.events / total) * 100)),
-  }))
+  return list.map((row) => {
+    const formatted = formatCulpritDisplay(row.name, abbreviateLocalPath)
+    return {
+      ...row,
+      symbol: formatted.symbol || row.name,
+      location: formatted.location,
+      pct: Math.max(8, Math.round((row.events / max) * 100)),
+      sharePct: Math.max(1, Math.round((row.events / total) * 100)),
+    }
+  })
 })
 
 const topCrashingFiles = derived(() => extractTopCrashingFiles(issues(), 8).map((row) => {
@@ -1740,9 +1745,9 @@ onMount(() => {
         <Button :if="!toolbarShown()" testID="show-sidebar" variant="toolbar" iconOnly title="Show toolbar" symbol="sidebar.left" class="h-[26px] w-[26px] text-[15px]" :style="theme().sidebarText" @click="showToolbar()" />
         <DesktopToolbarIcon :symbol="currentPage().icon" :style="theme().text" />
         <DesktopToolbarTitle testID="page-title" class="ml-[2px]" :style="theme().text" :text="currentPage().label" />
-        <Pressable :if="activeSection() === 'hotspots'" testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center px-[6px] h-[22px] rounded-full" @click="cycleHeaderEditor()">
-          <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[12px] w-[12px]" :style="theme().secondary" />
-          <Text class="text-[11px]" :style="theme().secondary" :text="activeEditorLabel()" />
+        <Pressable :if="activeSection() === 'hotspots'" testID="topbar-editor-cycle" class="flex-row gap-[4px] items-center mr-[2px] px-[8px] h-[22px] rounded-full" :style="theme().button" @click="cycleHeaderEditor()">
+          <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" :style="theme().secondary" />
+          <Text class="font-medium text-[11px]" :style="theme().text" :text="activeEditorLabel()" />
         </Pressable>
         <Button :if="activeSection() === 'issues' && filteredIssues().length > 0" testID="copy-digest" variant="toolbar" iconOnly title="Copy filtered issue digest" :symbol="digestCopied() ? 'checkmark' : 'doc.on.clipboard'" class="h-[22px] w-[22px] text-[13px]" :style="digestCopied() ? theme().good : theme().secondary" @click="copyFilteredDigest()" />
         <Button :if="activeSection() === 'issues' && unresolvedVisibleCount() > 0 && !selectedIssue()" testID="resolve-visible" variant="toolbar" iconOnly :title="bulkConfirm() ? ('Click again to resolve ' + unresolvedVisibleCount() + ' issues') : 'Resolve all visible issues'" symbol="checkmark.circle" class="h-[22px] w-[22px] text-[13px]" :style="bulkConfirm() ? theme().alert : theme().secondary" @click="resolveAllVisible()" />
@@ -2404,19 +2409,64 @@ onMount(() => {
       </DesktopPage>
 
       <DesktopPage :show="activeSection() === 'hotspots'" testID="page-hotspots">
-        <View :if="visitedHotspots()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
-          <View class="flex-row gap-[10px] items-center px-[6px]">
-            <Text class="flex-1 text-[13px]" :style="theme().secondary" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
-            <View class="flex-row gap-[6px] items-center">
+        <View :if="visitedHotspots()" class="flex-col gap-[10px] pb-[14px] pt-[2px] px-[10px]">
+          <!-- Calm Header Row matching Overview & Observability -->
+          <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
+            <View class="flex-1 flex-col gap-[1px] min-w-0">
+              <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profile() ? profileName() : 'Hotspots'" />
+              <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' across ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file')" />
+            </View>
+            <View class="flex-row gap-[6px] items-center shrink-0">
+              <Pressable :if="issues().length > 0" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="copyFilteredDigest()">
+                <Icon :symbol="digestCopied() ? 'checkmark' : 'doc.on.clipboard'" class="h-[10px] w-[10px]" :style="digestCopied() ? theme().good : theme().secondary" />
+                <Text class="h-[14px] font-medium text-[11px] text-center" :style="digestCopied() ? theme().good : theme().text" :text="digestCopied() ? 'Copied' : 'Digest'" />
+              </Pressable>
               <Pressable :if="topErrorTypes()[0]" class="flex-row gap-[4px] items-center justify-center px-[10px] h-[24px] rounded-full" :style="theme().button" @click="filterByQuery(topErrorTypes()[0].name)">
                 <Text class="h-[14px] font-medium text-[11px] text-center" :style="theme().text" :text="'Filter Top Type'" />
               </Pressable>
-              <Pressable class="flex-row gap-[4px] items-center justify-center px-[11px] h-[24px] rounded-full" :style="theme().primary" @click="activeSection.set('issues')">
+              <Pressable class="flex-row gap-[4px] items-center justify-center px-[11px] h-[24px] rounded-full" :style="theme().primary" @click="navigate('issues')">
                 <Text class="h-[14px] font-semibold text-[11px] text-center" :style="theme().onPrimary" :text="'View Issues'" />
               </Pressable>
             </View>
           </View>
-          <!-- 2x2morphic Breakdown Cards -->
+
+          <!-- 4 Symmetrical KPI Cards -->
+          <View class="flex-row gap-[8px]">
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="topErrorTypes()[0] && filterByQuery(topErrorTypes()[0].name)">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Error Types'" />
+                <Icon symbol="flame" class="h-[12px] w-[12px]" :style="topErrorTypes().length > 0 ? theme().alert : theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="topErrorTypes().length > 0 ? theme().text : theme().secondary" :numberOfLines="1" :text="formatCount(topErrorTypes().length)" />
+              <Text class="font-mono text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="topErrorTypes()[0] ? ('Top: ' + topErrorTypes()[0].name) : 'None recorded'" />
+            </Pressable>
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="topCrashingFiles()[0] && openHotspotFileInEditor(topCrashingFiles()[0].file, topCrashingFiles()[0].line, topCrashingFiles()[0].base)">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Crashing Files'" />
+                <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[12px] w-[12px]" :style="topCrashingFiles().length > 0 ? theme().link : theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="topCrashingFiles().length > 0 ? theme().text : theme().secondary" :numberOfLines="1" :text="formatCount(topCrashingFiles().length)" />
+              <Text class="font-mono text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="topCrashingFiles()[0] ? topCrashingFiles()[0].label : 'No files linked'" />
+            </Pressable>
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="velocityLeaders()[0] && openIssue(velocityLeaders()[0].issue)">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Peak Velocity'" />
+                <Icon symbol="bolt" class="h-[12px] w-[12px]" :style="velocityLeaders()[0]?.badge?.kind === 'spike' ? theme().alert : theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="velocityLeaders()[0]?.badge?.kind === 'spike' ? theme().alert : (velocityLeaders().length > 0 ? theme().text : theme().secondary)" :numberOfLines="1" :text="velocityLeaders()[0] ? velocityLeaders()[0].rateLabel : '0/h'" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="velocityLeaders().length > 0 ? (countLabel(velocityLeaders().length, 'active issue')) : 'Quiet right now'" />
+            </Pressable>
+            <Pressable class="flex-1 flex-col gap-[2px] px-[12px] py-[9px] rounded-[10px]" :style="theme().card" @click="filterByQuery(priorityCounts().critical > 0 ? 'priority:critical' : 'priority:high')">
+              <View class="flex-row items-center justify-between">
+                <Text class="font-medium text-[11px]" :style="theme().secondary" :text="'Urgent Open'" />
+                <Icon symbol="exclamationmark.triangle" class="h-[12px] w-[12px]" :style="(priorityCounts().critical + priorityCounts().high) > 0 ? theme().caution : theme().secondary" />
+              </View>
+              <Text class="font-semibold text-[18px]" :style="priorityCounts().critical > 0 ? theme().alert : ((priorityCounts().critical + priorityCounts().high) > 0 ? theme().caution : theme().secondary)" :numberOfLines="1" :text="formatCount(priorityCounts().critical + priorityCounts().high)" />
+              <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="priorityCounts().critical + ' critical · ' + priorityCounts().high + ' high'" />
+            </Pressable>
+          </View>
+
+          <!-- Balanced 2x2 Diagnostic Grid (consistent two-line row rhythm) -->
           <View class="flex-col gap-[8px]">
             <View class="flex-row gap-[8px]">
               <View class="flex-1 flex-col gap-[6px] p-[10px] rounded-[10px]" :style="theme().card">
@@ -2427,14 +2477,17 @@ onMount(() => {
                   </View>
                   <Text class="text-[11px]" :style="theme().secondary" :text="'Click to filter'" />
                 </View>
-                <Text :if="topErrorTypes().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No error types recorded yet.'" />
-                <Pressable :for="row in topErrorTypes()" :key="row.name" class="flex-col gap-[5px] px-[6px] py-[5px] rounded-[6px]" :style="theme().plain" @click="filterByQuery(row.name)">
-                  <View class="flex-row items-center justify-between">
-                    <Text class="flex-1 pr-[8px] font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.name" />
-                    <Text class="font-semibold text-[11px]" :style="theme().link" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
+                <Text :if="topErrorTypes().length === 0" class="py-[14px] text-[12px]" :style="theme().secondary" :text="'No error types recorded yet.'" />
+                <Pressable :for="row in topErrorTypes()" :key="row.name" class="flex-col gap-[5px] px-[6px] py-[6px] rounded-[6px]" :style="theme().plain" @click="filterByQuery(row.name)">
+                  <View class="flex-row gap-[8px] items-start justify-between">
+                    <View class="flex-1 flex-col gap-[1px] min-w-0">
+                      <Text class="font-medium font-mono text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.name" />
+                      <Text class="text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="countLabel(row.issues, 'issue')" />
+                    </View>
+                    <Text class="shrink-0 font-mono font-semibold text-[11px]" :style="theme().link" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
                   </View>
                   <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
-                    <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().danger + '; width: ' + row.pct + '%'" />
+                    <View class="h-[4px] rounded-full" :style="{ backgroundColor: theme().danger, width: row.pct + '%' }" />
                   </View>
                 </Pressable>
               </View>
@@ -2445,16 +2498,19 @@ onMount(() => {
                     <Icon symbol="scope" class="h-[13px] w-[13px]" :style="theme().secondary" />
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Top Culprits'" />
                   </View>
-                  <Text class="text-[11px]" :style="theme().secondary" :text="'By issue count'" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="'By event share'" />
                 </View>
-                <Text :if="topCulprits().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No culprits recorded yet.'" />
-                <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] px-[6px] py-[5px] rounded-[6px]" :style="theme().plain" @click="filterByQuery(row.name)">
-                  <View class="flex-row items-center justify-between">
-                    <Text class="flex-1 pr-[8px] font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.name" />
-                    <Text class="font-semibold text-[11px]" :style="theme().caution" :text="(row.issues === 1 ? '1 issue · ' : (row.issues + ' issues · ')) + row.sharePct + '%'" />
+                <Text :if="topCulprits().length === 0" class="py-[14px] text-[12px]" :style="theme().secondary" :text="'No culprits recorded yet.'" />
+                <Pressable :for="row in topCulprits()" :key="row.name" class="flex-col gap-[5px] px-[6px] py-[6px] rounded-[6px]" :style="theme().plain" @click="filterByQuery(row.symbol)">
+                  <View class="flex-row gap-[8px] items-start justify-between">
+                    <View class="flex-1 flex-col gap-[1px] min-w-0">
+                      <Text class="font-medium font-mono text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.symbol" />
+                      <Text :if="row.location" class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="row.location" />
+                    </View>
+                    <Text class="shrink-0 font-mono font-semibold text-[11px]" :style="theme().caution" :text="countLabel(row.issues, 'issue') + ' · ' + row.sharePct + '%'" />
                   </View>
                   <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
-                    <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().warning + '; width: ' + row.pct + '%'" />
+                    <View class="h-[4px] rounded-full" :style="{ backgroundColor: theme().warning, width: row.pct + '%' }" />
                   </View>
                 </Pressable>
               </View>
@@ -2467,23 +2523,24 @@ onMount(() => {
                     <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[13px] w-[13px]" :style="theme().secondary" />
                     <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Top Crashing Files'" />
                   </View>
-                  <Text class="text-[11px]" :style="theme().secondary" :text="'Jump to IDE'" />
+                  <Text class="text-[11px]" :style="theme().secondary" :text="'Jump to ' + activeEditorLabel()" />
                 </View>
-                <Text :if="topCrashingFiles().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No source files extracted from issue culprits yet.'" />
-                <View :for="row in topCrashingFiles()" :key="row.file" class="flex-col gap-[5px] px-[6px] py-[5px] rounded-[6px]" :style="theme().plain">
+                <Text :if="topCrashingFiles().length === 0" class="py-[14px] text-[12px]" :style="theme().secondary" :text="'No source files extracted from issue culprits yet.'" />
+                <View :for="row in topCrashingFiles()" :key="row.file" class="flex-col gap-[5px] px-[6px] py-[6px] rounded-[6px]" :style="theme().plain">
                   <View class="flex-row gap-[8px] items-center justify-between">
-                    <Pressable class="flex-1 min-w-0" @click="filterByQuery(row.base)">
-                      <Text class="font-medium font-mono text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.base + (row.line ? (':' + row.line) : '')" />
+                    <Pressable class="flex-1 flex-col gap-[1px] min-w-0" @click="filterByQuery(row.base)">
+                      <Text class="font-medium font-mono text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.label" />
+                      <Text :if="row.shortDir" class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="row.shortDir" />
                     </Pressable>
                     <View class="flex-row gap-[6px] items-center shrink-0">
-                      <Text class="font-semibold text-[11px]" :style="theme().link" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
-                      <Pressable class="items-center justify-center px-[8px] h-[22px] rounded-full" :style="theme().button" @click="openFileInEditor(row.file, row.line, null, profile()?.localPath || '')">
+                      <Text class="font-mono font-semibold text-[11px]" :style="theme().link" :text="formatCount(row.events) + ' · ' + row.sharePct + '%'" />
+                      <Pressable class="items-center justify-center px-[8px] h-[22px] rounded-full" :style="theme().button" @click="openHotspotFileInEditor(row.file, row.line, row.base)">
                         <Text class="h-[13px] font-semibold text-[10px] text-center" :style="theme().text" :text="'Open in ' + activeEditorLabel()" />
                       </Pressable>
                     </View>
                   </View>
                   <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
-                    <View class="h-[4px] rounded-full" :style="'background-color: ' + theme().accent + '; width: ' + row.pct + '%'" />
+                    <View class="h-[4px] rounded-full" :style="{ backgroundColor: theme().accent, width: row.pct + '%' }" />
                   </View>
                 </View>
               </View>
@@ -2496,14 +2553,17 @@ onMount(() => {
                   </View>
                   <Text class="text-[11px]" :style="theme().secondary" :text="'Events / hour'" />
                 </View>
-                <Text :if="velocityLeaders().length === 0" class="py-[12px] text-[12px]" :style="theme().secondary" :text="'No active open issues burning right now.'" />
-                <Pressable :for="row in velocityLeaders()" :key="row.issue.id" class="flex-col gap-[5px] px-[6px] py-[5px] rounded-[6px]" :style="theme().plain" @click="openIssue(row.issue)">
-                  <View class="flex-row gap-[8px] items-center justify-between">
-                    <Text class="flex-1 font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.issue.title" />
-                    <Text class="font-bold font-mono text-[11px]" :style="row.badge?.kind === 'spike' ? theme().alert : theme().link" :text="row.rateLabel" />
+                <Text :if="velocityLeaders().length === 0" class="py-[14px] text-[12px]" :style="theme().secondary" :text="'No active open issues right now.'" />
+                <Pressable :for="row in velocityLeaders()" :key="row.issue.id" class="flex-col gap-[5px] px-[6px] py-[6px] rounded-[6px]" :style="theme().plain" @click="openIssue(row.issue)">
+                  <View class="flex-row gap-[8px] items-start justify-between">
+                    <View class="flex-1 flex-col gap-[1px] min-w-0">
+                      <Text class="font-medium text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.issue.title" />
+                      <Text class="text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="issueRowMeta(row.issue).countText + ' · ' + issueRowMeta(row.issue).lastSeenText" />
+                    </View>
+                    <Text class="shrink-0 font-bold font-mono text-[11px]" :style="row.badge?.kind === 'spike' ? theme().alert : theme().link" :text="row.rateLabel" />
                   </View>
                   <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
-                    <View class="h-[4px] rounded-full" :style="('background-color: ' + (row.badge?.kind === 'spike' ? theme().danger : theme().accent)) + '; width: ' + row.pct + '%'" />
+                    <View class="h-[4px] rounded-full" :style="{ backgroundColor: row.badge?.kind === 'spike' ? theme().danger : theme().accent, width: row.pct + '%' }" />
                   </View>
                 </Pressable>
               </View>
@@ -2511,25 +2571,28 @@ onMount(() => {
           </View>
 
           <!-- Open Priority Breakdown Strip -->
-          <View class="flex-col gap-[6px] p-[10px] rounded-[10px]" :style="theme().card">
+          <View class="flex-col gap-[8px] p-[10px] rounded-[10px]" :style="theme().card">
             <View class="flex-row items-center justify-between">
-              <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Open Priority Breakdown'" />
+              <View class="flex-row gap-[6px] items-center">
+                <Icon symbol="flag" class="h-[13px] w-[13px]" :style="theme().secondary" />
+                <Text class="font-semibold text-[13px]" :style="theme().text" :text="'Open Priority Breakdown'" />
+              </View>
               <Text class="text-[11px]" :style="theme().secondary" :text="'Click any tier to filter Issues'" />
             </View>
-            <View class="flex-row gap-[12px]">
+            <View class="flex-row gap-[8px]">
               <Pressable
                 :for="tier in priorityDistribution()"
                 :key="tier.id"
-                class="flex-1 flex-col gap-[4px] px-[6px] py-[5px] rounded-[6px]"
-                :style="theme().plain"
+                class="flex-1 flex-col gap-[6px] px-[10px] py-[8px] rounded-[8px]"
+                :style="tier.count > 0 ? theme().track : theme().plain"
                 @click="filterByQuery('priority:' + tier.id)"
               >
                 <View class="flex-row items-center justify-between">
-                  <Text class="font-semibold text-[12px]" :style="theme().text" :text="tier.label" />
-                  <Text class="font-medium font-mono text-[12px]" :style="'color: ' + tier.color" :text="String(tier.count)" />
+                  <Text class="font-semibold text-[12px]" :style="tier.count > 0 ? theme().text : theme().secondary" :text="tier.label" />
+                  <Text class="font-medium font-mono text-[11px]" :style="{ color: tier.color }" :text="tier.count > 0 ? (tier.count + ' · ' + tier.sharePct + '%') : '0'" />
                 </View>
-                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().track">
-                  <View class="h-[4px] rounded-full" :style="'background-color: ' + tier.color + '; width: ' + tier.pct + '%'" />
+                <View class="overflow-hidden h-[4px] rounded-full" :style="theme().button">
+                  <View class="h-[4px] rounded-full" :style="{ backgroundColor: tier.color, width: tier.pct + '%' }" />
                 </View>
               </Pressable>
             </View>
