@@ -234,6 +234,8 @@ const highlightedSnippetLines = derived(() => {
 })
 
 const highlightedRawLines = derived(() => {
+  if (!showRaw())
+    return []
   return tokenizeStackTrace(String(propStack() || '')).map(ln => ({
     key: `raw-${ln.number}`,
     number: String(ln.number),
@@ -252,24 +254,33 @@ effect(() => {
   const root = String(propLocalPath() || '')
   const radius = contextRadius()
   const seq = ++snippetSeq
-  commitDiffOpen.set(false)
-  commitDiff.set(null)
-  if (!fr?.file) {
-    snippet.set(null)
-    snippetLoading.set(false)
+  batch(() => {
+    commitDiffOpen.set(false)
+    commitDiff.set(null)
+    if (!fr?.file) {
+      snippet.set(null)
+      snippetLoading.set(false)
+    }
+    else {
+      snippetLoading.set(true)
+    }
+  })
+  if (!fr?.file)
     return
-  }
-  snippetLoading.set(true)
   void fetchLocalSourceSnippet(fr.file, fr.line, root, radius).then((res) => {
     if (seq !== snippetSeq)
       return
-    snippet.set(res)
-    snippetLoading.set(false)
+    batch(() => {
+      snippet.set(res)
+      snippetLoading.set(false)
+    })
   }).catch(() => {
     if (seq !== snippetSeq)
       return
-    snippet.set(null)
-    snippetLoading.set(false)
+    batch(() => {
+      snippet.set(null)
+      snippetLoading.set(false)
+    })
   })
 })
 
@@ -425,9 +436,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         :for="dl in (commitDiff()?.lines || [])"
         :key="'dl-' + dl.number"
         class="px-[10px] py-[1px]"
-        :style="dl.bg ? ('background-color: ' + dl.bg) : ''"
+        :style="dl.bg ? { backgroundColor: dl.bg } : {}"
       >
-        <Text class="font-mono text-[10px]" :style="'color: ' + dl.color" :text="dl.text" />
+        <Text class="font-mono text-[10px]" :style="{ color: dl.color }" :text="dl.text" />
       </View>
     </View>
     <ScrollView horizontal testID="snippet-code-scroll" :showsHorizontalScrollIndicator="false">
@@ -436,17 +447,17 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
           :for="ln in highlightedSnippetLines()"
           :key="ln.key"
           class="flex-row items-center px-[8px] py-[1px]"
-          :style="ln.isError ? (colors()?.dangerTint ?? 'background-color: #D7585E24') : ''"
+          :style="ln.isError ? (colors()?.dangerTint ?? { backgroundColor: '#D7585E24' }) : {}"
           @click="openSnippetLine(ln.number)"
         >
-          <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? (colors()?.alert ?? 'color: #D7585E') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="ln.isError ? '>' : ' '" />
-          <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? (colors()?.alert ?? 'color: #D7585E') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="ln.number" />
-          <View class="flex-row gap-[2px] items-center" :style="'padding-left: ' + ln.indentPx + 'px'">
+          <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? (colors()?.alert ?? { color: '#D7585E' }) : (colors()?.secondary ?? { color: 'secondaryLabel' })" :text="ln.isError ? '>' : ' '" />
+          <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? (colors()?.alert ?? { color: '#D7585E' }) : (colors()?.secondary ?? { color: 'secondaryLabel' })" :text="ln.number" />
+          <View class="flex-row gap-[2px] items-center" :style="{ paddingLeft: ln.indentPx }">
             <Text
               :for="tk in ln.nativeRuns"
               :key="tk.key"
               class="shrink-0 font-mono text-[11px]"
-              :style="'color: ' + tk.color"
+              :style="{ color: tk.color }"
               :text="tk.text"
             />
           </View>

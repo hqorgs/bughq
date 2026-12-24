@@ -15,6 +15,7 @@ import {
   buildNPlusOneFixPrompt,
   buildProjectMcpEndpoint,
   buildProjectSentryDsn,
+  buildStacksEnvSnippet,
   bulkUpdateIssueStatus,
   computeHealthScore,
   computeIssueBurnRate,
@@ -37,8 +38,10 @@ import {
   getAntigravityModel,
   getPreferredEditor,
   launchLocalAiCli,
+  loadCachedDashboard,
   loadProfiles,
   maskBugKey,
+  maskProjectSentryDsn,
   normalizeSparklineBuckets,
   notifyAiProviderSync,
   notifyAntigravityModelSync,
@@ -52,6 +55,7 @@ import {
   postIssueComment,
   readEventText,
   removeProfile,
+  saveCachedDashboard,
   selectProfile,
   snoozeIssue,
   sortIssues,
@@ -65,7 +69,7 @@ import {
   updateProjectIngestRules,
   verifyAndSaveKey,
 } from '../bug-client'
-import { activeIssues, countSeverities, filterIssues, notResolvedIssues } from '../issue-filters'
+import { activeIssues, compactFilePath, countPriorities, countSeverities, filterIssues, formatCulpritDisplay, notResolvedIssues } from '../issue-filters'
 import {
   copyToClipboard,
   desktopScheme,
@@ -196,14 +200,23 @@ const switcherStyle = derived(() => {
   }[prefs().layout]
   return { ...theme().popover, ...at }
 })
-const profile = state<BugProfile | null>(activeProfile())
+const initialProfile = activeProfile()
+const initialCachedDash = loadCachedDashboard(initialProfile?.id)
+const profile = state<BugProfile | null>(initialProfile)
 const profiles = state<BugProfile[]>(loadProfiles().profiles)
 const loading = state(false)
 const errorText = state('')
-const fetchedAt = state('')
-const issues = state<BugIssue[]>([])
-const usage = state<BugUsageMeter[]>([])
-const counts = state({ total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed: 0, events: 0 })
+const fetchedAt = state(initialCachedDash?.fetchedAt ?? '')
+const issues = state<BugIssue[]>(initialCachedDash?.issues ?? [])
+const usage = state<BugUsageMeter[]>(initialCachedDash?.usage ?? [])
+const counts = state(initialCachedDash?.counts ?? { total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed: 0, events: 0 })
+
+// Track visited pages so secondary tabs mount lazily on first visit and then
+// stay alive via `:show` for instant <1ms tab switches with preserved scroll.
+const visitedHotspots = state(false)
+const visitedObservability = state(false)
+const visitedQuotas = state(false)
+const visitedSettings = state(false)
 
 const statusFilter = state<'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all'>('unresolved')
 const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
@@ -244,7 +257,7 @@ const activeConnectSession = state<{ host: string, code: string, approveUrl: str
 const switcherOpen = state(false)
 const projectSearch = state('')
 const hasPendingUpdate = state(false)
-const refreshTickCount = state(0)
+let refreshElapsedSec = 0
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const installedEditors = state<PreferredEditor[]>([])
 const activeEditorLabel = derived(() => formatEditorName(activeEditor()))
@@ -260,8 +273,10 @@ const newMonitorTarget = state('')
 const monitorBusy = state(false)
 const checkingMonitorId = state('')
 const resetCopiedSetup = useTimeout(() => {
-  copiedSetup.set('')
-  obsNotice.set('')
+  batch(() => {
+    copiedSetup.set('')
+    obsNotice.set('')
+  })
 }, 2400)
 resetCopiedSetup.stop()
 
@@ -269,6 +284,11 @@ const clearActionFeedback = useTimeout(() => {
   actionFeedback.set('')
 }, 2600)
 clearActionFeedback.stop()
+
+const resetBulkConfirm = useTimeout(() => {
+  bulkConfirm.set(false)
+}, 4000)
+resetBulkConfirm.stop()
 
 function showToast(message: string): void {
   actionFeedback.set(message)
@@ -281,23 +301,27 @@ function cycleHeaderEditor(): void {
 }
 
 const sentryDsnText = derived(() => buildProjectSentryDsn(profile()))
+const maskedSentryDsnText = derived(() => maskProjectSentryDsn(profile()))
 const mcpEndpointText = derived(() => buildProjectMcpEndpoint(profile()))
 const browserSdkSnippet = derived(() => buildBrowserSdkSnippet(profile()))
+const stacksEnvSnippet = derived(() => buildStacksEnvSnippet(profile()))
 
-async function copySetupValue(kind: string, value: string): Promise<void> {
+async function copySetupValue(kind: string, value: string, label?: string): Promise<void> {
   if (!value)
     return
   if (await copyToClipboard(value)) {
     copiedSetup.set(kind)
     resetCopiedSetup.start()
+    if (label)
+      showToast(`Copied ${label} to clipboard.`)
   }
 }
 
-async function refreshIngestRules(): Promise<void> {
+async function refreshIngestRules(force = false): Promise<void> {
   const current = profile()
   if (!current)
     return
-  const rules = await fetchProjectIngestRules(current)
+  const rules = await fetchProjectIngestRules(current, globalThis.fetch, force)
   if (rules)
     ingestRules.set(rules)
 }
@@ -545,30 +569,17 @@ const healthColor = derived(() => {
   return theme().danger
 })
 
+const priorityCounts = derived(() => countPriorities(issues()))
+
 const priorityDistribution = derived(() => {
-  let critical = 0
-  let high = 0
-  let medium = 0
-  let low = 0
-  for (const item of issues()) {
-    if (item.status !== 'unresolved')
-      continue
-    const p = item.priority || (item.level === 'fatal' ? 'critical' : item.level === 'error' ? 'high' : 'medium')
-    if (p === 'critical')
-      critical++
-    else if (p === 'high')
-      high++
-    else if (p === 'low')
-      low++
-    else
-      medium++
-  }
-  const total = Math.max(1, critical + high + medium + low)
+  const pc = priorityCounts()
+  const total = Math.max(1, pc.total)
+  const share = (n: number) => (pc.total > 0 ? Math.round((n / total) * 100) : 0)
   return [
-    { id: 'critical', label: 'Critical', count: critical, color: critical > 0 ? theme().danger : theme().contentSecondary, pct: Math.max(critical ? 8 : 0, Math.round((critical / total) * 100)) },
-    { id: 'high', label: 'High', count: high, color: high > 0 ? theme().warning : theme().contentSecondary, pct: Math.max(high ? 8 : 0, Math.round((high / total) * 100)) },
-    { id: 'medium', label: 'Medium', count: medium, color: theme().contentSecondary, pct: Math.max(medium ? 8 : 0, Math.round((medium / total) * 100)) },
-    { id: 'low', label: 'Low', count: low, color: theme().contentSecondary, pct: Math.max(low ? 8 : 0, Math.round((low / total) * 100)) },
+    { id: 'critical', label: 'Critical', count: pc.critical, color: pc.critical > 0 ? theme().danger : theme().contentSecondary, pct: pc.critical > 0 ? Math.max(8, share(pc.critical)) : 0, sharePct: share(pc.critical) },
+    { id: 'high', label: 'High', count: pc.high, color: pc.high > 0 ? theme().warning : theme().contentSecondary, pct: pc.high > 0 ? Math.max(8, share(pc.high)) : 0, sharePct: share(pc.high) },
+    { id: 'medium', label: 'Medium', count: pc.medium, color: pc.medium > 0 ? theme().accent : theme().contentSecondary, pct: pc.medium > 0 ? Math.max(8, share(pc.medium)) : 0, sharePct: share(pc.medium) },
+    { id: 'low', label: 'Low', count: pc.low, color: theme().contentSecondary, pct: pc.low > 0 ? Math.max(8, share(pc.low)) : 0, sharePct: share(pc.low) },
   ]
 })
 
@@ -676,34 +687,82 @@ const selectedMeta = derived(() => {
 const selectedCount = derived(() => formatCount(selectedIssue()?.count || 0))
 const selectedLastSeen = derived(() => formatRelativeTime(selectedIssue()?.lastSeen))
 
+interface IssueRowMeta {
+  velocityLabel: string
+  velocityKind: string
+  sparkBars: Array<{ key: string, heightPx: number, overviewHeightPx: number, active: boolean }>
+  culpritSymbol: string
+  culpritLocation: string
+  culpritCompact: string
+  countText: string
+  lastSeenText: string
+}
+
+const issueRowMetaCache = new WeakMap<BugIssue, IssueRowMeta>()
+
+function issueRowMeta(item: BugIssue): IssueRowMeta {
+  const cached = issueRowMetaCache.get(item)
+  if (cached)
+    return cached
+  const vel = detectIssueVelocity(item)
+  const culprit = formatCulpritDisplay(item.culprit, abbreviateLocalPath)
+  const sparkBars = Array.isArray(item.sparkline) && item.sparkline.length > 0
+    ? (() => {
+        const norm = normalizeSparklineBuckets(item.sparkline.slice(-12))
+        return norm.heights.map((pct, i) => {
+          const heightPx = Math.max(2, Math.round((pct / 100) * 16))
+          return {
+            key: `${item.id}-sp-${i}`,
+            heightPx,
+            overviewHeightPx: Math.max(2, Math.round(heightPx * 0.8)),
+            active: (norm.buckets[i] ?? 0) > 0,
+          }
+        })
+      })()
+    : []
+  const meta: IssueRowMeta = {
+    velocityLabel: vel?.label || '',
+    velocityKind: vel?.kind || '',
+    sparkBars,
+    culpritSymbol: culprit.symbol,
+    culpritLocation: culprit.location,
+    culpritCompact: culprit.compact,
+    countText: countLabel(item.count, 'event'),
+    lastSeenText: formatRelativeTime(item.lastSeen),
+  }
+  issueRowMetaCache.set(item, meta)
+  return meta
+}
+
 function navigate(section: Section): void {
-  if (prefs().behavior === 'hidden')
-    toolbarRevealed.set(false)
-  closeSwitcher()
-  activeSection.set(section)
+  batch(() => {
+    if (prefs().behavior === 'hidden')
+      toolbarRevealed.set(false)
+    switcherOpen.set(false)
+    projectSearch.set('')
+    if (section === 'hotspots' && !visitedHotspots())
+      visitedHotspots.set(true)
+    else if (section === 'observability' && !visitedObservability())
+      visitedObservability.set(true)
+    else if (section === 'quotas' && !visitedQuotas())
+      visitedQuotas.set(true)
+    else if (section === 'settings' && !visitedSettings())
+      visitedSettings.set(true)
+    activeSection.set(section)
+  })
+  if (prefs().behavior === 'hover' && toolbarRevealed() && !pointerOnToolbar)
+    hideToolbarSoon.start()
   if (section === 'observability')
-    void refreshObservability()
+    void refreshObservability(false)
   if (section === 'quotas')
-    void refreshIngestRules()
+    void refreshIngestRules(false)
 }
 
-function issueSparklineBars(item: BugIssue): Array<{ key: string, heightPx: number, active: boolean }> {
-  if (!Array.isArray(item.sparkline) || item.sparkline.length === 0)
-    return []
-  const sliced = item.sparkline.slice(-12)
-  const norm = normalizeSparklineBuckets(sliced)
-  return norm.heights.map((pct, i) => ({
-    key: `${item.id}-sp-${i}`,
-    heightPx: Math.max(2, Math.round((pct / 100) * 16)),
-    active: (norm.buckets[i] ?? 0) > 0,
-  }))
-}
-
-async function refreshObservability(): Promise<void> {
+async function refreshObservability(force = false): Promise<void> {
   const current = profile()
   if (!current)
     return
-  const snap = await fetchProjectObservability(current)
+  const snap = await fetchProjectObservability(current, globalThis.fetch, force)
   observability.set(snap)
 }
 
@@ -721,7 +780,7 @@ const obsHasVitals = derived(() => {
 
 function obsP95Text(): string {
   const perf = observability().performance
-  return obsHasPerf() && perf ? `${Math.round(perf.p95Ms)}ms` : '—'
+  return obsHasPerf() && perf ? `${Math.round(perf.p95Ms)}ms` : '-'
 }
 
 function obsP50ApdexText(): string {
@@ -731,7 +790,7 @@ function obsP50ApdexText(): string {
 
 function obsLcpText(): string {
   const lcp = observability().performance?.webVitals?.lcpP75
-  return obsHasVitals() && lcp != null ? `${Math.round(lcp)}ms` : '—'
+  return obsHasVitals() && lcp != null ? `${Math.round(lcp)}ms` : '-'
 }
 
 function obsInpText(): string {
@@ -807,44 +866,65 @@ const autoRefreshTicker = useInterval(() => {
   const sec = getRefreshIntervalSec()
   if (sec <= 0 || !profile() || loading())
     return
-  const next = refreshTickCount() + 5
-  if (next >= sec) {
-    refreshTickCount.set(0)
-    void refresh()
-  }
-  else {
-    refreshTickCount.set(next)
+  refreshElapsedSec += 5
+  if (refreshElapsedSec >= sec) {
+    refreshElapsedSec = 0
+    void refresh(false)
   }
 }, 5000)
 
 function stopPolling(): void {
   connectPoller.pause()
-  activeConnectSession.set(null)
-  connectCode.set('')
+  batch(() => {
+    activeConnectSession.set(null)
+    connectCode.set('')
+  })
 }
 
-async function refresh(): Promise<void> {
+function hydrateCachedProfile(target: BugProfile | null): void {
+  const cached = loadCachedDashboard(target?.id)
+  if (!cached)
+    return
+  batch(() => {
+    issues.set(cached.issues)
+    usage.set(cached.usage)
+    counts.set(cached.counts)
+    fetchedAt.set(cached.fetchedAt)
+  })
+}
+
+async function refresh(forceSecondary = false): Promise<void> {
   const current = activeProfile()
-  profile.set(current)
-  profiles.set(loadProfiles().profiles)
+  batch(() => {
+    profile.set(current)
+    profiles.set(loadProfiles().profiles)
+  })
   if (!current)
     return
-  loading.set(true)
-  errorText.set('')
+  batch(() => {
+    loading.set(true)
+    errorText.set('')
+  })
   try {
     const data = await fetchBugDashboard(current)
-    issues.set(data.issues)
-    usage.set(data.usage)
-    counts.set(data.counts)
-    fetchedAt.set(data.fetchedAt)
-    const curSel = selectedIssue()
-    if (curSel) {
-      const updated = data.issues.find(i => i.id === curSel.id)
-      if (updated)
-        selectedIssue.set(updated)
-    }
-    void refreshObservability()
-    void refreshIngestRules()
+    saveCachedDashboard(current.id, data)
+    batch(() => {
+      issues.set(data.issues)
+      usage.set(data.usage)
+      counts.set(data.counts)
+      fetchedAt.set(data.fetchedAt)
+      const curSel = selectedIssue()
+      if (curSel) {
+        const updated = data.issues.find(i => i.id === curSel.id)
+        if (updated)
+          selectedIssue.set(updated)
+      }
+    })
+    const curSection = activeSection()
+    if (curSection === 'observability' || (forceSecondary && visitedObservability()))
+      void refreshObservability(forceSecondary)
+    if (curSection === 'quotas' || (forceSecondary && visitedQuotas()))
+      void refreshIngestRules(forceSecondary)
   }
   catch (err) {
     errorText.set(err instanceof Error ? err.message : 'Failed to load BugHQ issues.')
@@ -854,47 +934,48 @@ async function refresh(): Promise<void> {
   }
 }
 
-const issueDetailCache = new Map<string, { issue: BugIssue | null, events: BugIssueEvent[], comments: BugIssueComment[] }>()
+const ISSUE_DETAIL_FRESH_MS = 12_000
+const issueDetailCache = new Map<string, { issue: BugIssue | null, events: BugIssueEvent[], comments: BugIssueComment[], at: number }>()
 
 async function openIssue(issue: BugIssue): Promise<void> {
-  activeSection.set('issues')
-  selectedIssue.set(issue)
-  assigneeDraft.set(issue.assigneeEmail || '')
-  selectedEventIndex.set(0)
-  commentDraft.set('')
-  actionFeedback.set('')
   const cached = issueDetailCache.get(issue.id)
-  if (cached) {
-    if (cached.issue)
-      selectedIssue.set(cached.issue)
-    selectedEvents.set(cached.events)
-    selectedComments.set(cached.comments)
-  }
-  else {
-    selectedEvents.set([])
-    selectedComments.set([])
-  }
+  const isFresh = Boolean(cached && Date.now() - cached.at < ISSUE_DETAIL_FRESH_MS)
+  batch(() => {
+    activeSection.set('issues')
+    selectedIssue.set(cached?.issue ?? issue)
+    assigneeDraft.set((cached?.issue ?? issue).assigneeEmail || '')
+    selectedEventIndex.set(0)
+    commentDraft.set('')
+    actionFeedback.set('')
+    selectedEvents.set(cached?.events ?? [])
+    selectedComments.set(cached?.comments ?? [])
+    detailLoading.set(!cached)
+  })
   const current = profile()
-  if (!current)
+  if (!current || isFresh)
     return
-  detailLoading.set(!cached)
   try {
     const [detail, comments] = await Promise.all([
       fetchIssueDetail(current, issue.id),
       fetchIssueComments(current, issue.id),
     ])
-    issueDetailCache.set(issue.id, { issue: detail.issue ?? issue, events: detail.events, comments })
-    if (detail.issue)
-      selectedIssue.set(detail.issue)
-    selectedEvents.set(detail.events)
-    selectedComments.set(comments)
+    const resolvedIssue = detail.issue ?? issue
+    issueDetailCache.set(issue.id, { issue: resolvedIssue, events: detail.events, comments, at: Date.now() })
+    if (selectedIssue()?.id === issue.id) {
+      batch(() => {
+        selectedIssue.set(resolvedIssue)
+        selectedEvents.set(detail.events)
+        selectedComments.set(comments)
+      })
+    }
   }
   catch (err) {
-    if (!cached)
+    if (!cached && selectedIssue()?.id === issue.id)
       showToast(err instanceof Error ? err.message : 'Could not load issue stack trace.')
   }
   finally {
-    detailLoading.set(false)
+    if (selectedIssue()?.id === issue.id)
+      detailLoading.set(false)
   }
 }
 
@@ -903,15 +984,24 @@ async function setSelectedStatus(nextStatus: 'resolved' | 'unresolved' | 'ignore
   const issue = selectedIssue()
   if (!current || !issue)
     return
-  actionBusy.set(true)
-  actionFeedback.set('')
+  batch(() => {
+    actionBusy.set(true)
+    actionFeedback.set('')
+  })
   try {
     await updateIssueStatus(current, issue.id, nextStatus)
     const updated = { ...issue, status: nextStatus }
-    selectedIssue.set(updated)
     const nextList = issues().map(i => i.id === issue.id ? updated : i)
-    issues.set(nextList)
-    counts.set(summarizeIssueCounts(nextList))
+    const nextCounts = summarizeIssueCounts(nextList)
+    const cached = issueDetailCache.get(issue.id)
+    if (cached)
+      issueDetailCache.set(issue.id, { ...cached, issue: updated })
+    batch(() => {
+      selectedIssue.set(updated)
+      issues.set(nextList)
+      counts.set(nextCounts)
+    })
+    saveCachedDashboard(current.id, { issues: nextList, usage: usage(), counts: nextCounts, fetchedAt: fetchedAt() })
     showToast(`Marked as ${nextStatus}.`)
   }
   catch (err) {
@@ -923,9 +1013,13 @@ async function setSelectedStatus(nextStatus: 'resolved' | 'unresolved' | 'ignore
 }
 
 function filterByQuery(q: string): void {
-  searchQuery.set(q)
-  statusFilter.set('all')
-  activeSection.set('issues')
+  batch(() => {
+    searchQuery.set(q)
+    statusFilter.set('all')
+    levelFilter.set('all')
+    bulkConfirm.set(false)
+    activeSection.set('issues')
+  })
 }
 
 async function saveManualKey(): Promise<void> {
@@ -964,11 +1058,11 @@ async function beginConnect(): Promise<void> {
 function openSettings(pane = 'workspaces'): void {
   closeSwitcher()
   if (!openBugSettings(pane))
-    activeSection.set('settings')
+    navigate('settings')
 }
 
 function resetAutoRefreshTimer(): void {
-  refreshTickCount.set(0)
+  refreshElapsedSec = 0
   if (getRefreshIntervalSec() > 0)
     autoRefreshTicker.resume()
   else
@@ -977,15 +1071,23 @@ function resetAutoRefreshTimer(): void {
 
 async function syncAndRefresh(forceRescan = false): Promise<void> {
   const { store } = await syncLocalBugProjects(forceRescan)
-  profiles.set(store.profiles)
   const nextActive = activeProfile()
   const changed = nextActive?.id !== profile()?.id
-  profile.set(nextActive)
-  if (changed)
-    selectedIssue.set(null)
+  if (changed) {
+    issueDetailCache.clear()
+    ingestRules.set(null)
+  }
+  batch(() => {
+    profiles.set(store.profiles)
+    profile.set(nextActive)
+    if (changed)
+      selectedIssue.set(null)
+  })
+  if (changed && nextActive)
+    hydrateCachedProfile(nextActive)
   resetAutoRefreshTimer()
   if (nextActive)
-    await refresh()
+    await refresh(false)
   else
     issues.set([])
 }
@@ -1052,8 +1154,10 @@ function applyInterface(next: InterfacePrefs): void {
 }
 
 function closeSwitcher(): void {
-  switcherOpen.set(false)
-  projectSearch.set('')
+  batch(() => {
+    switcherOpen.set(false)
+    projectSearch.set('')
+  })
   if (prefs().behavior === 'hover' && toolbarRevealed() && !pointerOnToolbar)
     hideToolbarSoon.start()
 }
@@ -1135,16 +1239,25 @@ async function snoozeSelected(duration: '1h' | '1d' | null): Promise<void> {
   const issue = selectedIssue()
   if (!current || !issue || actionBusy())
     return
-  actionBusy.set(true)
-  actionFeedback.set('')
+  batch(() => {
+    actionBusy.set(true)
+    actionFeedback.set('')
+  })
   try {
     await snoozeIssue(current, issue.id, duration)
     const nextStatus = duration ? 'snoozed' : 'unresolved'
     const updated = { ...issue, status: nextStatus }
-    selectedIssue.set(updated)
     const nextList = issues().map(i => i.id === issue.id ? updated : i)
-    issues.set(nextList)
-    counts.set(summarizeIssueCounts(nextList))
+    const nextCounts = summarizeIssueCounts(nextList)
+    const cached = issueDetailCache.get(issue.id)
+    if (cached)
+      issueDetailCache.set(issue.id, { ...cached, issue: updated })
+    batch(() => {
+      selectedIssue.set(updated)
+      issues.set(nextList)
+      counts.set(nextCounts)
+    })
+    saveCachedDashboard(current.id, { issues: nextList, usage: usage(), counts: nextCounts, fetchedAt: fetchedAt() })
     showToast(duration ? `Snoozed issue for ${duration === '1d' ? '24 hours' : '1 hour'}.` : 'Unsnoozed issue.')
   }
   catch (err) {
@@ -1164,15 +1277,8 @@ async function copyFilteredDigest(): Promise<void> {
   if (await copyToClipboard(md)) {
     digestCopied.set(true)
     resetDigestCopied.start()
+    showToast('Copied triage digest to clipboard.')
   }
-}
-
-function issueVelocityLabel(item: BugIssue): string {
-  return detectIssueVelocity(item)?.label || ''
-}
-
-function issueVelocityKind(item: BugIssue): string {
-  return detectIssueVelocity(item)?.kind || ''
 }
 
 const unresolvedVisibleCount = derived(() => notResolvedIssues(filteredIssues()).length)
@@ -1184,20 +1290,30 @@ async function resolveAllVisible(): Promise<void> {
     return
   if (!bulkConfirm()) {
     bulkConfirm.set(true)
+    resetBulkConfirm.start()
     return
   }
-  bulkConfirm.set(false)
-  actionBusy.set(true)
-  actionFeedback.set('')
+  resetBulkConfirm.stop()
+  batch(() => {
+    bulkConfirm.set(false)
+    actionBusy.set(true)
+    actionFeedback.set('')
+  })
   try {
     const ids = targets.slice(0, 50).map(i => i.id)
     const count = await bulkUpdateIssueStatus(current, ids, 'resolved')
     const idSet = new Set(ids)
     const nextIssues = issues().map(item => idSet.has(item.id) ? { ...item, status: 'resolved' } : item)
-    issues.set(nextIssues)
-    counts.set(summarizeIssueCounts(nextIssues))
-    if (selectedIssue() && idSet.has(selectedIssue()!.id))
-      selectedIssue.set({ ...selectedIssue()!, status: 'resolved' })
+    const nextCounts = summarizeIssueCounts(nextIssues)
+    for (const id of ids)
+      issueDetailCache.delete(id)
+    batch(() => {
+      issues.set(nextIssues)
+      counts.set(nextCounts)
+      if (selectedIssue() && idSet.has(selectedIssue()!.id))
+        selectedIssue.set({ ...selectedIssue()!, status: 'resolved' })
+    })
+    saveCachedDashboard(current.id, { issues: nextIssues, usage: usage(), counts: nextCounts, fetchedAt: fetchedAt() })
     showToast(`Resolved ${count} visible issue${count === 1 ? '' : 's'}.`)
   }
   catch (err) {
@@ -1211,37 +1327,61 @@ async function resolveAllVisible(): Promise<void> {
 const severityBreakdown = derived(() => countSeverities(issues()))
 
 function filterByLevelFromOverview(lvl: 'fatal' | 'error' | 'warning'): void {
-  statusFilter.set('unresolved')
-  levelFilter.set(lvl)
-  activeSection.set('issues')
+  batch(() => {
+    statusFilter.set('unresolved')
+    levelFilter.set(lvl)
+    bulkConfirm.set(false)
+    activeSection.set('issues')
+  })
 }
 
 function clearIssueFilters(): void {
-  statusFilter.set('all')
-  levelFilter.set('all')
-  searchQuery.set('')
+  batch(() => {
+    statusFilter.set('all')
+    levelFilter.set('all')
+    searchQuery.set('')
+    bulkConfirm.set(false)
+  })
 }
 
 function chooseProfile(id: string): void {
   const picked = selectProfile(id)
   if (!picked)
     return
-  profile.set(picked)
-  profiles.set(loadProfiles().profiles)
-  selectedIssue.set(null)
-  closeSwitcher()
-  void refresh()
+  issueDetailCache.clear()
+  batch(() => {
+    profile.set(picked)
+    profiles.set(loadProfiles().profiles)
+    selectedIssue.set(null)
+    ingestRules.set(null)
+    switcherOpen.set(false)
+    projectSearch.set('')
+  })
+  hydrateCachedProfile(picked)
+  void refresh(false)
 }
 
 function disconnectProfile(id: string): void {
   removeProfile(id)
-  selectedIssue.set(null)
-  profile.set(activeProfile())
-  profiles.set(loadProfiles().profiles)
-  if (profile())
-    void refresh()
-  else
-    issues.set([])
+  issueDetailCache.clear()
+  const next = activeProfile()
+  batch(() => {
+    selectedIssue.set(null)
+    ingestRules.set(null)
+    profile.set(next)
+    profiles.set(loadProfiles().profiles)
+  })
+  if (next) {
+    hydrateCachedProfile(next)
+    void refresh(false)
+  }
+  else {
+    batch(() => {
+      issues.set([])
+      usage.set([])
+      counts.set({ total: 0, unresolved: 0, resolved: 0, ignored: 0, snoozed: 0, events: 0 })
+    })
+  }
 }
 
 const initialLaunch = takeLaunchSplash()
@@ -1275,27 +1415,26 @@ const dashboardShellStyle = derived(() => splash().dashboardStyle(theme().canvas
 
 async function prefetchLaunchData(): Promise<void> {
   try {
-    const caps = await fetchLocalCapabilities().catch(() => null)
+    const [caps] = await Promise.all([
+      fetchLocalCapabilities().catch(() => null),
+      syncAndRefresh(false),
+    ])
     if (caps) {
-      installedEditors.set(caps.editors)
-      activeEditor.set(getPreferredEditor())
+      batch(() => {
+        installedEditors.set(caps.editors)
+        activeEditor.set(getPreferredEditor())
+      })
     }
-    await syncAndRefresh(false)
     const current = activeProfile()
-    if (current) {
-      await Promise.all([
-        refreshObservability().catch(() => {}),
-        refreshIngestRules().catch(() => {}),
-      ])
-      const topIssue = issues()[0]
-      if (topIssue) {
-        const [detail, comments] = await Promise.all([
-          fetchIssueDetail(current, topIssue.id).catch(() => null),
-          fetchIssueComments(current, topIssue.id).catch(() => []),
-        ])
+    const topIssue = issues()[0]
+    if (current && topIssue && !issueDetailCache.has(topIssue.id)) {
+      void Promise.all([
+        fetchIssueDetail(current, topIssue.id).catch(() => null),
+        fetchIssueComments(current, topIssue.id).catch(() => []),
+      ]).then(([detail, comments]) => {
         if (detail)
-          issueDetailCache.set(topIssue.id, { issue: detail.issue ?? topIssue, events: detail.events, comments })
-      }
+          issueDetailCache.set(topIssue.id, { issue: detail.issue ?? topIssue, events: detail.events, comments, at: Date.now() })
+      })
     }
   }
   catch {}
@@ -1351,6 +1490,10 @@ onMount(() => {
       closeSwitcher()
     else if (id === 'escape' && autoHides() && toolbarRevealed())
       toolbarRevealed.set(false)
+    else if (id === 'escape' && activeSection() === 'issues' && selectedIssue())
+      selectedIssue.set(null)
+    else if (id === 'escape' && activeSection() === 'issues' && searchQuery().length > 0)
+      searchQuery.set('')
     else if (id === 'toggle-toolbar')
       toggleToolbar()
     else if (id === 'reveal-toolbar')
@@ -1358,7 +1501,7 @@ onMount(() => {
     else if (id === 'settings')
       openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
     else if (id === 'refresh')
-      void refresh()
+      void refresh(true)
     else if (id === 'switcher')
       toggleSwitcher()
     else if (id === 'copy-ai-prompt')
@@ -1467,7 +1610,8 @@ onMount(() => {
 </script>
 
 <DesktopWindow testID="bughq-main">
-  <DesktopLayout testID="shell" :style="dashboardShellStyle()" @pointermove="onPointerMove($event)" @hoverchange="onPointerHover($event)">
+  <DesktopLayout testID="shell" :style="dashboardShellStyle()">
+    <View :if="prefs().behavior === 'hover'" testID="toolbar-hover-sensor" class="absolute bottom-0 left-0 right-0 top-0" pointerEvents="none" @pointermove="onPointerMove($event)" @hoverchange="onPointerHover($event)" />
     <DesktopSidebar :if="toolbarShown() && !horizontal()" testID="sidebar" :style="toolbarStyle()">
       <DesktopSidebarHeader :style="{ marginRight: -1, paddingLeft: prefs().layout === 'right' ? 0 : 80 }">
         <Button testID="hide-sidebar" variant="toolbar" iconOnly title="Hide sidebar" :symbol="prefs().layout === 'right' ? 'sidebar.right' : 'sidebar.left'" class="h-[30px] w-[34px] text-[13px]" :style="theme().sidebarText" @click="toggleToolbar()" />
@@ -1564,11 +1708,11 @@ onMount(() => {
         <Button :if="activeSection() === 'issues' && unresolvedVisibleCount() > 0 && !selectedIssue()" testID="resolve-visible" variant="toolbar" iconOnly :title="bulkConfirm() ? ('Click again to resolve ' + unresolvedVisibleCount() + ' issues') : 'Resolve all visible issues'" symbol="checkmark.circle" class="h-[22px] w-[22px] text-[13px]" :style="bulkConfirm() ? theme().alert : theme().secondary" @click="resolveAllVisible()" />
         <Button :if="activeSection() === 'observability'" testID="toggle-add-monitor" variant="toolbar" iconOnly :symbol="addMonitorOpen() ? 'xmark' : 'plus'" :title="addMonitorOpen() ? 'Cancel' : 'Add monitor'" class="h-[22px] w-[22px] text-[13px]" :style="theme().secondary" @click="addMonitorOpen.set(!addMonitorOpen())" />
         <Button :if="activeSection() === 'quotas'" variant="toolbar" iconOnly testID="configure-sync" title="Configure sync" symbol="clock" class="h-[22px] w-[22px] text-[13px]" :style="theme().secondary" @click="openSettings('general')" />
-        <Button :if="profile()" variant="toolbar" iconOnly :title="fetchedAt() ? 'Refresh · Synced ' + fetchedAt() : 'Refresh'" symbol="arrow.clockwise" class="h-[22px] w-[22px] text-[13px]" :style="theme().secondary" @click="refresh()" />
+        <Button :if="profile()" variant="toolbar" iconOnly :title="loading() ? 'Refreshing...' : (fetchedAt() ? 'Refresh · Synced ' + fetchedAt() : 'Refresh')" symbol="arrow.clockwise" class="h-[22px] w-[22px] text-[13px]" :style="loading() ? theme().link : theme().secondary" @click="refresh(true)" />
         <Button variant="toolbar" iconOnly title="Open in browser" symbol="safari" class="h-[22px] w-[22px] text-[13px]" :style="theme().secondary" @click="openExternalUrl((activeSection() === 'issues' && selectedIssueUrl()) || profileDashboardUrl())" />
       </DesktopToolbar>
 
-      <DesktopPage :if="activeSection() === 'overview'" testID="page-overview">
+      <DesktopPage :show="activeSection() === 'overview'" testID="page-overview">
         <View class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
           <View :if="errorText()" class="flex-row items-center justify-between p-[10px] rounded-[10px]" :style="theme().card">
             <Text class="flex-1 text-[12px]" :style="theme().text" :text="errorText()" />
@@ -1692,7 +1836,7 @@ onMount(() => {
               >
                 <View class="flex-1 flex-row gap-[8px] items-center pr-[10px] min-w-0">
                   <View class="items-center justify-center shrink-0 px-[6px] h-[18px] rounded-[4px]" :style="theme().dangerTint">
-                    <Text class="h-[12px] font-bold text-[9px] text-center" :style="theme().alert" :text="issueVelocityLabel(spike)" />
+                    <Text class="h-[12px] font-bold text-[9px] text-center" :style="theme().alert" :text="issueRowMeta(spike).velocityLabel" />
                   </View>
                   <Text class="flex-1 font-semibold text-[12px]" :style="theme().text" :numberOfLines="1" :text="spike.title" />
                 </View>
@@ -1736,12 +1880,12 @@ onMount(() => {
                       </View>
                     </View>
                     <View class="flex-row gap-[10px] items-center shrink-0">
-                      <View :if="issueSparklineBars(item).length > 0" class="flex-row gap-[2px] items-end h-[14px]">
+                      <View :if="issueRowMeta(item).sparkBars.length > 0" class="flex-row gap-[2px] items-end h-[14px]">
                         <View
-                          :for="bar in issueSparklineBars(item)"
+                          :for="bar in issueRowMeta(item).sparkBars"
                           :key="bar.key"
                           class="w-[2.5px] rounded-[1px]"
-                          :style="'height: ' + Math.max(2, Math.round(bar.heightPx * 0.8)) + 'px; background-color: ' + (bar.active ? theme().accent : theme().strokeSubtle)"
+                          :style="{ height: bar.overviewHeightPx, backgroundColor: bar.active ? theme().accent : theme().strokeSubtle }"
                         />
                       </View>
                       <Text class="font-mono font-semibold text-[11px]" :style="theme().text" :text="formatCount(item.count) + '×'" />
@@ -1901,25 +2045,25 @@ onMount(() => {
                     <View class="flex-1 flex-col gap-[2px] min-w-0">
                       <View class="flex-row gap-[6px] items-center min-w-0">
                         <Text class="flex-1 font-semibold text-[13px]" :style="theme().text" :numberOfLines="1" :text="issue.title" />
-                        <View :if="issueVelocityLabel(issue)" class="shrink-0 px-[5px] py-[1px] rounded-[4px]" :style="issueVelocityKind(issue) === 'spike' ? theme().dangerTint : theme().tint">
-                          <Text class="font-bold text-[9px]" :style="issueVelocityKind(issue) === 'spike' ? theme().alert : theme().link" :text="issueVelocityLabel(issue)" />
+                        <View :if="issueRowMeta(issue).velocityLabel" class="shrink-0 px-[5px] py-[1px] rounded-[4px]" :style="issueRowMeta(issue).velocityKind === 'spike' ? theme().dangerTint : theme().tint">
+                          <Text class="font-bold text-[9px]" :style="issueRowMeta(issue).velocityKind === 'spike' ? theme().alert : theme().link" :text="issueRowMeta(issue).velocityLabel" />
                         </View>
                       </View>
-                      <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="issue.errorType + (issue.culprit ? (' · ' + issue.culprit) : '')" />
+                      <Text class="text-[11px]" :style="theme().secondary" :numberOfLines="1" :text="issue.errorType + (issueRowMeta(issue).culpritCompact ? (' · ' + issueRowMeta(issue).culpritCompact) : '')" />
                     </View>
                   </View>
                   <View class="flex-row gap-[8px] items-center shrink-0">
-                    <View :if="issueSparklineBars(issue).length > 0" class="flex-row gap-[2px] items-end h-[18px]">
+                    <View :if="issueRowMeta(issue).sparkBars.length > 0" class="flex-row gap-[2px] items-end h-[18px]">
                       <View
-                        :for="bar in issueSparklineBars(issue)"
+                        :for="bar in issueRowMeta(issue).sparkBars"
                         :key="bar.key"
                         class="w-[3px] rounded-[1px]"
-                        :style="'height: ' + bar.heightPx + 'px; background-color: ' + (bar.active ? theme().accent : theme().controlPressed)"
+                        :style="{ height: bar.heightPx, backgroundColor: bar.active ? theme().accent : theme().controlPressed }"
                       />
                     </View>
                     <View class="flex-col gap-[2px] items-end">
-                      <Text class="font-medium text-[11px]" :style="theme().text" :text="countLabel(issue.count, 'event')" />
-                      <Text class="text-[10px]" :style="theme().secondary" :text="formatRelativeTime(issue.lastSeen)" />
+                      <Text class="font-medium text-[11px]" :style="theme().text" :text="issueRowMeta(issue).countText" />
+                      <Text class="text-[10px]" :style="theme().secondary" :text="issueRowMeta(issue).lastSeenText" />
                     </View>
                   </View>
                 </Pressable>
@@ -2133,8 +2277,8 @@ onMount(() => {
         </SplitView>
       </DesktopPage>
 
-      <DesktopPage :if="activeSection() === 'hotspots'" testID="page-hotspots">
-        <View class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
+      <DesktopPage :show="activeSection() === 'hotspots'" testID="page-hotspots">
+        <View :if="visitedHotspots()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
           <View class="flex-row gap-[10px] items-center px-[6px]">
             <Text class="flex-1 text-[13px]" :style="theme().secondary" :numberOfLines="1" :text="countLabel(counts().events, 'event') + ' · ' + countLabel(topErrorTypes().length, 'error type') + ' · ' + countLabel(topCrashingFiles().length, 'crashing file') + ' · ' + velocityLeaders().length + ' burning'" />
             <View class="flex-row gap-[6px] items-center">
@@ -2267,8 +2411,8 @@ onMount(() => {
         </View>
       </DesktopPage>
 
-      <DesktopPage :if="activeSection() === 'observability'" testID="page-observability">
-        <View class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
+      <DesktopPage :show="activeSection() === 'observability'" testID="page-observability">
+        <View :if="visitedObservability()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
           <!-- Overview-style Header Row (no redundant repeat of KPI numbers) -->
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
             <View class="flex-1 flex-col gap-[1px] min-w-0">
@@ -2502,8 +2646,8 @@ onMount(() => {
         </View>
       </DesktopPage>
 
-      <DesktopPage :if="activeSection() === 'quotas'" testID="page-quotas">
-        <View class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
+      <DesktopPage :show="activeSection() === 'quotas'" testID="page-quotas">
+        <View :if="visitedQuotas()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
             <Text class="flex-1 font-medium text-[13px]" :style="theme().text" :text="primaryQuota().summary" />
             <Text class="text-[12px]" :style="theme().secondary" :text="countLabel(counts().events, 'event') + ' · ' + healthScore() + '% health · ' + refreshIntervalLabel()" />
@@ -2595,8 +2739,8 @@ onMount(() => {
         </View>
       </DesktopPage>
 
-      <DesktopPage :if="activeSection() === 'settings'" testID="page-settings">
-        <View class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
+      <DesktopPage :show="activeSection() === 'settings'" testID="page-settings">
+        <View :if="visitedSettings()" class="flex-col gap-[8px] pb-[12px] pt-[2px] px-[10px]">
           <View class="flex-row items-center justify-between p-[10px] rounded-[10px]" :style="theme().card">
             <View class="flex-1 flex-col gap-[3px] pr-[16px]">
               <Text class="font-semibold text-[15px]" :style="theme().text" :text="'Browser Sign-In'" />
