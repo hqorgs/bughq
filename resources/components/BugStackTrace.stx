@@ -12,6 +12,7 @@ defineClientPayload({ palette, errorType, loading, localPath, message, stack })
 import type { LocalCommitDiffResult, LocalSourceSnippetResult, PreferredEditor } from '../native/bug-client'
 import {
   abbreviateLocalPath,
+  collapseRepeatedStackFrames,
   cyclePreferredEditor,
   fetchLocalCapabilities,
   fetchLocalCommitDiff,
@@ -19,10 +20,13 @@ import {
   formatCodeSnippetCopyText,
   formatEditorName,
   getPreferredEditor,
+  loadCachedLocalCapabilities,
   onPreferredEditorChange,
   openFileInEditor,
   parseStackTrace,
+  peekLocalSourceSnippet,
 } from '../native/bug-client'
+import { compactFilePath } from '../native/issue-filters'
 import { copyToClipboard } from '../native/desktop-sync'
 import { tokenCssClass, tokenizeStackTrace } from '../functions/bughq-highlight'
 
@@ -35,6 +39,7 @@ const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 
 const showAllFrames = state(false)
 const showRaw = state(false)
+const expandRepeated = state(false)
 const copied = state(false)
 const copiedSnippet = state(false)
 const copiedBlame = state(false)
@@ -46,8 +51,11 @@ const commitDiffOpen = state(false)
 const commitDiffLoading = state(false)
 const commitDiff = state<LocalCommitDiffResult | null>(null)
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
-const installedEditors = state<PreferredEditor[]>([])
+const initialCaps = loadCachedLocalCapabilities()
+const installedEditors = state<PreferredEditor[]>(initialCaps?.editors ?? [])
 let snippetSeq = 0
+let lastSnippetKey = ''
+let lastStackRaw = ''
 
 const resetCopied = useTimeout(() => {
   copied.set(false)
@@ -106,9 +114,12 @@ const allFrames = derived(() => {
     let firstInGroup = true
     for (const fr of ex.frames) {
       const locSuffix = fr.line ? `:${fr.line}${fr.col ? `:${fr.col}` : ''}` : ''
+      const abbrDir = fr.dir ? abbreviateLocalPath(fr.dir) : ''
+      const cleanDir = abbrDir ? abbrDir.replace(/\/+$/, '') : ''
+      const compactDir = cleanDir ? `${compactFilePath(cleanDir, 3)}/` : ''
       out.push({
         ...fr,
-        dir: fr.dir ? abbreviateLocalPath(fr.dir) : '',
+        dir: compactDir,
         locSuffix,
         causeHeader: firstInGroup ? causeText : '',
         key: `${idx++}-${fr.file}-${fr.line ?? ''}`,
@@ -124,9 +135,12 @@ const systemFrameCount = derived(() => allFrames().length - appFrameCount())
 
 const visibleFrames = derived(() => {
   const frames = allFrames()
-  if (showAllFrames() || appFrameCount() === 0)
-    return frames
-  return frames.filter(f => f.isApp)
+  const filtered = (showAllFrames() || appFrameCount() === 0)
+    ? frames
+    : frames.filter(f => f.isApp)
+  if (expandRepeated())
+    return filtered.map(f => ({ ...f, repeatCount: 1 }))
+  return collapseRepeatedStackFrames(filtered)
 })
 
 const activeFrame = derived(() => {
@@ -236,37 +250,68 @@ const highlightedSnippetLines = derived(() => {
 const highlightedRawLines = derived(() => {
   if (!showRaw())
     return []
-  return tokenizeStackTrace(String(propStack() || '')).map(ln => ({
-    key: `raw-${ln.number}`,
-    number: String(ln.number),
-    kind: ln.kind,
-    tokens: ln.tokens.map((tk, ti) => ({
-      key: `raw-${ln.number}-${ti}`,
-      text: tk.text,
-      color: tk.color,
-      cls: tokenCssClass(tk.kind),
-    })),
-  }))
+  return tokenizeStackTrace(String(propStack() || '')).map((ln) => {
+    const grouped = groupNativeCodeRuns(ln.tokens, ln.number)
+    return {
+      key: `raw-${ln.number}`,
+      number: String(ln.number),
+      kind: ln.kind,
+      indentPx: grouped.indentPx,
+      nativeRuns: grouped.runs,
+      tokens: ln.tokens.map((tk, ti) => ({
+        key: `raw-${ln.number}-${ti}`,
+        text: tk.text,
+        color: tk.color,
+        cls: tokenCssClass(tk.kind),
+      })),
+    }
+  })
+})
+
+effect(() => {
+  const rawStack = String(propStack() || '')
+  if (rawStack !== lastStackRaw) {
+    lastStackRaw = rawStack
+    if (selectedFrameKey())
+      selectedFrameKey.set('')
+    if (expandRepeated())
+      expandRepeated.set(false)
+  }
 })
 
 effect(() => {
   const fr = activeFrame()
   const root = String(propLocalPath() || '')
   const radius = contextRadius()
+  const reqKey = fr?.file ? `${fr.file}|${fr.line || 1}|${root}|${radius}` : ''
+  if (reqKey === lastSnippetKey)
+    return
+  lastSnippetKey = reqKey
   const seq = ++snippetSeq
+  if (!fr?.file) {
+    batch(() => {
+      commitDiffOpen.set(false)
+      commitDiff.set(null)
+      snippet.set(null)
+      snippetLoading.set(false)
+    })
+    return
+  }
+  const warm = peekLocalSourceSnippet(fr.file, fr.line, root, radius)
+  if (warm.hit) {
+    batch(() => {
+      commitDiffOpen.set(false)
+      commitDiff.set(null)
+      snippet.set(warm.value)
+      snippetLoading.set(false)
+    })
+    return
+  }
   batch(() => {
     commitDiffOpen.set(false)
     commitDiff.set(null)
-    if (!fr?.file) {
-      snippet.set(null)
-      snippetLoading.set(false)
-    }
-    else {
-      snippetLoading.set(true)
-    }
+    snippetLoading.set(true)
   })
-  if (!fr?.file)
-    return
   void fetchLocalSourceSnippet(fr.file, fr.line, root, radius).then((res) => {
     if (seq !== snippetSeq)
       return
@@ -372,6 +417,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       <Text :if="allFrames().length > 0" class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="systemFrameCount() > 0 ? (appFrameCount() + ' app · ' + allFrames().length + ' total') : (allFrames().length + (allFrames().length === 1 ? ' frame' : ' frames'))" />
     </View>
     <View class="flex-row gap-[2px] items-center shrink-0">
+      <Pressable :if="expandRepeated() && !showRaw()" class="items-center justify-center shrink-0 px-[7px] h-[22px] rounded-full" @click="expandRepeated.set(false)">
+        <Text class="font-medium text-[10px] text-center" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Fold Repeats'" />
+      </Pressable>
       <Pressable :if="systemFrameCount() > 0 && !showRaw()" class="items-center justify-center shrink-0 px-[7px] h-[22px] rounded-full" @click="showAllFrames.set(!showAllFrames())">
         <Text class="font-medium text-[10px] text-center" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="showAllFrames() ? 'App Only' : ('+' + systemFrameCount() + ' System')" />
       </Pressable>
@@ -400,7 +448,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     <View class="flex-row flex-wrap gap-[6px] items-center justify-between px-[10px] py-[6px] border-b" :style="colors()?.track ?? 'border-color: separator; background-color: controlBackground'">
       <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
         <Icon symbol="chevron.left.forwardslash.chevron.right" class="shrink-0 h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
-        <Text class="flex-1 min-w-0 font-mono font-semibold text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="(snippet()?.displayPath || '') + ':' + (snippet()?.line || 1)" />
+        <Text class="flex-1 min-w-0 font-mono font-semibold text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="compactFilePath(snippet()?.displayPath || '', 3) + ':' + (snippet()?.line || 1)" />
         <Text class="shrink-0 font-mono font-semibold text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="String(snippet()?.language || 'code').toUpperCase()" />
       </View>
       <View class="flex-row gap-[4px] items-center shrink-0">
@@ -494,9 +542,9 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         :style="ln.kind === 'header' ? (colors()?.dangerTint ?? 'background-color: #D7585E18') : ''"
       >
         <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="ln.number" />
-        <View class="flex-1 flex-row flex-wrap min-w-0">
+        <View class="flex-1 flex-row flex-wrap gap-[4px] min-w-0" :style="{ paddingLeft: ln.indentPx }">
           <Text
-            :for="tk in ln.tokens"
+            :for="tk in ln.nativeRuns"
             :key="tk.key"
             class="font-mono text-[11px]"
             :style="{ color: tk.color }"
@@ -525,13 +573,16 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
               <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="fr.isCrash ? (colors()?.dotDanger ?? 'background-color: #D7585E') : (activeFrame()?.key === fr.key ? (colors()?.primary ?? 'background-color: #dc2626') : (colors()?.dotMuted ?? 'background-color: #71717a'))" />
               <Text class="flex-1 min-w-0 font-mono font-semibold text-[11px]" :style="(fr.isCrash || activeFrame()?.key === fr.key) ? (colors()?.link ?? 'color: #dc2626') : (fr.isApp ? (colors()?.text ?? 'color: label') : (colors()?.secondary ?? 'color: secondaryLabel'))" :numberOfLines="1" :text="fr.func" />
             </View>
-            <View class="flex-row gap-[0px] items-center min-w-0">
-              <Text :if="fr.dir" class="flex-1 min-w-0 font-mono text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="fr.dir" />
+            <View class="flex-row items-center min-w-0">
+              <Text :if="fr.dir" class="shrink min-w-0 font-mono text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="fr.dir" />
               <Text class="shrink-0 font-medium font-mono text-[10px]" :style="fr.isApp ? (colors()?.good ?? 'color: #34d399') : (colors()?.secondary ?? 'color: secondaryLabel')" :numberOfLines="1" :text="fr.base || fr.file" />
               <Text :if="fr.locSuffix" class="shrink-0 font-mono font-semibold text-[10px]" :style="colors()?.caution ?? 'color: #fb923c'" :text="fr.locSuffix" />
             </View>
           </Pressable>
           <View class="flex-row gap-[5px] items-center shrink-0">
+            <Pressable :if="fr.repeatCount > 1" tooltip="Click to expand repeated frames" class="items-center justify-center shrink-0 px-[6px] h-[18px] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" @click="expandRepeated.set(true)">
+              <Text class="font-bold font-mono text-[9.5px] text-center" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'×' + fr.repeatCount" />
+            </Pressable>
             <Text :if="fr.isCrash" class="font-bold text-[9px]" :style="colors()?.alert ?? 'color: #D7585E'" :text="'CRASH'" />
             <Pressable :if="fr.file" accessibilityLabel="Open frame in editor" tooltip="Open in editor" class="items-center justify-center shrink-0 h-[22px] w-[22px] rounded-full" @click="openFrame(fr)">
               <Icon symbol="arrow.up.forward.app" class="h-[11px] w-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />

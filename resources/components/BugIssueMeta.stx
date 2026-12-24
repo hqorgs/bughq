@@ -62,6 +62,12 @@ const breadcrumbCategories = derived(() => {
   }
   return ['all', ...seen]
 })
+effect(() => {
+  const cats = breadcrumbCategories()
+  const cur = crumbCategory()
+  if (cur !== 'all' && !cats.includes(cur))
+    crumbCategory.set('all')
+})
 const filteredBreadcrumbs = derived(() => {
   const cat = crumbCategory()
   const list = context().breadcrumbs
@@ -93,20 +99,58 @@ const jsonPayload = derived(() => {
   return Object.keys(payload).length > 0 ? payload : null
 })
 
+function groupNativeJsonRuns(
+  tokens: Array<{ text: string, color: string }>,
+  lineNum: number,
+): { indentPx: number, runs: Array<{ key: string, text: string, color: string }> } {
+  const fullText = tokens.map(t => t.text).join('')
+  const leadMatch = fullText.match(/^([ \t]+)/)
+  const leadRaw = leadMatch ? leadMatch[1]! : ''
+  const indentPx = Math.min(84, Math.round(leadRaw.replace(/\t/g, '  ').length * 6))
+  const runs: Array<{ key: string, text: string, color: string }> = []
+  let skipped = leadRaw.length
+  for (const tk of tokens) {
+    let chunk = tk.text
+    if (skipped > 0) {
+      if (chunk.length <= skipped) {
+        skipped -= chunk.length
+        continue
+      }
+      chunk = chunk.slice(skipped)
+      skipped = 0
+    }
+    if (!chunk)
+      continue
+    const prev = runs[runs.length - 1]
+    if (prev && prev.color === tk.color)
+      prev.text += chunk
+    else
+      runs.push({ key: `jr-${lineNum}-${runs.length}`, text: chunk, color: tk.color })
+  }
+  if (runs.length === 0)
+    runs.push({ key: `jr-${lineNum}-empty`, text: ' ', color: 'label' })
+  return { indentPx, runs }
+}
+
 const highlightedJsonLines = derived(() => {
   const data = jsonPayload()
   if (!data || !showJson())
     return []
-  return tokenizeJson(data, 90).map(ln => ({
-    key: `js-${ln.number}`,
-    number: String(ln.number),
-    tokens: ln.tokens.map((tk, ti) => ({
-      key: `js-${ln.number}-${ti}`,
-      text: tk.text,
-      color: tk.color,
-      cls: tokenCssClass(tk.kind),
-    })),
-  }))
+  return tokenizeJson(data, 90).map((ln) => {
+    const grouped = groupNativeJsonRuns(ln.tokens, ln.number)
+    return {
+      key: `js-${ln.number}`,
+      number: String(ln.number),
+      indentPx: grouped.indentPx,
+      nativeRuns: grouped.runs,
+      tokens: ln.tokens.map((tk, ti) => ({
+        key: `js-${ln.number}-${ti}`,
+        text: tk.text,
+        color: tk.color,
+        cls: tokenCssClass(tk.kind),
+      })),
+    }
+  })
 })
 
 async function copyValue(label: string, text: string): Promise<void> {
@@ -303,8 +347,8 @@ function selectRecentEvent(ev: { id?: string }): void {
         <View class="flex-col">
           <View :for="ln in highlightedJsonLines()" :key="ln.key" class="flex-row items-start px-[8px] py-[1px]">
             <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="ln.number" />
-            <View class="flex-1 flex-row flex-wrap min-w-0">
-              <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="{ color: tk.color }" :text="tk.text" />
+            <View class="flex-1 flex-row flex-wrap min-w-0" :style="{ paddingLeft: ln.indentPx }">
+              <Text :for="tk in ln.nativeRuns" :key="tk.key" class="font-mono text-[11px]" :style="{ color: tk.color }" :text="tk.text" />
             </View>
           </View>
         </View>

@@ -31,6 +31,7 @@ import {
   getPrimaryAiProvider,
   getReviewAiProvider,
   launchLocalAiCli,
+  loadCachedLocalCapabilities,
   onAiProviderChange,
   onAntigravityModelChange,
   onPreferredEditorChange,
@@ -55,10 +56,11 @@ const propOnNotice = useReactiveProp('onNotice', {{ onNotice }})
 const copiedKind = state('')
 const launchNotice = state('')
 const crossCheckOpen = state(false)
-const installedClis = state<AiCliTool[]>([])
-const installedEditors = state<PreferredEditor[]>([])
-const antigravityAppInstalled = state(false)
-const terminalName = state('')
+const warmCaps = loadCachedLocalCapabilities()
+const installedClis = state<AiCliTool[]>(warmCaps?.aiClis ?? [])
+const installedEditors = state<PreferredEditor[]>(warmCaps?.editors ?? [])
+const antigravityAppInstalled = state(Boolean(warmCaps?.antigravityApp))
+const terminalName = state(warmCaps?.terminal ?? '')
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const activeNeonModel = state<AntigravityNeonModel>(getAntigravityModel())
 const primaryProvider = state<AiCliTool>(getPrimaryAiProvider())
