@@ -165,8 +165,18 @@ describe('native issue filters', () => {
     expect(stack).toContain('peekLocalSourceSnippet(')
     expect(stack).toContain('collapseRepeatedStackFrames(')
     expect(stack).not.toContain('class="flex-1 min-w-0 font-mono text-[10px]"')
-    // BugAiAssist hydrates capabilities synchronously on frame 0 and BugIssueMeta coalesces JSON runs
+    // BugAiAssist hydrates capabilities synchronously on frame 0 and wires 3-AI teamwork council
     expect(assist).toContain('loadCachedLocalCapabilities()')
+    expect(assist).toContain('testID="ai-council-start"')
+    expect(assist).toContain('testID="ai-council-panel"')
+    expect(assist).toContain('testID="ai-council-apply"')
     expect(meta).toContain('groupNativeJsonRuns(')
+
+    // Settings exposes model pickers for all 3 Max/Ultra AI integrations (Gemini, Claude, ChatGPT)
+    const settings = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Settings.stx'), 'utf8')
+    expect(settings).toContain('testID="antigravity-model"')
+    expect(settings).toContain('testID="claude-model"')
+    expect(settings).toContain('testID="codex-model"')
+    expect(settings).toContain('testID="settings-gemini-key-input"')
   })
 })
