@@ -29,12 +29,14 @@ type DesktopTheme = ReturnType<typeof appearance.desktopTheme>
 const black = (opacity: number): string => `color(display-p3 0 0 0 / ${opacity})`
 const white = (opacity: number): string => `color(display-p3 1 1 1 / ${opacity})`
 
+type RexSurfaceSlice = Pick<DesktopTheme, 'card' | 'button' | 'field' | 'track' | 'line' | 'selection'>
+
 /**
  * Rex.app's surfaces, measured from its window at @2x. Groups are a flat wash of
  * ink with no outline, controls are a stronger wash of the same ink, and only
  * dividers draw a line. Being washes, they sit correctly on all 41 themes.
  */
-function rexSurfaces(dark: boolean): Pick<DesktopTheme, 'card' | 'button' | 'field' | 'track' | 'line' | 'selection'> {
+function buildRexSurfaces(dark: boolean): RexSurfaceSlice {
   const ink = dark ? white : black
   return {
     card: { backgroundColor: ink(dark ? 0.045 : 0.03), borderColor: 'transparent', boxShadow: [] },
@@ -62,15 +64,32 @@ function rexSurfaces(dark: boolean): Pick<DesktopTheme, 'card' | 'button' | 'fie
             { inset: true, offsetX: 0, offsetY: -3.5, blurRadius: 4, color: '#ffffff' },
           ],
     },
-  } as Pick<DesktopTheme, 'card' | 'button' | 'field' | 'track' | 'line' | 'selection'>
+  } as RexSurfaceSlice
 }
 
-export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
-  const base = appearance.desktopTheme(scheme, id)
-  const theme = { ...base, ...rexSurfaces(scheme === 'dark') }
-  // Field text keeps the palette's ink; only its surface is Rex's.
-  theme.field = { ...theme.field, color: base.field.color }
+const REX_SURFACES: Readonly<Record<'light' | 'dark', RexSurfaceSlice>> = {
+  light: buildRexSurfaces(false),
+  dark: buildRexSurfaces(true),
+}
 
+const desktopThemeCache = new Map<string, DesktopTheme>()
+
+export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
+  const key = `${scheme}|${id ?? ''}`
+  const cached = desktopThemeCache.get(key)
+  if (cached)
+    return cached
+
+  const base = appearance.desktopTheme(scheme, id)
+  const surfaces = REX_SURFACES[scheme === 'dark' ? 'dark' : 'light']
+  const theme: DesktopTheme = {
+    ...base,
+    ...surfaces,
+    // Field text keeps the palette's ink; only its surface is Rex's.
+    field: { ...surfaces.field, color: base.field.color },
+  }
+
+  let resolved = theme
   // Keep BugHQ's signature crisp crimson-red identity on its default Light theme (Ivory Gallery)
   // instead of Ivory Gallery's blue terminal cursor, while letting users switch freely to any Rex theme.
   if (scheme === 'light' && base.id === 'ivory-gallery') {
@@ -81,7 +100,7 @@ export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
     // Rex's light window is neutral: a near-white sidebar beside a white pane.
     const sidebarBackground = 'color(display-p3 0.996 0.996 0.996)'
     const paneBackground = 'color(display-p3 0.992 0.992 0.992)'
-    return {
+    resolved = {
       ...theme,
       sidebarBackground,
       paneBackground,
@@ -98,7 +117,11 @@ export const desktopTheme: typeof appearance.desktopTheme = (scheme, id) => {
       tint: { backgroundColor: crimsonSoft },
     }
   }
-  return theme
+
+  if (desktopThemeCache.size >= 96)
+    desktopThemeCache.clear()
+  desktopThemeCache.set(key, resolved)
+  return resolved
 }
 export const desktopThemeCss = appearance.cssVariables
 
@@ -162,16 +185,27 @@ export function sidebarIconPath(id: string): string {
  * with 5.75 pt corners, a soft neutral half-point rim, and an 18x14 pt screen
  * with 4.1 pt corners. The two corners are concentric, and nothing drops below.
  */
-export function sidebarIconFrameStyle(scheme: DesktopScheme): Record<string, unknown> {
-  const dark = scheme === 'dark'
-  return {
-    backgroundColor: dark ? '#ffffff2e' : '#ffffff',
+const SIDEBAR_ICON_FRAME_STYLES: Readonly<Record<DesktopScheme, Record<string, unknown>>> = {
+  light: {
+    backgroundColor: '#ffffff',
     borderRadius: 5.75,
     boxShadow: [
-      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: dark ? '#00000059' : '#0000001c' },
-      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: dark ? '#00000033' : '#0000000d' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#0000001c' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: '#0000000d' },
     ],
-  }
+  },
+  dark: {
+    backgroundColor: '#ffffff2e',
+    borderRadius: 5.75,
+    boxShadow: [
+      { offsetX: 0, offsetY: 0, spreadDistance: 0.5, color: '#00000059' },
+      { offsetX: 0, offsetY: 0, spreadDistance: 1, color: '#00000033' },
+    ],
+  },
+}
+
+export function sidebarIconFrameStyle(scheme: DesktopScheme): Record<string, unknown> {
+  return SIDEBAR_ICON_FRAME_STYLES[scheme === 'dark' ? 'dark' : 'light']
 }
 
 interface ScreenTones { top: string, middle: string, bottom: string, edge: string }
@@ -188,20 +222,7 @@ const CRIMSON: Record<DesktopScheme, ScreenTones> = {
   dark: { top: '#d44643', middle: '#b32321', bottom: '#9d1a19', edge: '#6f0f10' },
 }
 
-function usesGraphite(scheme: DesktopScheme, themeId: string, mode?: DesktopSidebarIconMode): boolean {
-  if ((mode ?? appearance.selectedSidebarIconMode()) !== 'theme')
-    return true
-  const id = appearance.paletteFor(scheme, themeId).id
-  return id !== defaultThemes.light && id !== defaultThemes.dark
-}
-
-/** The badge is the same whether or not its row is active: the capsule marks the selection. */
-export function sidebarIconScreenStyle(
-  scheme: DesktopScheme,
-  themeId: string,
-  mode?: DesktopSidebarIconMode,
-): Record<string, unknown> {
-  const tones = (usesGraphite(scheme, themeId, mode) ? GRAPHITE : CRIMSON)[scheme]
+function buildScreenStyle(tones: ScreenTones): Record<string, unknown> {
   return {
     gradientDirection: 'to-b',
     gradientFrom: tones.top,
@@ -217,6 +238,30 @@ export function sidebarIconScreenStyle(
       { inset: true, offsetX: 0, offsetY: 0, blurRadius: 2.5, color: `${tones.edge}cc` },
     ],
   }
+}
+
+const SIDEBAR_ICON_SCREEN_STYLES: Readonly<Record<string, Record<string, unknown>>> = {
+  'light:graphite': buildScreenStyle(GRAPHITE.light),
+  'dark:graphite': buildScreenStyle(GRAPHITE.dark),
+  'light:crimson': buildScreenStyle(CRIMSON.light),
+  'dark:crimson': buildScreenStyle(CRIMSON.dark),
+}
+
+function usesGraphite(scheme: DesktopScheme, themeId: string, mode?: DesktopSidebarIconMode): boolean {
+  if ((mode ?? appearance.selectedSidebarIconMode()) !== 'theme')
+    return true
+  const id = appearance.paletteFor(scheme, themeId).id
+  return id !== defaultThemes.light && id !== defaultThemes.dark
+}
+
+/** The badge is the same whether or not its row is active: the capsule marks the selection. */
+export function sidebarIconScreenStyle(
+  scheme: DesktopScheme,
+  themeId: string,
+  mode?: DesktopSidebarIconMode,
+): Record<string, unknown> {
+  const family = usesGraphite(scheme, themeId, mode) ? 'graphite' : 'crimson'
+  return SIDEBAR_ICON_SCREEN_STYLES[`${scheme === 'dark' ? 'dark' : 'light'}:${family}`]!
 }
 
 export function sidebarIconStroke(

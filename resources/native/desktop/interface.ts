@@ -159,6 +159,8 @@ const UNTINTED: Record<Scheme, string> = {
   dark: 'color(display-p3 0.145 0.145 0.153)',
 }
 
+const dressedThemeCache = new WeakMap<DesktopTheme, Map<string, DesktopTheme>>()
+
 /**
  * Dresses a theme for the chosen interface style. Glass lets the desktop and
  * the window behind the pane through and lights the rims; Classic is opaque
@@ -169,11 +171,21 @@ export function dressTheme(
   scheme: Scheme,
   look: Pick<InterfacePrefs, 'style' | 'paneMaterial'> & { tint: boolean },
 ): DesktopTheme {
+  let byLook = dressedThemeCache.get(theme)
+  if (!byLook) {
+    byLook = new Map()
+    dressedThemeCache.set(theme, byLook)
+  }
+  const cacheKey = `${scheme}|${look.style}|${look.paneMaterial}|${look.tint ? 1 : 0}`
+  const cached = byLook.get(cacheKey)
+  if (cached)
+    return cached
+
   const dark = scheme === 'dark'
   const glass = look.style === 'glass'
   const chrome = look.tint ? theme.sidebarBackground : UNTINTED[scheme]
   const glassPane = glass && look.paneMaterial === 'glass'
-  const dressed = {
+  const dressed: DesktopTheme = {
     ...theme,
     canvas: { backgroundColor: withOpacity(chrome, glass ? (dark ? 0.72 : 0.9) : 1) },
     pane: {
@@ -182,14 +194,16 @@ export function dressTheme(
       boxShadow: glass ? theme.pane.boxShadow : theme.pane.boxShadow.filter(shadow => !shadow.inset),
     },
   }
-  if (glass)
-    return dressed
-  return {
-    ...dressed,
-    selection: {
-      ...theme.selection,
-      backgroundColor: dark ? '#ffffff1f' : '#00000014',
-      boxShadow: [],
-    },
-  }
+  const result: DesktopTheme = glass
+    ? dressed
+    : {
+        ...dressed,
+        selection: {
+          ...theme.selection,
+          backgroundColor: dark ? '#ffffff1f' : '#00000014',
+          boxShadow: [],
+        },
+      }
+  byLook.set(cacheKey, result)
+  return result
 }

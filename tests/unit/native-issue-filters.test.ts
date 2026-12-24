@@ -3,7 +3,7 @@ import { describe, expect, it } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { normalizeIssue } from '../../resources/native/bug-client'
-import { activeIssues, countSeverities, filterIssues, matchesStatusFilter, notResolvedIssues } from '../../resources/native/issue-filters'
+import { activeIssues, compactFilePath, countPriorities, countSeverities, filterIssues, formatCulpritDisplay, matchesStatusFilter, notResolvedIssues } from '../../resources/native/issue-filters'
 
 function issue(id: string, status: string, level: string, title = `Issue ${id}`): BugIssue {
   return { ...normalizeIssue({ id, title, status, level: level || 'error' }), level }
@@ -47,6 +47,24 @@ describe('native issue filters', () => {
     expect(ids(notResolvedIssues(ISSUES))).toBe('1235678')
     expect(ids(activeIssues(ISSUES))).toBe('123678')
     expect(matchesStatusFilter({ status: 'snoozed' }, 'unresolved')).toBe(false)
+  })
+
+  it('counts open issues by priority tier and formats long culprits cleanly', () => {
+    const list = [
+      { ...issue('1', 'unresolved', 'fatal'), priority: 'critical' as const },
+      { ...issue('2', 'unresolved', 'error'), priority: 'high' as const },
+      { ...issue('3', 'unresolved', 'warning'), priority: 'medium' as const },
+      { ...issue('4', 'unresolved', 'info'), priority: 'low' as const },
+      { ...issue('5', 'resolved', 'fatal'), priority: 'critical' as const },
+    ]
+    expect(countPriorities(list)).toEqual({ total: 4, critical: 1, high: 1, medium: 1, low: 1 })
+    expect(compactFilePath('~/Code/stacks/storage/framework/core/api/src/resource.ts')).toBe('~/.../api/src/resource.ts')
+    expect(compactFilePath('app/Actions/Order.ts')).toBe('app/Actions/Order.ts')
+    expect(formatCulpritDisplay('resolveValue (~/Code/stacks/storage/framework/core/api/src/resource.ts:142)')).toEqual({
+      symbol: 'resolveValue',
+      location: '~/.../api/src/resource.ts:142',
+      compact: 'resolveValue · ~/.../api/src/resource.ts:142',
+    })
   })
 
   // Bun runs inline callbacks correctly, so only the source can show the shape
