@@ -39,6 +39,7 @@ import {
   getPreferredEditor,
   launchLocalAiCli,
   loadCachedDashboard,
+  loadCachedLocalCapabilities,
   loadProfiles,
   maskBugKey,
   maskProjectSentryDsn,
@@ -222,6 +223,8 @@ const statusFilter = state<'unresolved' | 'snoozed' | 'resolved' | 'ignored' | '
 const levelFilter = state<'all' | 'fatal' | 'error' | 'warning'>('all')
 const sortBy = state<IssueSortMode>('recent')
 const searchQuery = state('')
+const ISSUE_PAGE_SIZE = 40
+const visibleIssueLimit = state(ISSUE_PAGE_SIZE)
 const digestCopied = state(false)
 const resetDigestCopied = useTimeout(() => digestCopied.set(false), 1800)
 resetDigestCopied.stop()
@@ -259,7 +262,7 @@ const projectSearch = state('')
 const hasPendingUpdate = state(false)
 let refreshElapsedSec = 0
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
-const installedEditors = state<PreferredEditor[]>([])
+const installedEditors = state<PreferredEditor[]>(loadCachedLocalCapabilities()?.editors ?? [])
 const activeEditorLabel = derived(() => formatEditorName(activeEditor()))
 const assigneeDraft = state('')
 const ingestRules = state<ProjectIngestRules | null>(null)
@@ -590,6 +593,13 @@ const profileHost = derived(() => {
   const p = profile()
   return p ? (p.localPath ? abbreviateLocalPath(p.localPath) : p.url.replace(/^https?:\/\//, '')) : 'Sign in to sync BugHQ'
 })
+const profileEndpointLabel = derived(() => {
+  const p = profile()
+  if (!p)
+    return ''
+  const host = (p.url || '').replace(/^https?:\/\//, '').replace(/\/+$/, '')
+  return `${host} / ${p.project}`
+})
 const profileDashboardUrl = derived(() => `${profile()?.url || DEFAULT_BUG_URL}/dashboard`)
 const selectedIssueUrl = derived(() => {
   const p = profile()
@@ -687,6 +697,9 @@ const filteredIssues = derived(() => {
   const list = filterIssues(issues(), { status: st, level: lvl, query: q })
   return sortIssues(list, sort)
 })
+
+const visibleIssues = derived(() => filteredIssues().slice(0, visibleIssueLimit()))
+const remainingIssuesCount = derived(() => Math.max(0, filteredIssues().length - visibleIssues().length))
 
 const totalCapturedEvents = derived(() => Math.max(1, issues().reduce((sum, i) => sum + (Number(i.count) || 0), 0)))
 
@@ -841,6 +854,7 @@ function authorInitial(emailOrName: string | null | undefined): string {
 function setStatusFilterSafe(next: 'unresolved' | 'snoozed' | 'resolved' | 'ignored' | 'all'): void {
   batch(() => {
     statusFilter.set(next)
+    visibleIssueLimit.set(ISSUE_PAGE_SIZE)
     bulkConfirm.set(false)
   })
 }
@@ -848,6 +862,7 @@ function setStatusFilterSafe(next: 'unresolved' | 'snoozed' | 'resolved' | 'igno
 function toggleLevelFilterSafe(next: 'fatal' | 'error' | 'warning'): void {
   batch(() => {
     levelFilter.set(levelFilter() === next ? 'all' : next)
+    visibleIssueLimit.set(ISSUE_PAGE_SIZE)
     bulkConfirm.set(false)
   })
 }
@@ -855,7 +870,9 @@ function toggleLevelFilterSafe(next: 'fatal' | 'error' | 'warning'): void {
 interface IssueRowMeta {
   velocityLabel: string
   velocityKind: string
-  sparkBars: Array<{ key: string, heightPx: number, overviewHeightPx: number, active: boolean }>
+  hasSparkline: boolean
+  sparkActivePath: string
+  sparkIdlePath: string
   culpritSymbol: string
   culpritLocation: string
   culpritCompact: string
@@ -865,30 +882,47 @@ interface IssueRowMeta {
 
 const issueRowMetaCache = new WeakMap<BugIssue, IssueRowMeta>()
 
+function buildSparklinePaths(rawBuckets: number[]): { hasSparkline: boolean, sparkActivePath: string, sparkIdlePath: string } {
+  if (!Array.isArray(rawBuckets) || rawBuckets.length === 0)
+    return { hasSparkline: false, sparkActivePath: '', sparkIdlePath: '' }
+  const norm = normalizeSparklineBuckets(rawBuckets.slice(-12))
+  const activeSegs: string[] = []
+  const idleSegs: string[] = []
+  const count = norm.heights.length
+  const barW = 3
+  const step = 4.5
+  const offsetX = Math.max(0, (12 - count) * step)
+  for (let i = 0; i < count; i++) {
+    const pct = norm.heights[i] ?? 0
+    const h = Math.max(2, Math.round((pct / 100) * 16))
+    const x = +(offsetX + i * step).toFixed(1)
+    const y = 16 - h
+    const rect = `M${x} ${y}h${barW}v${h}h-${barW}Z`
+    if ((norm.buckets[i] ?? 0) > 0)
+      activeSegs.push(rect)
+    else
+      idleSegs.push(rect)
+  }
+  return {
+    hasSparkline: true,
+    sparkActivePath: activeSegs.join(' '),
+    sparkIdlePath: idleSegs.join(' '),
+  }
+}
+
 function issueRowMeta(item: BugIssue): IssueRowMeta {
   const cached = issueRowMetaCache.get(item)
   if (cached)
     return cached
   const vel = detectIssueVelocity(item)
   const culprit = formatCulpritDisplay(item.culprit, abbreviateLocalPath)
-  const sparkBars = Array.isArray(item.sparkline) && item.sparkline.length > 0
-    ? (() => {
-        const norm = normalizeSparklineBuckets(item.sparkline.slice(-12))
-        return norm.heights.map((pct, i) => {
-          const heightPx = Math.max(2, Math.round((pct / 100) * 16))
-          return {
-            key: `${item.id}-sp-${i}`,
-            heightPx,
-            overviewHeightPx: Math.max(2, Math.round(heightPx * 0.8)),
-            active: (norm.buckets[i] ?? 0) > 0,
-          }
-        })
-      })()
-    : []
+  const spark = buildSparklinePaths(Array.isArray(item.sparkline) ? item.sparkline : [])
   const meta: IssueRowMeta = {
     velocityLabel: vel?.label || '',
     velocityKind: vel?.kind || '',
-    sparkBars,
+    hasSparkline: spark.hasSparkline,
+    sparkActivePath: spark.sparkActivePath,
+    sparkIdlePath: spark.sparkIdlePath,
     culpritSymbol: culprit.symbol,
     culpritLocation: culprit.location,
     culpritCompact: culprit.compact,
@@ -1539,6 +1573,7 @@ function clearIssueFilters(): void {
     statusFilter.set('all')
     levelFilter.set('all')
     searchQuery.set('')
+    visibleIssueLimit.set(ISSUE_PAGE_SIZE)
     bulkConfirm.set(false)
   })
 }
@@ -1699,7 +1734,7 @@ onMount(() => {
     else if (id === 'reveal-toolbar')
       showToolbar()
     else if (id === 'settings')
-      openSettings(hasPendingUpdate() ? 'general' : 'workspaces')
+      openSettings(hasPendingUpdate() ? 'general' : 'interface')
     else if (id === 'refresh')
       void refresh(true)
     else if (id === 'switcher')
@@ -2119,14 +2154,10 @@ onMount(() => {
                       </View>
                     </View>
                     <View class="flex-row gap-[10px] items-center shrink-0">
-                      <View :if="issueRowMeta(item).sparkBars.length > 0" class="flex-row gap-[2px] items-end h-[14px]">
-                        <View
-                          :for="bar in issueRowMeta(item).sparkBars"
-                          :key="bar.key"
-                          class="w-[2.5px] rounded-[1px]"
-                          :style="{ height: bar.overviewHeightPx, backgroundColor: bar.active ? theme().accent : theme().strokeSubtle }"
-                        />
-                      </View>
+                      <svg :if="issueRowMeta(item).hasSparkline" viewBox="0 0 54 16" class="shrink-0 h-[13px] w-[44px]">
+                        <path :if="issueRowMeta(item).sparkIdlePath" :d="issueRowMeta(item).sparkIdlePath" :fill="theme().strokeSubtle" />
+                        <path :if="issueRowMeta(item).sparkActivePath" :d="issueRowMeta(item).sparkActivePath" :fill="theme().accent" />
+                      </svg>
                       <Text class="font-mono font-semibold text-[11px]" :style="theme().text" :text="formatCount(item.count) + '×'" />
                       <Icon symbol="chevron.right" class="h-[9px] w-[9px]" :style="theme().secondary" />
                     </View>
@@ -2245,7 +2276,10 @@ onMount(() => {
                   </View>
                   <View class="flex-row gap-[8px] items-center justify-between">
                     <Text class="shrink-0 text-[11px]" :style="theme().secondary" :text="'Triage Access'" />
-                    <Text class="flex-1 min-w-0 text-[11px] text-right" :style="profile()?.triageToken ? theme().good : theme().secondary" :numberOfLines="1" :text="profile()?.triageToken ? 'Read & Triage Token' : 'Read Key Only'" />
+                    <Pressable class="flex-1 flex-row gap-[4px] items-center justify-end min-w-0" @click="openSettings('workspaces')">
+                      <Text class="min-w-0 text-[11px] text-right" :style="profile()?.triageToken ? theme().good : theme().secondary" :numberOfLines="1" :text="profile()?.triageToken ? 'Read & Triage Token' : 'Read Key Only'" />
+                      <Icon symbol="chevron.right" class="shrink-0 h-[8px] w-[8px]" :style="theme().secondary" />
+                    </Pressable>
                   </View>
                 </View>
                 <View class="flex-row flex-wrap gap-[6px] items-center pt-[4px]">
@@ -2294,8 +2328,8 @@ onMount(() => {
               <!-- Row 1: Full-width Structured Search -->
               <View class="flex-row gap-[6px] items-center px-[10px] h-[28px] rounded-full" :style="theme().field">
                 <Icon symbol="magnifyingglass" class="h-[11px] w-[11px]" :style="theme().secondary" />
-                <TextInput testID="issues-search" class="flex-1 h-[20px] text-[12px]" :bordered="false" placeholder="Search (level:fatal priority:high ...)" :value="searchQuery()" @input="searchQuery.set(readEventText($event))" />
-                <Pressable :if="searchQuery().length > 0" class="items-center justify-center h-[16px] w-[16px] rounded-full" :style="theme().button" @click="searchQuery.set('')">
+                <TextInput testID="issues-search" class="flex-1 h-[20px] text-[12px]" :bordered="false" placeholder="Search (level:fatal priority:high ...)" :value="searchQuery()" @input="searchQuery.set(readEventText($event)); visibleIssueLimit.set(ISSUE_PAGE_SIZE)" />
+                <Pressable :if="searchQuery().length > 0" class="items-center justify-center h-[16px] w-[16px] rounded-full" :style="theme().button" @click="searchQuery.set(''); visibleIssueLimit.set(ISSUE_PAGE_SIZE)">
                   <Icon symbol="xmark" class="h-[8px] w-[8px]" :style="theme().secondary" />
                 </Pressable>
               </View>
@@ -2359,7 +2393,7 @@ onMount(() => {
                   </Pressable>
                 </View>
                 <Pressable
-                  :for="issue in filteredIssues()"
+                  :for="issue in visibleIssues()"
                   :key="issue.id"
                   :testID="'issue-row-' + issue.id"
                   class="flex-row items-center justify-between px-[8px] py-[8px] rounded-[8px]"
@@ -2383,19 +2417,18 @@ onMount(() => {
                     </View>
                   </View>
                   <View class="flex-row gap-[8px] items-center shrink-0">
-                    <View :if="issueRowMeta(issue).sparkBars.length > 0" class="flex-row gap-[2px] items-end h-[18px]">
-                      <View
-                        :for="bar in issueRowMeta(issue).sparkBars"
-                        :key="bar.key"
-                        class="w-[3px] rounded-[1px]"
-                        :style="{ height: bar.heightPx, backgroundColor: bar.active ? theme().accent : theme().controlPressed }"
-                      />
-                    </View>
+                    <svg :if="issueRowMeta(issue).hasSparkline" viewBox="0 0 54 16" class="shrink-0 h-[16px] w-[54px]">
+                      <path :if="issueRowMeta(issue).sparkIdlePath" :d="issueRowMeta(issue).sparkIdlePath" :fill="theme().controlPressed" />
+                      <path :if="issueRowMeta(issue).sparkActivePath" :d="issueRowMeta(issue).sparkActivePath" :fill="theme().accent" />
+                    </svg>
                     <View class="flex-col gap-[2px] items-end">
                       <Text class="font-mono font-medium text-[11px]" :style="theme().text" :text="issueRowMeta(issue).countText" />
                       <Text class="text-[10px]" :style="theme().secondary" :text="issueRowMeta(issue).lastSeenText" />
                     </View>
                   </View>
+                </Pressable>
+                <Pressable :if="remainingIssuesCount() > 0" testID="issues-load-more" class="items-center justify-center mt-[4px] px-[12px] h-[28px] rounded-[8px]" :style="theme().button" @click="visibleIssueLimit.set(visibleIssueLimit() + ISSUE_PAGE_SIZE)">
+                  <Text class="font-medium text-[11px] text-center" :style="theme().text" :text="'Show more (' + formatCount(remainingIssuesCount()) + ' remaining)'" />
                 </Pressable>
               </View>
             </ScrollView>
@@ -2767,7 +2800,7 @@ onMount(() => {
                   <View class="flex-row gap-[8px] items-start justify-between">
                     <View class="flex-1 flex-col gap-[1px] min-w-0">
                       <Text class="font-medium font-mono text-[12px]" :style="theme().text" :numberOfLines="1" :text="row.symbol" />
-                      <Text :if="row.location" class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="row.location" />
+                      <Text class="font-mono text-[10px]" :style="theme().secondary" :numberOfLines="1" :text="row.location || countLabel(row.events, 'event')" />
                     </View>
                     <Text class="shrink-0 font-mono font-semibold text-[11px]" :style="theme().caution" :text="countLabel(row.issues, 'issue') + ' · ' + row.sharePct + '%'" />
                   </View>
@@ -3277,12 +3310,12 @@ onMount(() => {
               </View>
               <View class="flex-row flex-wrap gap-[6px] items-center justify-between pt-[6px] border-t" :style="theme().line">
                 <Text class="shrink-0 font-medium text-[11px]" :style="theme().secondary" :text="'Sampling'" />
-                <View class="flex-row flex-wrap gap-[4px] items-center">
+                <View class="flex-row gap-[2px] items-center p-[2px] rounded-full" :style="theme().track">
                   <Pressable
                     :for="rate in SAMPLE_RATE_OPTIONS"
                     :key="'sr-' + rate"
-                    class="items-center justify-center shrink-0 px-[8px] h-[22px] rounded-full"
-                    :style="Math.round(rate * 100) === sampleRatePct() ? theme().primary : theme().button"
+                    class="items-center justify-center shrink-0 px-[9px] h-[21px] rounded-full"
+                    :style="Math.round(rate * 100) === sampleRatePct() ? theme().primary : theme().plain"
                     @click="setIngestSampleRate(rate)"
                   >
                     <Text class="h-[13px] font-mono font-semibold text-[10px] text-center" :style="Math.round(rate * 100) === sampleRatePct() ? theme().onPrimary : theme().text" :text="Math.round(rate * 100) + '%'" />
@@ -3291,12 +3324,12 @@ onMount(() => {
               </View>
               <View class="flex-row flex-wrap gap-[6px] items-center justify-between pt-[6px] border-t" :style="theme().line">
                 <Text class="shrink-0 font-medium text-[11px]" :style="theme().secondary" :text="'Spike Cap'" />
-                <View class="flex-row flex-wrap gap-[4px] items-center">
+                <View class="flex-row gap-[2px] items-center p-[2px] rounded-full" :style="theme().track">
                   <Pressable
                     :for="opt in SPIKE_LIMIT_OPTIONS"
                     :key="'sp-' + opt.value"
-                    class="items-center justify-center shrink-0 px-[8px] h-[22px] rounded-full"
-                    :style="(effectiveIngestRules().spike_limit_per_min ?? 0) === opt.value ? theme().primary : theme().button"
+                    class="items-center justify-center shrink-0 px-[9px] h-[21px] rounded-full"
+                    :style="(effectiveIngestRules().spike_limit_per_min ?? 0) === opt.value ? theme().primary : theme().plain"
                     @click="setIngestSpikeLimit(opt.value)"
                   >
                     <Text class="h-[13px] font-mono font-semibold text-[10px] text-center" :style="(effectiveIngestRules().spike_limit_per_min ?? 0) === opt.value ? theme().onPrimary : theme().text" :text="opt.label" />
@@ -3382,7 +3415,7 @@ onMount(() => {
             <View class="flex-row gap-[8px]">
               <View class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[7px] rounded-[8px]" :style="theme().track">
                 <Text class="text-[10px]" :style="theme().secondary" :text="'Endpoint & Project'" />
-                <Text class="font-mono font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="(profile()?.url || '').replace(/^https?:\/\//, '') + ' / ' + profileProject()" />
+                <Text class="font-mono font-medium text-[11px]" :style="theme().text" :numberOfLines="1" :text="profileEndpointLabel()" />
               </View>
               <View class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[7px] rounded-[8px]" :style="theme().track">
                 <Text class="text-[10px]" :style="theme().secondary" :text="'Local Repository'" />

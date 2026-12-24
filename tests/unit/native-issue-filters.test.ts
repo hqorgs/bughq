@@ -146,4 +146,27 @@ describe('native issue filters', () => {
     expect(settings).not.toContain('initialPane="workspaces"')
     expect(settings).toContain('currentPane.set(id)')
   })
+
+  it('keeps Main.stx sparklines vectorized, Issues windowed, Quotas endpoint derived, and BugStackTrace compact', () => {
+    const main = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Main.stx'), 'utf8')
+    const stack = readFileSync(join(import.meta.dir, '../../resources/components/BugStackTrace.stx'), 'utf8')
+    const meta = readFileSync(join(import.meta.dir, '../../resources/components/BugIssueMeta.stx'), 'utf8')
+    const assist = readFileSync(join(import.meta.dir, '../../resources/components/BugAiAssist.stx'), 'utf8')
+
+    // Sparklines must stay vectorized inside <svg> instead of 12 <View> bars per row
+    expect(main).not.toContain(':for="bar in issueRowMeta(')
+    expect(main).toContain('sparkActivePath')
+    // Issues list windows large datasets cleanly
+    expect(main).toContain(':for="issue in visibleIssues()"')
+    expect(main).toContain('testID="issues-load-more"')
+    // Quotas Endpoint & Project uses derived label (no inline regex literal in :text)
+    expect(main).toContain(':text="profileEndpointLabel()"')
+    // BugStackTrace peeks cache synchronously, folds recursive frames, and keeps dir tightly joined to filename
+    expect(stack).toContain('peekLocalSourceSnippet(')
+    expect(stack).toContain('collapseRepeatedStackFrames(')
+    expect(stack).not.toContain('class="flex-1 min-w-0 font-mono text-[10px]"')
+    // BugAiAssist hydrates capabilities synchronously on frame 0 and BugIssueMeta coalesces JSON runs
+    expect(assist).toContain('loadCachedLocalCapabilities()')
+    expect(meta).toContain('groupNativeJsonRuns(')
+  })
 })
