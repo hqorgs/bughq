@@ -144,33 +144,33 @@ function selectRecentEvent(ev: { id?: string }): void {
 @if($native)
 <View :if="propIssue()" class="flex-col gap-[10px]">
   <View class="flex-row gap-[8px]">
-    <View class="flex-1 flex-col gap-[2px] px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Occurrences'" />
-        <Icon symbol="waveform.path.ecg" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+    <View class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
+      <View class="flex-row gap-[4px] items-center justify-between">
+        <Text class="flex-1 min-w-0 font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="'Occurrences'" />
+        <Icon symbol="waveform.path.ecg" class="shrink-0 h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </View>
-      <Text class="font-mono font-bold text-[15px]" :style="colors()?.text ?? 'color: label'" :text="countLabel()" />
+      <Text class="font-mono font-bold text-[15px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="countLabel()" />
     </View>
-    <View class="flex-1 flex-col gap-[2px] px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Last seen'" />
-        <Icon symbol="clock" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+    <View class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
+      <View class="flex-row gap-[4px] items-center justify-between">
+        <Text class="flex-1 min-w-0 font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="'Last seen'" />
+        <Icon symbol="clock" class="shrink-0 h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </View>
-      <Text class="font-semibold text-[13px]" :style="colors()?.text ?? 'color: label'" :text="lastSeenLabel()" />
+      <Text class="font-semibold text-[13px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="lastSeenLabel()" />
     </View>
-    <View class="flex-1 flex-col gap-[2px] px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'First seen'" />
-        <Icon symbol="calendar" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+    <View class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
+      <View class="flex-row gap-[4px] items-center justify-between">
+        <Text class="flex-1 min-w-0 font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="'First seen'" />
+        <Icon symbol="calendar" class="shrink-0 h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </View>
-      <Text class="font-semibold text-[13px]" :style="colors()?.text ?? 'color: label'" :text="firstSeenLabel()" />
+      <Text class="font-semibold text-[13px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="firstSeenLabel()" />
     </View>
-    <View :if="(propIssue()?.usersAffected || 0) > 0" class="flex-1 flex-col gap-[2px] px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View class="flex-row items-center justify-between">
-        <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Users'" />
-        <Icon symbol="person.2" class="h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
+    <View :if="(propIssue()?.usersAffected || 0) > 0" class="flex-1 flex-col gap-[2px] min-w-0 px-[10px] py-[8px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
+      <View class="flex-row gap-[4px] items-center justify-between">
+        <Text class="flex-1 min-w-0 font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="'Users'" />
+        <Icon symbol="person.2" class="shrink-0 h-[10px] w-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </View>
-      <Text class="font-mono font-bold text-[15px]" :style="colors()?.text ?? 'color: label'" :text="formatCount(propIssue()?.usersAffected || 0)" />
+      <Text class="font-mono font-bold text-[15px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="formatCount(propIssue()?.usersAffected || 0)" />
     </View>
   </View>
 
@@ -208,22 +208,39 @@ function selectRecentEvent(ev: { id?: string }): void {
   </View>
 
   <View :if="context().metaRows.length > 0" class="flex-col gap-[6px]">
-    <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Event Context'" />
+    <View class="flex-row items-center justify-between">
+      <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Event Context'" />
+      <Text class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Click row to copy'" />
+    </View>
     <View class="overflow-hidden flex-col rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View :for="(row, ri) in context().metaRows" :key="row.label" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px]" :class="ri < context().metaRows.length - 1 ? 'border-b' : ''" :style="colors()?.line ?? 'border-color: separator'">
-        <Text class="text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="row.label" />
-        <Text class="flex-1 font-medium font-mono text-[11px] text-right" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="row.value" />
-      </View>
+      <Pressable
+        :for="(row, ri) in context().metaRows"
+        :key="row.label"
+        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px]"
+        :class="ri < context().metaRows.length - 1 ? 'border-b' : ''"
+        :style="colors()?.line ?? 'border-color: separator'"
+        @click="copyValue('ctx:' + row.label, row.value)"
+      >
+        <Text class="shrink-0 text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="row.label" />
+        <Text class="flex-1 min-w-0 font-medium font-mono text-[11px] text-right" :style="copiedField() === ('ctx:' + row.label) ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :numberOfLines="1" :text="copiedField() === ('ctx:' + row.label) ? 'Copied' : row.value" />
+      </Pressable>
     </View>
   </View>
 
   <View :if="context().userRows.length > 0" class="flex-col gap-[6px]">
     <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Affected User'" />
     <View class="overflow-hidden flex-col rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View :for="(row, ui) in context().userRows" :key="'usr-' + row.key" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px]" :class="ui < context().userRows.length - 1 ? 'border-b' : ''" :style="colors()?.line ?? 'border-color: separator'">
-        <Text class="text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="row.key" />
-        <Text class="flex-1 font-medium font-mono text-[11px] text-right" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="row.value" />
-      </View>
+      <Pressable
+        :for="(row, ui) in context().userRows"
+        :key="'usr-' + row.key"
+        class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px]"
+        :class="ui < context().userRows.length - 1 ? 'border-b' : ''"
+        :style="colors()?.line ?? 'border-color: separator'"
+        @click="copyValue('usr:' + row.key, row.value)"
+      >
+        <Text class="shrink-0 text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="row.key" />
+        <Text class="flex-1 min-w-0 font-medium font-mono text-[11px] text-right" :style="copiedField() === ('usr:' + row.key) ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :numberOfLines="1" :text="copiedField() === ('usr:' + row.key) ? 'Copied' : row.value" />
+      </Pressable>
     </View>
   </View>
 
@@ -244,13 +261,13 @@ function selectRecentEvent(ev: { id?: string }): void {
   </View>
 
   <View :if="context().breadcrumbs.length > 0" class="flex-col gap-[6px]">
-    <View class="flex-row gap-[6px] items-center justify-between">
-      <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Breadcrumbs (' + filteredBreadcrumbs().length + ')'" />
+    <View class="flex-row flex-wrap gap-[6px] items-center justify-between">
+      <Text class="shrink-0 font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Breadcrumbs (' + filteredBreadcrumbs().length + ')'" />
       <View :if="breadcrumbCategories().length > 2" class="flex-row flex-wrap gap-[4px]">
         <Pressable
           :for="cat in breadcrumbCategories()"
           :key="cat"
-          class="items-center justify-center px-[7px] h-[19px] rounded-full"
+          class="items-center justify-center shrink-0 px-[7px] h-[19px] rounded-full"
           :style="crumbCategory() === cat ? (colors()?.selected ?? 'background-color: #7c3aed24') : (colors()?.button ?? 'background-color: controlBackground')"
           @click="crumbCategory.set(cat)"
         >
@@ -260,9 +277,11 @@ function selectRecentEvent(ev: { id?: string }): void {
     </View>
     <View class="overflow-hidden flex-col rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
       <View :for="(crumb, ci) in filteredBreadcrumbs()" :key="crumb.time + crumb.category + crumb.message" class="flex-row gap-[8px] items-center justify-between px-[10px] py-[7px]" :class="ci < filteredBreadcrumbs().length - 1 ? 'border-b' : ''" :style="colors()?.line ?? 'border-color: separator'">
-        <Text class="font-bold text-[10px]" :style="colors()?.link ?? 'color: #7c3aed'" :text="crumb.category" />
-        <Text class="flex-1 text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="crumb.message || crumb.level" />
-        <Text :if="crumb.time" class="font-mono text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="crumb.time" />
+        <View class="items-center justify-center shrink-0 px-[6px] h-[17px] rounded-full" :style="colors()?.tint ?? 'background-color: #7c3aed18'">
+          <Text class="font-bold text-[9.5px]" :style="colors()?.link ?? 'color: #7c3aed'" :text="crumb.category" />
+        </View>
+        <Text class="flex-1 min-w-0 text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="1" :text="crumb.message || crumb.level" />
+        <Text :if="crumb.time" class="shrink-0 font-mono text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="crumb.time" />
       </View>
     </View>
   </View>
@@ -270,22 +289,26 @@ function selectRecentEvent(ev: { id?: string }): void {
   <View :if="jsonPayload()" class="flex-col gap-[6px]">
     <View class="flex-row items-center justify-between">
       <Text class="font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'Event Payload'" />
-      <View class="flex-row gap-[4px] items-center">
-        <Pressable class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyPayloadJson()">
+      <View class="flex-row gap-[4px] items-center shrink-0">
+        <Pressable class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyPayloadJson()">
           <Text class="font-medium text-[10px]" :style="copiedField() === 'json' ? (colors()?.good ?? 'color: #059669') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="copiedField() === 'json' ? 'Copied' : 'Copy JSON'" />
         </Pressable>
-        <Pressable class="items-center justify-center px-[9px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="showJson.set(!showJson())">
+        <Pressable class="items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="showJson.set(!showJson())">
           <Text class="font-medium text-[10px]" :style="colors()?.text ?? 'color: label'" :text="showJson() ? 'Hide' : 'Inspect'" />
         </Pressable>
       </View>
     </View>
     <View :if="showJson()" class="overflow-hidden flex-col py-[6px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
-      <View :for="ln in highlightedJsonLines()" :key="ln.key" class="flex-row items-start px-[8px] py-[1px]">
-        <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="ln.number" />
-        <View class="flex-1 flex-row flex-wrap min-w-0">
-          <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="{ color: tk.color }" :text="tk.text" />
+      <ScrollView class="max-h-[260px]">
+        <View class="flex-col">
+          <View :for="ln in highlightedJsonLines()" :key="ln.key" class="flex-row items-start px-[8px] py-[1px]">
+            <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="ln.number" />
+            <View class="flex-1 flex-row flex-wrap min-w-0">
+              <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="{ color: tk.color }" :text="tk.text" />
+            </View>
+          </View>
         </View>
-      </View>
+      </ScrollView>
     </View>
   </View>
 
