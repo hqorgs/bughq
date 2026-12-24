@@ -10,6 +10,7 @@ import {
   maskProjectSentryDsn,
   normalizeBugHost,
   normalizeIssue,
+  peekLocalSourceSnippet,
   saveCachedDashboard,
   summarizeIssueCounts,
   verifyAndSaveKey,
@@ -178,5 +179,10 @@ describe('BugHQ native client', () => {
     expect(dash.counts.unresolved).toBe(1)
     expect(dash.counts.events).toBe(12)
     expect(dash.usage[0]?.used).toBe(120)
+  })
+
+  it('peeks local source snippet cache synchronously with clean misses and empty-path hits', () => {
+    expect(peekLocalSourceSnippet('', 1)).toEqual({ hit: true, value: null })
+    expect(peekLocalSourceSnippet('/app/missing.ts', 12, '/app', 5)).toEqual({ hit: false, value: null })
   })
 })

@@ -255,6 +255,9 @@ function buildFrame(func: string, loc: string): ParsedStackFrame {
   }
 }
 
+const STACK_PARSE_CACHE_MAX = 32
+const stackParseCache = new Map<string, ParsedStackException[]>()
+
 export function parseStackTrace(
   stackStr: string | null | undefined,
   fallbackType?: string | null,
@@ -263,6 +266,14 @@ export function parseStackTrace(
   const rawStack = String(stackStr || '').trim()
   if (!rawStack)
     return []
+
+  const cacheKey = `${fallbackType || ''}\0${fallbackMessage || ''}\0${rawStack}`
+  const cached = stackParseCache.get(cacheKey)
+  if (cached) {
+    stackParseCache.delete(cacheKey)
+    stackParseCache.set(cacheKey, cached)
+    return cached
+  }
 
   const groups: ParsedStackException[] = []
   let current: ParsedStackException | null = null
@@ -449,7 +460,46 @@ export function parseStackTrace(
       crashFrame.isCrash = true
   }
 
+  if (stackParseCache.size >= STACK_PARSE_CACHE_MAX) {
+    const oldest = stackParseCache.keys().next().value
+    if (oldest !== undefined)
+      stackParseCache.delete(oldest)
+  }
+  stackParseCache.set(cacheKey, groups)
   return groups
+}
+
+/**
+ * Collapse consecutive identical stack frames (e.g. recursive stack overflows)
+ * into a single entry with `repeatCount`, keeping cause headers and crash frames intact.
+ */
+export function collapseRepeatedStackFrames<T extends {
+  func: string
+  file: string
+  line: string | null
+  col: string | null
+  causeHeader?: string
+  isCrash?: boolean
+}>(frames: readonly T[]): Array<T & { repeatCount: number }> {
+  const out: Array<T & { repeatCount: number }> = []
+  for (const frame of frames) {
+    const prev = out[out.length - 1]
+    if (
+      prev
+      && !frame.causeHeader
+      && !prev.isCrash
+      && !frame.isCrash
+      && prev.func === frame.func
+      && prev.file === frame.file
+      && prev.line === frame.line
+      && prev.col === frame.col
+    ) {
+      prev.repeatCount += 1
+      continue
+    }
+    out.push({ ...frame, repeatCount: 1 })
+  }
+  return out
 }
 
 export function topAppFrame(exceptions: ParsedStackException[]): ParsedStackFrame | null {
@@ -478,9 +528,16 @@ function safeParseJson(raw: unknown): Record<string, unknown> | null {
   return null
 }
 
+const eventContextCache = new WeakMap<object, ParsedEventContext>()
+
 export function extractEventContext(event: SharedIssueEvent | null | undefined): ParsedEventContext {
   if (!event) {
     return { tags: [], breadcrumbs: [], userRows: [], metaRows: [], sdkLabel: '' }
+  }
+  if (typeof event === 'object') {
+    const cached = eventContextCache.get(event)
+    if (cached)
+      return cached
   }
 
   const meta = safeParseJson(event.metadata)
@@ -541,7 +598,10 @@ export function extractEventContext(event: SharedIssueEvent | null | undefined):
   if (sdkLabel)
     metaRows.push({ label: 'SDK', value: sdkLabel })
 
-  return { tags, breadcrumbs, userRows, metaRows, sdkLabel }
+  const result: ParsedEventContext = { tags, breadcrumbs, userRows, metaRows, sdkLabel }
+  if (typeof event === 'object')
+    eventContextCache.set(event, result)
+  return result
 }
 
 export function resolveLocalFramePath(file: string, localPath?: string): string {

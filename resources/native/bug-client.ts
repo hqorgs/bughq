@@ -9,6 +9,7 @@ import {
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
+  collapseRepeatedStackFrames,
   computeHealthScore,
   computeIssueBurnRate,
   DEFAULT_ANTIGRAVITY_MODEL,
@@ -115,6 +116,7 @@ export {
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
+  collapseRepeatedStackFrames,
   computeHealthScore,
   computeIssueBurnRate,
   DEFAULT_ANTIGRAVITY_MODEL,
@@ -533,6 +535,24 @@ export function saveCachedDashboard(
     writeCraftStorage(`${DASH_CACHE_PREFIX}${id}`, JSON.stringify(payload))
   }
   catch {}
+}
+
+export function peekLocalSourceSnippet(
+  filePath: string,
+  line?: string | number | null,
+  localPath?: string,
+  contextLines = 5,
+): { hit: boolean, value: LocalSourceSnippetResult | null } {
+  if (!filePath)
+    return { hit: true, value: null }
+  const lineNum = Number(line) || 1
+  const cacheKey = `${filePath}|${lineNum}|${localPath || ''}|${contextLines}`
+  const cached = clientSnippetCache.get(cacheKey)
+  if (cached && Date.now() - cached.at < SNIPPET_CLIENT_TTL_MS) {
+    setBoundedMap(clientSnippetCache, cacheKey, cached, SNIPPET_CLIENT_CACHE_MAX)
+    return { hit: true, value: cached.value }
+  }
+  return { hit: false, value: null }
 }
 
 export async function fetchLocalSourceSnippet(

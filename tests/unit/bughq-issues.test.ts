@@ -10,6 +10,7 @@ import {
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
+  collapseRepeatedStackFrames,
   computeHealthScore,
   computeIssueBurnRate,
   detectIssueVelocity,
@@ -527,5 +528,40 @@ describe('shared BugHQ stack trace parser and AI prompt engine', () => {
     })
     expect(copyText).toContain('// ~/Code/Apps/bughq/app/Actions/Checkout.ts:88')
     expect(copyText).toContain('>   88 | throw new PaymentError()')
+  })
+
+  it('memoizes stack trace & event context parsing and folds consecutive recursive frames', () => {
+    const recursiveStack = [
+      'RangeError: Maximum call stack size exceeded',
+      '    at resolveValue (/app/src/resource.ts:325:53)',
+      '    at resolveValue (/app/src/resource.ts:346:24)',
+      '    at resolveValue (/app/src/resource.ts:346:24)',
+      '    at resolveValue (/app/src/resource.ts:346:24)',
+      '    at renderResponse (/app/src/handler.ts:12:4)',
+    ].join('\n')
+
+    const first = parseStackTrace(recursiveStack, 'RangeError', 'Maximum call stack size exceeded')
+    const second = parseStackTrace(recursiveStack, 'RangeError', 'Maximum call stack size exceeded')
+    expect(second).toBe(first)
+
+    const collapsed = collapseRepeatedStackFrames(first[0]?.frames ?? [])
+    expect(collapsed).toHaveLength(3)
+    expect(collapsed[0]?.isCrash).toBe(true)
+    expect(collapsed[0]?.repeatCount).toBe(1)
+    expect(collapsed[1]?.line).toBe('346')
+    expect(collapsed[1]?.repeatCount).toBe(3)
+    expect(collapsed[2]?.func).toBe('renderResponse')
+    expect(collapsed[2]?.repeatCount).toBe(1)
+
+    const ev = {
+      id: 'ev_memo_1',
+      timestamp: '2026-12-23T10:00:00Z',
+      environment: 'production',
+      release: 'v1.0.0',
+      stackTrace: recursiveStack,
+      message: 'boom',
+      metadata: { tags: { env: 'prod' } },
+    }
+    expect(extractEventContext(ev)).toBe(extractEventContext(ev))
   })
 })
