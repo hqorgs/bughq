@@ -290,7 +290,7 @@ function stopPolling(): void {
 function rowDescription(item: BugProfile): string {
   const parts: string[] = [item.project, sourceLabel(item.source)]
   if (item.localPath)
-    parts.push(item.localPath)
+    parts.push(abbreviateLocalPath(item.localPath))
   else
     parts.push(item.url.replace(/^https?:\/\//, ''))
   return parts.join(' · ')
@@ -417,23 +417,27 @@ function isManualProfile(item: BugProfile): boolean {
 }
 
 async function refreshDiscovery(forceRescan = false): Promise<void> {
-  scanning.set(true)
-  statusNotice.set('')
+  batch(() => {
+    scanning.set(true)
+    statusNotice.set('')
+  })
   try {
     const { store, snapshot } = await syncLocalBugProjects(forceRescan)
-    profiles.set(store.profiles)
-    profile.set(activeProfile())
-    scanRoots.set(snapshot.scanRoots)
-    autoScan.set(snapshot.autoScan)
-    stacksRegistryPath.set(snapshot.stacksRegistryPath)
-    stacksRegistryExists.set(snapshot.stacksRegistryExists)
-    agentAvailable.set(snapshot.agentAvailable)
-    if (typeof snapshot.refreshIntervalSec === 'number')
-      refreshIntervalSec.set(snapshot.refreshIntervalSec)
-    if (forceRescan) {
-      statusNotice.set(`Scanned local folders and found ${store.profiles.length} BugHQ project${store.profiles.length === 1 ? '' : 's'}.`)
+    batch(() => {
+      profiles.set(store.profiles)
+      profile.set(activeProfile())
+      scanRoots.set(snapshot.scanRoots)
+      autoScan.set(snapshot.autoScan)
+      stacksRegistryPath.set(snapshot.stacksRegistryPath)
+      stacksRegistryExists.set(snapshot.stacksRegistryExists)
+      agentAvailable.set(snapshot.agentAvailable)
+      if (typeof snapshot.refreshIntervalSec === 'number')
+        refreshIntervalSec.set(snapshot.refreshIntervalSec)
+      if (forceRescan)
+        statusNotice.set(`Scanned local folders and found ${store.profiles.length} BugHQ project${store.profiles.length === 1 ? '' : 's'}.`)
+    })
+    if (forceRescan)
       notifyOtherWindows({ type: 'hq:sync', reason: 'rescan' })
-    }
   }
   finally {
     scanning.set(false)
@@ -444,26 +448,32 @@ function chooseWorkspace(id: string): void {
   const picked = selectProfile(id)
   if (!picked)
     return
-  profile.set(picked)
-  profiles.set(loadProfiles().profiles)
-  localPathInput.set(picked.localPath || '')
-  pingSummary.set('')
-  statusNotice.set(`Switched to ${picked.name}.`)
+  batch(() => {
+    profile.set(picked)
+    profiles.set(loadProfiles().profiles)
+    localPathInput.set(picked.localPath || '')
+    pingSummary.set('')
+    statusNotice.set(`Switched to ${picked.name}.`)
+  })
 }
 
 function removeWorkspace(id: string): void {
   removeProfile(id)
-  profile.set(activeProfile())
-  profiles.set(loadProfiles().profiles)
-  statusNotice.set('Removed saved workspace.')
+  batch(() => {
+    profile.set(activeProfile())
+    profiles.set(loadProfiles().profiles)
+    statusNotice.set('Removed saved workspace.')
+  })
 }
 
 async function toggleAutoScan(nextVal: boolean): Promise<void> {
   autoScan.set(nextVal)
   const { store, snapshot } = await updateBugDiscoverySettings({ autoScan: nextVal })
-  profiles.set(store.profiles)
-  profile.set(activeProfile())
-  scanRoots.set(snapshot.scanRoots)
+  batch(() => {
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+    scanRoots.set(snapshot.scanRoots)
+  })
 }
 
 async function addScanRoot(): Promise<void> {
@@ -473,10 +483,12 @@ async function addScanRoot(): Promise<void> {
   const nextRoots = [...scanRoots(), candidate]
   newRootInput.set('')
   const { store, snapshot } = await updateBugDiscoverySettings({ scanRoots: nextRoots })
-  profiles.set(store.profiles)
-  profile.set(activeProfile())
-  scanRoots.set(snapshot.scanRoots)
-  statusNotice.set(`Added folder ${candidate}.`)
+  batch(() => {
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+    scanRoots.set(snapshot.scanRoots)
+    statusNotice.set(`Added folder ${candidate}.`)
+  })
 }
 
 async function removeScanRoot(root: string): Promise<void> {
@@ -484,17 +496,21 @@ async function removeScanRoot(root: string): Promise<void> {
   const { store, snapshot } = await updateBugDiscoverySettings({
     ...(nextRoots.length > 0 ? { scanRoots: nextRoots } : { resetRoots: true }),
   })
-  profiles.set(store.profiles)
-  profile.set(activeProfile())
-  scanRoots.set(snapshot.scanRoots)
+  batch(() => {
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+    scanRoots.set(snapshot.scanRoots)
+  })
 }
 
 async function resetScanRoots(): Promise<void> {
   const { store, snapshot } = await updateBugDiscoverySettings({ resetRoots: true })
-  profiles.set(store.profiles)
-  profile.set(activeProfile())
-  scanRoots.set(snapshot.scanRoots)
-  statusNotice.set('Restored default Stacks project folders.')
+  batch(() => {
+    profiles.set(store.profiles)
+    profile.set(activeProfile())
+    scanRoots.set(snapshot.scanRoots)
+    statusNotice.set('Restored default Stacks project folders.')
+  })
 }
 
 async function setRefreshSec(sec: number): Promise<void> {

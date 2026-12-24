@@ -486,7 +486,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
             :for="tk in ln.tokens"
             :key="tk.key"
             class="font-mono text-[11px]"
-            :style="'color: ' + tk.color"
+            :style="{ color: tk.color }"
             :text="tk.text"
           />
         </View>

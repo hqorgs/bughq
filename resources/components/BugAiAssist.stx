@@ -109,11 +109,13 @@ onMount(() => {
   void fetchLocalCapabilities().then((caps) => {
     if (!caps)
       return
-    installedClis.set(caps.aiClis)
-    installedEditors.set(caps.editors)
-    antigravityAppInstalled.set(Boolean(caps.antigravityApp))
-    terminalName.set(caps.terminal)
-    activeEditor.set(getPreferredEditor())
+    batch(() => {
+      installedClis.set(caps.aiClis)
+      installedEditors.set(caps.editors)
+      antigravityAppInstalled.set(Boolean(caps.antigravityApp))
+      terminalName.set(caps.terminal)
+      activeEditor.set(getPreferredEditor())
+    })
   }).catch(() => {})
   return () => {
     stopEditor()

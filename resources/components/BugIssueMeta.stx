@@ -259,7 +259,7 @@ function selectRecentEvent(ev: { id?: string }): void {
       <View :for="ln in highlightedJsonLines()" :key="ln.key" class="flex-row items-start px-[8px] py-[1px]">
         <Text class="shrink-0 pr-[8px] w-[28px] font-mono text-[10px] text-right" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="ln.number" />
         <View class="flex-1 flex-row flex-wrap min-w-0">
-          <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="'color: ' + tk.color" :text="tk.text" />
+          <Text :for="tk in ln.tokens" :key="tk.key" class="font-mono text-[11px]" :style="{ color: tk.color }" :text="tk.text" />
         </View>
       </View>
     </View>

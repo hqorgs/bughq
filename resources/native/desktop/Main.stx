@@ -418,9 +418,16 @@ async function saveSelectedAssignee(emailOverride?: string | null): Promise<void
   try {
     await updateIssueWorkflow(current, issue.id, { assignee_email: nextEmail })
     const updated = { ...issue, assigneeEmail: nextEmail }
-    selectedIssue.set(updated)
-    issues.set(issues().map(i => i.id === issue.id ? updated : i))
-    assigneeDraft.set(nextEmail || '')
+    const nextList = issues().map(i => i.id === issue.id ? updated : i)
+    const cached = issueDetailCache.get(issue.id)
+    if (cached)
+      issueDetailCache.set(issue.id, { ...cached, issue: updated })
+    batch(() => {
+      selectedIssue.set(updated)
+      issues.set(nextList)
+      assigneeDraft.set(nextEmail || '')
+    })
+    saveCachedDashboard(current.id, { issues: nextList, usage: usage(), counts: counts(), fetchedAt: fetchedAt() })
     showToast(nextEmail ? `Assigned to ${nextEmail}.` : 'Cleared issue assignee.')
   }
   catch (err) {
@@ -935,8 +942,15 @@ async function setSelectedPriority(nextPriority: 'low' | 'medium' | 'high' | 'cr
   try {
     await updateIssueWorkflow(current, issue.id, { priority: nextPriority })
     const updated = { ...issue, priority: nextPriority }
-    selectedIssue.set(updated)
-    issues.set(issues().map(i => i.id === issue.id ? updated : i))
+    const nextList = issues().map(i => i.id === issue.id ? updated : i)
+    const cached = issueDetailCache.get(issue.id)
+    if (cached)
+      issueDetailCache.set(issue.id, { ...cached, issue: updated })
+    batch(() => {
+      selectedIssue.set(updated)
+      issues.set(nextList)
+    })
+    saveCachedDashboard(current.id, { issues: nextList, usage: usage(), counts: counts(), fetchedAt: fetchedAt() })
     showToast(`Priority set to ${nextPriority}.`)
   }
   catch (err) {
@@ -2667,8 +2681,8 @@ onMount(() => {
           <!-- Overview-style Header Row (no redundant repeat of KPI numbers) -->
           <View class="flex-row gap-[8px] items-center px-[6px] py-[4px]">
             <View class="flex-1 flex-col gap-[1px] min-w-0">
-              <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profile() ? profileProject() : 'Observability'" />
-              <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="'Tracing, monitors, session replays, and user feedback'" />
+              <Text class="font-semibold text-[15px]" :style="theme().text" :numberOfLines="1" :text="profile() ? profileName() : 'Observability'" />
+              <Text class="text-[12px]" :style="theme().secondary" :numberOfLines="1" :text="(profile() && profileProject() !== profileName() ? (profileProject() + ' · ') : '') + 'Tracing, monitors, session replays, and user feedback'" />
             </View>
             <View class="flex-row gap-[8px] items-center shrink-0">
               <View class="flex-row gap-[6px] items-center px-[9px] h-[22px] border rounded-full" :style="obsMonitorCount() > 0 || obsHasPerf() ? theme().successTint : theme().button">
@@ -3225,7 +3239,7 @@ onMount(() => {
         </Pressable>
       </View>
 
-      <ScrollView class="mt-[6px]" :style="'height: ' + Math.min(200, Math.max(36, filteredProfiles().length * 32)) + 'px'">
+      <ScrollView class="mt-[6px]" :style="{ height: Math.min(200, Math.max(36, filteredProfiles().length * 32)) }">
         <View class="flex-col gap-[2px]">
           <Pressable
             :for="item in filteredProfiles()"
