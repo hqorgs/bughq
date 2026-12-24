@@ -56,6 +56,113 @@ export interface LocalDesktopCapabilities {
 
 const MAX_SNIPPET_FILE_BYTES = 512 * 1024
 const SENSITIVE_FILE_RE = /(?:^|\/)(?:\.env(?:\..*)?|id_rsa|id_ed25519|\.npmrc|\.netrc|credentials\.json)$/i
+const SNIPPET_CACHE_MAX = 64
+const SNIPPET_GIT_TTL_MS = 30_000
+const COMMIT_DIFF_CACHE_MAX = 32
+const CAPABILITIES_TTL_MS = 60_000
+
+const snippetCache = new Map<string, { mtimeMs: number, cachedAt: number, value: LocalSourceSnippet }>()
+const commitDiffCache = new Map<string, LocalCommitDiff>()
+let capabilitiesCache: { value: LocalDesktopCapabilities, at: number } | null = null
+
+function touchMapLru<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
+  if (map.has(key))
+    map.delete(key)
+  else if (map.size >= maxSize) {
+    const oldest = map.keys().next().value
+    if (oldest !== undefined)
+      map.delete(oldest)
+  }
+  map.set(key, value)
+}
+
+async function runGitCommandAsync(args: string[], timeoutMs: number): Promise<string | null> {
+  if (typeof Bun === 'undefined' || typeof Bun.spawn !== 'function')
+    return null
+  let proc: ReturnType<typeof Bun.spawn> | null = null
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    proc = Bun.spawn(['git', ...args], { stdout: 'pipe', stderr: 'ignore' })
+    let timedOut = false
+    const exitPromise = proc.exited
+    const timeoutPromise = new Promise<number>((resolveTimeout) => {
+      timer = setTimeout(() => {
+        timedOut = true
+        try { proc?.kill('SIGKILL') } catch {}
+        resolveTimeout(-1)
+      }, timeoutMs)
+    })
+    const code = await Promise.race([exitPromise, timeoutPromise])
+    if (timedOut || code !== 0 || !proc.stdout || typeof proc.stdout === 'number')
+      return null
+    return await new Response(proc.stdout).text()
+  }
+  catch {
+    try { proc?.kill('SIGKILL') } catch {}
+    return null
+  }
+  finally {
+    if (timer !== undefined)
+      clearTimeout(timer)
+  }
+}
+
+function parseBlamePorcelain(text: string): LocalSourceBlame | null {
+  const trimmed = text.trim()
+  if (!trimmed)
+    return null
+  const lines = trimmed.split('\n')
+  const first = lines[0]?.split(/\s+/)[0] ?? ''
+  if (!/^[0-9a-f]{7,40}$/i.test(first))
+    return null
+  if (/^0+$/.test(first)) {
+    return {
+      hash: first,
+      shortHash: 'local',
+      author: 'Working tree',
+      summary: 'Uncommitted local change',
+      relativeTime: 'now',
+    }
+  }
+  let author = ''
+  let summary = ''
+  let authorTime = 0
+  for (const row of lines.slice(1)) {
+    if (row.startsWith('author '))
+      author = row.slice('author '.length).trim()
+    else if (row.startsWith('summary '))
+      summary = row.slice('summary '.length).trim()
+    else if (row.startsWith('author-time '))
+      authorTime = Number(row.slice('author-time '.length).trim()) || 0
+  }
+  return {
+    hash: first,
+    shortHash: first.slice(0, 7),
+    author: author || 'Unknown',
+    summary: summary || 'Commit',
+    relativeTime: formatUnixRelative(authorTime),
+  }
+}
+
+function parseRecentCommitsOutput(text: string): LocalSourceBlame[] {
+  const trimmed = text.trim()
+  if (!trimmed)
+    return []
+  const out: LocalSourceBlame[] = []
+  for (const line of trimmed.split('\n')) {
+    const [hash, author, atRaw, summary] = line.split('\0')
+    if (!hash || !/^[0-9a-f]{7,40}$/i.test(hash))
+      continue
+    out.push({
+      hash,
+      shortHash: hash.slice(0, 7),
+      author: (author || 'Unknown').trim(),
+      summary: (summary || 'Commit').trim(),
+      relativeTime: formatUnixRelative(Number(atRaw) || 0),
+    })
+  }
+  return out
+}
 
 function expandHome(input: string): string {
   const trimmed = String(input || '').trim()
@@ -206,40 +313,7 @@ export function readGitBlameLine(resolvedPath: string, line: number): LocalSourc
     )
     if (res.exitCode !== 0)
       return null
-    const text = new TextDecoder().decode(res.stdout).trim()
-    if (!text)
-      return null
-    const lines = text.split('\n')
-    const first = lines[0]?.split(/\s+/)[0] ?? ''
-    if (!/^[0-9a-f]{7,40}$/i.test(first))
-      return null
-    if (/^0+$/.test(first)) {
-      return {
-        hash: first,
-        shortHash: 'local',
-        author: 'Working tree',
-        summary: 'Uncommitted local change',
-        relativeTime: 'now',
-      }
-    }
-    let author = ''
-    let summary = ''
-    let authorTime = 0
-    for (const row of lines.slice(1)) {
-      if (row.startsWith('author '))
-        author = row.slice('author '.length).trim()
-      else if (row.startsWith('summary '))
-        summary = row.slice('summary '.length).trim()
-      else if (row.startsWith('author-time '))
-        authorTime = Number(row.slice('author-time '.length).trim()) || 0
-    }
-    return {
-      hash: first,
-      shortHash: first.slice(0, 7),
-      author: author || 'Unknown',
-      summary: summary || 'Commit',
-      relativeTime: formatUnixRelative(authorTime),
-    }
+    return parseBlamePorcelain(new TextDecoder().decode(res.stdout))
   }
   catch {
     return null
@@ -260,6 +334,14 @@ export function readLocalSourceSnippet(input: {
     return null
 
   try {
+    const mtimeMs = statSync(resolvedPath).mtimeMs
+    const cacheKey = `${resolvedPath}|${targetLine}|${context}`
+    const cached = snippetCache.get(cacheKey)
+    if (cached && cached.mtimeMs === mtimeMs && Date.now() - cached.cachedAt < SNIPPET_GIT_TTL_MS) {
+      touchMapLru(snippetCache, cacheKey, cached, SNIPPET_CACHE_MAX)
+      return cached.value
+    }
+
     const content = readFileSync(resolvedPath, 'utf8')
     const allLines = content.split(/\r?\n/)
     if (allLines.length === 0)
@@ -272,7 +354,7 @@ export function readLocalSourceSnippet(input: {
     const blame = readGitBlameLine(resolvedPath, clampedLine)
     const git = readGitFileContext(resolvedPath)
     const recentCommits = readGitFileRecentCommits(resolvedPath, 3)
-    return {
+    const result: LocalSourceSnippet = {
       resolvedPath,
       displayPath: toDisplayPath(resolvedPath),
       language,
@@ -283,6 +365,80 @@ export function readLocalSourceSnippet(input: {
       ...(git ? { git } : {}),
       ...(recentCommits.length > 0 ? { recentCommits } : {}),
     }
+    touchMapLru(snippetCache, cacheKey, { mtimeMs, cachedAt: Date.now(), value: result }, SNIPPET_CACHE_MAX)
+    return result
+  }
+  catch {
+    return null
+  }
+}
+
+/**
+ * Async variant for the local desktop HTTP agent: checks the mtime-validated
+ * snippet cache first and runs git blame/branch/status/log in parallel on a miss
+ * so the agent never blocks sequentially on four git subprocesses.
+ */
+export async function readLocalSourceSnippetAsync(input: {
+  file: string
+  line: number
+  localPath?: string
+  contextLines?: number
+  allowedRoots?: string[]
+}): Promise<LocalSourceSnippet | null> {
+  const targetLine = Math.max(1, Math.floor(Number(input.line) || 1))
+  const context = Math.min(12, Math.max(2, Math.floor(Number(input.contextLines) || 5)))
+  const resolvedPath = resolveLocalSourceFile(input.file, input.localPath, input.allowedRoots)
+  if (!resolvedPath)
+    return null
+
+  try {
+    const mtimeMs = statSync(resolvedPath).mtimeMs
+    const cacheKey = `${resolvedPath}|${targetLine}|${context}`
+    const cached = snippetCache.get(cacheKey)
+    if (cached && cached.mtimeMs === mtimeMs && Date.now() - cached.cachedAt < SNIPPET_GIT_TTL_MS) {
+      touchMapLru(snippetCache, cacheKey, cached, SNIPPET_CACHE_MAX)
+      return cached.value
+    }
+
+    const content = readFileSync(resolvedPath, 'utf8')
+    const allLines = content.split(/\r?\n/)
+    if (allLines.length === 0)
+      return null
+    const clampedLine = Math.min(targetLine, allLines.length)
+    const startIdx = Math.max(0, clampedLine - 1 - context)
+    const endIdx = Math.min(allLines.length, clampedLine + context)
+    const slice = allLines.slice(startIdx, endIdx).join('\n')
+    const language = detectCodeLanguage(resolvedPath)
+    const dir = dirname(resolvedPath)
+    const fileBase = basename(resolvedPath)
+
+    const [blameRaw, branchRaw, statusRaw, logRaw] = await Promise.all([
+      runGitCommandAsync(['-C', dir, 'blame', '-L', `${clampedLine},${clampedLine}`, '--porcelain', '--', fileBase], 350),
+      runGitCommandAsync(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], 250),
+      runGitCommandAsync(['-C', dir, 'status', '--porcelain', '--', fileBase], 250),
+      runGitCommandAsync(['-C', dir, 'log', '-n', '3', '--format=%H%x00%an%x00%at%x00%s', '--', fileBase], 250),
+    ])
+
+    const blame = blameRaw ? parseBlamePorcelain(blameRaw) : null
+    const branch = branchRaw ? branchRaw.trim() : ''
+    const git: LocalSourceGitContext | null = branch
+      ? { branch, dirty: Boolean(statusRaw && statusRaw.trim().length > 0) }
+      : null
+    const recentCommits = logRaw ? parseRecentCommitsOutput(logRaw) : []
+
+    const result: LocalSourceSnippet = {
+      resolvedPath,
+      displayPath: toDisplayPath(resolvedPath),
+      language,
+      line: clampedLine,
+      startLine: startIdx + 1,
+      lines: tokenizeCodeSnippet(slice, language, startIdx + 1, clampedLine),
+      ...(blame ? { blame } : {}),
+      ...(git ? { git } : {}),
+      ...(recentCommits.length > 0 ? { recentCommits } : {}),
+    }
+    touchMapLru(snippetCache, cacheKey, { mtimeMs, cachedAt: Date.now(), value: result }, SNIPPET_CACHE_MAX)
+    return result
   }
   catch {
     return null
@@ -330,23 +486,7 @@ export function readGitFileRecentCommits(resolvedPath: string, limit = 3): Local
     )
     if (res.exitCode !== 0)
       return []
-    const text = new TextDecoder().decode(res.stdout).trim()
-    if (!text)
-      return []
-    const out: LocalSourceBlame[] = []
-    for (const line of text.split('\n')) {
-      const [hash, author, atRaw, summary] = line.split('\0')
-      if (!hash || !/^[0-9a-f]{7,40}$/i.test(hash))
-        continue
-      out.push({
-        hash,
-        shortHash: hash.slice(0, 7),
-        author: (author || 'Unknown').trim(),
-        summary: (summary || 'Commit').trim(),
-        relativeTime: formatUnixRelative(Number(atRaw) || 0),
-      })
-    }
-    return out
+    return parseRecentCommitsOutput(new TextDecoder().decode(res.stdout))
   }
   catch {
     return []
@@ -370,6 +510,13 @@ export function readGitCommitDiff(input: {
   const resolvedPath = resolveLocalSourceFile(input.file, input.localPath, input.allowedRoots)
   if (!resolvedPath)
     return null
+  const boundedLines = Math.min(120, Math.max(20, Number(input.maxLines) || 80))
+  const cacheKey = `${resolvedPath}|${hash}|${boundedLines}`
+  const cached = commitDiffCache.get(cacheKey)
+  if (cached) {
+    touchMapLru(commitDiffCache, cacheKey, cached, COMMIT_DIFF_CACHE_MAX)
+    return cached
+  }
   try {
     const dir = dirname(resolvedPath)
     const metaRes = Bun.spawnSync(
@@ -389,8 +536,8 @@ export function readGitCommitDiff(input: {
     if (diffRes.exitCode !== 0)
       return null
     const rawDiff = new TextDecoder().decode(diffRes.stdout).trim()
-    const lines = tokenizeDiffLines(rawDiff, Math.min(120, Math.max(20, Number(input.maxLines) || 80)))
-    return {
+    const lines = tokenizeDiffLines(rawDiff, boundedLines)
+    const result: LocalCommitDiff = {
       hash: fullHash,
       shortHash: fullHash.slice(0, 7),
       author: (author || 'Unknown').trim(),
@@ -399,6 +546,56 @@ export function readGitCommitDiff(input: {
       displayPath: toDisplayPath(resolvedPath),
       lines,
     }
+    touchMapLru(commitDiffCache, cacheKey, result, COMMIT_DIFF_CACHE_MAX)
+    return result
+  }
+  catch {
+    return null
+  }
+}
+
+export async function readGitCommitDiffAsync(input: {
+  file: string
+  hash: string
+  localPath?: string
+  allowedRoots?: string[]
+  maxLines?: number
+}): Promise<LocalCommitDiff | null> {
+  const hash = String(input.hash || '').trim()
+  if (!/^[0-9a-f]{7,40}$/i.test(hash))
+    return null
+  const resolvedPath = resolveLocalSourceFile(input.file, input.localPath, input.allowedRoots)
+  if (!resolvedPath)
+    return null
+  const boundedLines = Math.min(120, Math.max(20, Number(input.maxLines) || 80))
+  const cacheKey = `${resolvedPath}|${hash}|${boundedLines}`
+  const cached = commitDiffCache.get(cacheKey)
+  if (cached) {
+    touchMapLru(commitDiffCache, cacheKey, cached, COMMIT_DIFF_CACHE_MAX)
+    return cached
+  }
+  try {
+    const dir = dirname(resolvedPath)
+    const [metaRaw, diffRaw] = await Promise.all([
+      runGitCommandAsync(['-C', dir, 'show', '-s', '--format=%H%x00%an%x00%at%x00%s', hash], 300),
+      runGitCommandAsync(['-C', dir, 'show', '--no-color', '--format=', '--unified=2', hash, '--', basename(resolvedPath)], 350),
+    ])
+    if (!metaRaw || diffRaw === null)
+      return null
+    const [fullHash, author, atRaw, summary] = metaRaw.trim().split('\0')
+    if (!fullHash)
+      return null
+    const result: LocalCommitDiff = {
+      hash: fullHash,
+      shortHash: fullHash.slice(0, 7),
+      author: (author || 'Unknown').trim(),
+      summary: (summary || 'Commit').trim(),
+      relativeTime: formatUnixRelative(Number(atRaw) || 0),
+      displayPath: toDisplayPath(resolvedPath),
+      lines: tokenizeDiffLines(diffRaw.trim(), boundedLines),
+    }
+    touchMapLru(commitDiffCache, cacheKey, result, COMMIT_DIFF_CACHE_MAX)
+    return result
   }
   catch {
     return null
@@ -455,8 +652,12 @@ function readSystemTzOffsetMinutes(): number {
   return 0
 }
 
-/** Detect installed editors, AI coding CLIs, and preferred macOS terminal. */
-export function detectLocalCapabilities(): LocalDesktopCapabilities {
+/** Detect installed editors, AI coding CLIs, and preferred macOS terminal (cached for 60s). */
+export function detectLocalCapabilities(forceRefresh = false): LocalDesktopCapabilities {
+  const now = Date.now()
+  if (!forceRefresh && capabilitiesCache && now - capabilitiesCache.at < CAPABILITIES_TTL_MS)
+    return capabilitiesCache.value
+
   const editors: PreferredEditor[] = []
   if (hasMacApp('Zed') || whichBinary('zed'))
     editors.push('zed')
@@ -490,7 +691,7 @@ export function detectLocalCapabilities(): LocalDesktopCapabilities {
   else if (hasMacApp('iTerm'))
     terminal = 'iterm'
 
-  return {
+  const value: LocalDesktopCapabilities = {
     editors,
     aiClis,
     antigravityApp,
@@ -498,6 +699,8 @@ export function detectLocalCapabilities(): LocalDesktopCapabilities {
     homeDir: homedir(),
     tzOffsetMinutes: readSystemTzOffsetMinutes(),
   }
+  capabilitiesCache = { value, at: now }
+  return value
 }
 
 function shellSingleQuote(value: string): string {

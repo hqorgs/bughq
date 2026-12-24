@@ -7,9 +7,11 @@ import {
   detectLocalCapabilities,
   readGitBlameLine,
   readGitCommitDiff,
+  readGitCommitDiffAsync,
   readGitFileContext,
   readGitFileRecentCommits,
   readLocalSourceSnippet,
+  readLocalSourceSnippetAsync,
   resolveLocalSourceFile,
 } from '../../app/Desktop/local-source'
 import { createNativeDesktopAgentHandler } from '../../app/Desktop/local-discovery'
@@ -54,7 +56,7 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     expect(resolveLocalSourceFile('../../etc/passwd', repo, [repo])).toBeNull()
   })
 
-  it('reads highlighted source lines centered on the crashing line', () => {
+  it('reads highlighted source lines centered on the crashing line and caches by mtime', async () => {
     const repo = makeTempRepo()
     const snippet = readLocalSourceSnippet({
       file: 'app/Actions/Order.ts',
@@ -69,6 +71,38 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     expect(snippet?.startLine).toBe(1)
     expect(snippet?.lines.find(l => l.isError)?.number).toBe(3)
     expect(snippet?.lines.find(l => l.isError)?.tokens.some(t => t.text === 'throw' && t.kind === 'keyword')).toBe(true)
+
+    // Repeat async call hits the shared mtime-validated cache immediately
+    const asyncHit = await readLocalSourceSnippetAsync({
+      file: 'app/Actions/Order.ts',
+      line: 3,
+      localPath: repo,
+      contextLines: 2,
+      allowedRoots: [repo],
+    })
+    expect(asyncHit).toBe(snippet)
+
+    // Parallel async git snippet + commit diff on tracked repo file
+    const repoRoot = process.cwd()
+    const asyncRepo = await readLocalSourceSnippetAsync({
+      file: 'app/Desktop/local-source.ts',
+      line: 2,
+      localPath: repoRoot,
+      contextLines: 2,
+      allowedRoots: [repoRoot],
+    })
+    expect(asyncRepo?.blame?.shortHash.length).toBeGreaterThanOrEqual(5)
+    expect(asyncRepo?.git?.branch.length).toBeGreaterThan(0)
+    const hash = asyncRepo?.blame?.hash ?? ''
+    if (hash && !/^0+$/.test(hash)) {
+      const asyncDiff = await readGitCommitDiffAsync({
+        file: 'app/Desktop/local-source.ts',
+        hash,
+        localPath: repoRoot,
+        allowedRoots: [repoRoot],
+      })
+      expect(asyncDiff?.lines.length).toBeGreaterThan(0)
+    }
   })
 
   it('builds exact line:col editor URIs for Cursor, VS Code, Zed, and Antigravity', () => {

@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
-import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readGitCommitDiff, readLocalSourceSnippet } from './local-source'
+import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readGitCommitDiffAsync, readLocalSourceSnippetAsync } from './local-source'
 import type { AiCliTool, PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export type HQServiceId = 'bughq' | 'loghq' | 'analyticshq' | 'commshq' | 'statushq' | 'hqsupport'
@@ -506,8 +506,16 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
 
   let cachedEnvProfiles: DiscoveredProfile[] | null = null
   let cachedAt = 0
+  let cachedAllowedRoots: string[] | null = null
+  let cachedAllowedRootsAt = 0
   const CACHE_TTL_MS = 5 * 60_000
   const DISK_CACHE_TTL_MS = 24 * 60 * 60_000
+  const ALLOWED_ROOTS_TTL_MS = 30_000
+
+  function invalidateAllowedRoots(): void {
+    cachedAllowedRoots = null
+    cachedAllowedRootsAt = 0
+  }
 
   function rootsKey(scanRoots: string[]): string {
     return [...scanRoots].sort().join('\n')
@@ -547,6 +555,9 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
   }
 
   function readAllowedRootsFast(): string[] {
+    const now = Date.now()
+    if (cachedAllowedRoots && now - cachedAllowedRootsAt < ALLOWED_ROOTS_TTL_MS)
+      return cachedAllowedRoots
     const settings = readSettings()
     const saved = readSavedStore()
     const envCached = cachedEnvProfiles ?? readDiskScanCache(settings.scanRoots) ?? []
@@ -554,13 +565,15 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
     const overridePaths = Object.values(saved.overrides ?? {})
       .map(o => o?.localPath)
       .filter((p): p is string => Boolean(p))
-    return [
+    cachedAllowedRoots = [
       ...settings.scanRoots,
       ...saved.profiles.map(p => p.localPath).filter((p): p is string => Boolean(p)),
       ...overridePaths,
       ...envCached.map(p => p.localPath).filter((p): p is string => Boolean(p)),
       ...stacks.map(p => p.localPath).filter((p): p is string => Boolean(p)),
     ]
+    cachedAllowedRootsAt = now
+    return cachedAllowedRoots
   }
 
   function writeSecureJson(filePath: string, payload: unknown): void {
@@ -570,6 +583,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       chmodSync(filePath, 0o600)
     }
     catch { /* ignore */ }
+    invalidateAllowedRoots()
   }
 
   function readSettings(): DesktopSettingsState {
@@ -926,7 +940,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const hash = String(payload?.hash ?? '').trim()
       if (!file || !hash)
         return jsonResponse({ found: false, error: 'file and hash are required.' }, 400)
-      const commit = readGitCommitDiff({
+      const commit = await readGitCommitDiffAsync({
         file,
         hash,
         localPath: payload?.localPath,
@@ -943,7 +957,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       const file = String(payload?.file ?? '').trim()
       if (!file)
         return jsonResponse({ error: 'file is required.' }, 400)
-      const snippet = readLocalSourceSnippet({
+      const snippet = await readLocalSourceSnippetAsync({
         file,
         line: Number(payload?.line ?? 1) || 1,
         localPath: payload?.localPath,
