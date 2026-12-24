@@ -63,6 +63,35 @@ describe('BugHQ native client', () => {
     expect(loaded?.counts.events).toBe(5)
     expect(loaded?.fetchedAt).toBe('6:30 PM')
     expect(loadCachedDashboard('prof_missing')).toBeNull()
+
+    // Caps persisted snapshot to 120 issues to keep native storage fast.
+    const many = Array.from({ length: 150 }, (_, idx) => normalizeIssue({ id: `iss_${idx}`, title: `Err ${idx}`, status: 'unresolved', count: 1 }))
+    saveCachedDashboard('prof_many', {
+      issues: many,
+      usage: [],
+      counts: summarizeIssueCounts(many),
+      fetchedAt: '6:35 PM',
+    })
+    expect(loadCachedDashboard('prof_many')?.issues).toHaveLength(120)
+
+    // Gracefully ignores corrupted cache payloads.
+    store.set('bughq:cache:dashboard:prof_bad', '{not-valid-json')
+    expect(loadCachedDashboard('prof_bad')).toBeNull()
+  })
+
+  it('handles null profiles and trailing host slashes in DSN and Stacks env helpers', () => {
+    expect(maskProjectSentryDsn(null)).toBe('')
+    expect(buildStacksEnvSnippet(null)).toBe('')
+    const trailing = {
+      id: 'p2',
+      name: 'API',
+      url: 'https://bughq.org///',
+      project: 'api-prod',
+      readKey: 'bhq_read_1234567890abcd',
+      createdAt: '2026-12-01T00:00:00Z',
+    }
+    expect(maskProjectSentryDsn(trailing)).toBe('https://bhq_read_1...abcd@bughq.org/api-prod')
+    expect(buildStacksEnvSnippet(trailing)).toContain('BUGHQ_URL=https://bughq.org\n')
   })
 
   it('classifies actively snoozed issues separately from unresolved and wakes expired snoozes', () => {

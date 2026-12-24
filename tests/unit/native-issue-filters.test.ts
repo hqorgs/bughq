@@ -67,10 +67,53 @@ describe('native issue filters', () => {
     })
   })
 
+  it('infers priority tiers when priority is omitted and handles culprit formatting edge cases', () => {
+    const inferred = [
+      { ...issue('1', 'unresolved', 'fatal'), priority: undefined },
+      { ...issue('2', 'unresolved', 'error'), priority: undefined },
+      { ...issue('3', 'unresolved', 'warning'), priority: undefined },
+      { ...issue('4', 'snoozed', 'fatal'), priority: 'critical' as const },
+      { ...issue('5', 'ignored', 'error'), priority: 'high' as const },
+    ]
+    expect(countPriorities(inferred)).toEqual({ total: 3, critical: 1, high: 1, medium: 1, low: 0 })
+
+    expect(formatCulpritDisplay(null)).toEqual({ symbol: '', location: '', compact: '' })
+    expect(formatCulpritDisplay('   ')).toEqual({ symbol: '', location: '', compact: '' })
+    expect(formatCulpritDisplay('handleSubmit')).toEqual({ symbol: 'handleSubmit', location: '', compact: 'handleSubmit' })
+    expect(formatCulpritDisplay('/Users/dev/Code/app/src/routes/api/v1/orders.ts')).toEqual({
+      symbol: '.../api/v1/orders.ts',
+      location: '',
+      compact: '.../api/v1/orders.ts',
+    })
+    expect(formatCulpritDisplay(
+      'renderCard (/Users/dev/Code/app/src/components/ui/Card.stx:28)',
+      raw => raw.replace('/Users/dev', '~'),
+    )).toEqual({
+      symbol: 'renderCard',
+      location: '~/.../components/ui/Card.stx:28',
+      compact: 'renderCard · ~/.../components/ui/Card.stx:28',
+    })
+  })
+
   // Bun runs inline callbacks correctly, so only the source can show the shape
   // that breaks in the Mac app's own JavaScript engine.
   it('keeps status and level checks out of inline callbacks on the desktop screen', () => {
     const source = readFileSync(join(import.meta.dir, '../../resources/native/desktop/Main.stx'), 'utf8')
     expect(source).not.toMatch(/\.(?:filter|find|some|every|findIndex)\([^\n]*\.(?:status|level) [!=]== '/)
+  })
+
+  it('keeps desktop native screens free of em-dashes and separator en-dashes', () => {
+    const screens = [
+      '../../resources/native/desktop/Main.stx',
+      '../../resources/native/desktop/Settings.stx',
+      '../../resources/components/BugAiAssist.stx',
+      '../../resources/components/BugIssueMeta.stx',
+      '../../resources/components/BugStackTrace.stx',
+      '../../resources/components/BugStatusBadge.stx',
+    ]
+    for (const rel of screens) {
+      const source = readFileSync(join(import.meta.dir, rel), 'utf8')
+      expect(source).not.toMatch(/[—–]/)
+    }
   })
 })
