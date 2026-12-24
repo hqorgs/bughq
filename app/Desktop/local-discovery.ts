@@ -4,6 +4,8 @@ import { homedir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import process from 'node:process'
 import { decryptValue, isEncryptedValue } from '@stacksjs/env'
+import { createAiCouncilManager } from './ai-council'
+import type { AiCouncilProvider } from './ai-council'
 import { detectLocalCapabilities, launchAiCliInTerminal, openLocalSourceInEditor, readGitCommitDiffAsync, readLocalSourceSnippetAsync } from './local-source'
 import type { AiCliTool, PreferredEditor } from '../../resources/functions/bughq-issues'
 
@@ -37,6 +39,8 @@ export interface DesktopSettingsState {
   autoScan: boolean
   scanRoots: string[]
   refreshIntervalSec: number
+  geminiApiKey?: string
+  geminiApiKeySet?: boolean
 }
 
 export interface DiscoverySnapshot {
@@ -576,6 +580,7 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
   let cachedAt = 0
   let cachedAllowedRoots: string[] | null = null
   let cachedAllowedRootsAt = 0
+  const council = createAiCouncilManager()
   const CACHE_TTL_MS = 5 * 60_000
   const DISK_CACHE_TTL_MS = 24 * 60 * 60_000
   const ALLOWED_ROOTS_TTL_MS = 30_000
@@ -673,6 +678,9 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         refreshIntervalSec: typeof parsed.refreshIntervalSec === 'number' && parsed.refreshIntervalSec >= 0
           ? parsed.refreshIntervalSec
           : defaults.refreshIntervalSec,
+        ...(typeof parsed.geminiApiKey === 'string' && parsed.geminiApiKey.trim()
+          ? { geminiApiKey: parsed.geminiApiKey.trim(), geminiApiKeySet: true }
+          : { geminiApiKeySet: false }),
       }
     }
     catch {
@@ -682,6 +690,9 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
 
   function writeSettings(next: Partial<DesktopSettingsState>): DesktopSettingsState {
     const current = readSettings()
+    const nextGeminiKey = 'geminiApiKey' in next
+      ? String(next.geminiApiKey || '').trim()
+      : (current.geminiApiKey || '')
     const merged: DesktopSettingsState = {
       autoScan: typeof next.autoScan === 'boolean' ? next.autoScan : current.autoScan,
       scanRoots: Array.isArray(next.scanRoots)
@@ -690,12 +701,13 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
       refreshIntervalSec: typeof next.refreshIntervalSec === 'number' && next.refreshIntervalSec >= 0
         ? next.refreshIntervalSec
         : current.refreshIntervalSec,
+      ...(nextGeminiKey ? { geminiApiKey: nextGeminiKey } : {}),
     }
     if (merged.scanRoots.length === 0)
       merged.scanRoots = defaultScanRoots()
     writeSecureJson(settingsPath(), merged)
     cachedEnvProfiles = null
-    return merged
+    return { ...merged, geminiApiKeySet: Boolean(nextGeminiKey) }
   }
 
   function readSavedStore(): SavedProfilesFile {
@@ -959,7 +971,13 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
     }
 
     if (request.method === 'GET' && url.pathname === '/__desktop/settings') {
-      return jsonResponse(readSettings())
+      const s = readSettings()
+      return jsonResponse({
+        autoScan: s.autoScan,
+        scanRoots: s.scanRoots,
+        refreshIntervalSec: s.refreshIntervalSec,
+        geminiApiKeySet: Boolean(s.geminiApiKey),
+      })
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/settings') {
@@ -968,12 +986,91 @@ export function createNativeDesktopAgentHandler(spec: ServiceDiscoverySpec, opti
         ...(typeof payload?.autoScan === 'boolean' ? { autoScan: payload.autoScan } : {}),
         ...(payload?.resetRoots ? { scanRoots: defaultScanRoots() } : (Array.isArray(payload?.scanRoots) ? { scanRoots: payload.scanRoots } : {})),
         ...(typeof payload?.refreshIntervalSec === 'number' ? { refreshIntervalSec: payload.refreshIntervalSec } : {}),
+        ...(payload && 'geminiApiKey' in payload ? { geminiApiKey: payload.geminiApiKey } : {}),
       })
-      return jsonResponse({ ok: true, settings: next, snapshot: buildSnapshot(true) })
+      const safeSettings = {
+        autoScan: next.autoScan,
+        scanRoots: next.scanRoots,
+        refreshIntervalSec: next.refreshIntervalSec,
+        geminiApiKeySet: Boolean(next.geminiApiKey),
+      }
+      if (payload && 'geminiApiKey' in payload)
+        detectLocalCapabilities(true, next.geminiApiKey)
+      return jsonResponse({ ok: true, settings: safeSettings, snapshot: buildSnapshot(Boolean(payload?.resetRoots || Array.isArray(payload?.scanRoots))) })
     }
 
     if (request.method === 'GET' && url.pathname === '/__desktop/capabilities') {
-      return jsonResponse(detectLocalCapabilities())
+      const s = readSettings()
+      return jsonResponse(detectLocalCapabilities(false, s.geminiApiKey))
+    }
+
+    if (request.method === 'POST' && url.pathname === '/__desktop/ai/council/start') {
+      const payload = await request.json().catch(() => null) as {
+        issueId?: string
+        issueTitle?: string
+        contextPrompt?: string
+        localPath?: string
+        proposer?: AiCouncilProvider
+        reviewers?: AiCouncilProvider[]
+        models?: Partial<Record<AiCouncilProvider, string>>
+        maxRounds?: number
+      } | null
+      const contextPrompt = String(payload?.contextPrompt ?? '').trim()
+      if (!contextPrompt)
+        return jsonResponse({ ok: false, error: 'contextPrompt is required.' }, 400)
+      const s = readSettings()
+      const session = council.start({
+        issueId: String(payload?.issueId ?? ''),
+        issueTitle: String(payload?.issueTitle ?? 'Issue'),
+        contextPrompt,
+        localPath: payload?.localPath,
+        allowedRoots: readAllowedRootsFast(),
+        proposer: payload?.proposer,
+        reviewers: payload?.reviewers,
+        models: payload?.models,
+        maxRounds: payload?.maxRounds,
+        geminiApiKey: s.geminiApiKey,
+      })
+      return jsonResponse({ ok: true, session })
+    }
+
+    const councilReplyMatch = url.pathname.match(/^\/__desktop\/ai\/council\/([^/]+)\/reply$/)
+    if (request.method === 'POST' && councilReplyMatch) {
+      const id = decodeURIComponent(councilReplyMatch[1]!)
+      const payload = await request.json().catch(() => null) as {
+        turnId?: string
+        provider?: AiCouncilProvider | 'user'
+        content?: string
+      } | null
+      const content = String(payload?.content ?? '').trim()
+      if (!content)
+        return jsonResponse({ ok: false, error: 'Reply content is required.' }, 400)
+      const session = council.submitReply(id, {
+        turnId: payload?.turnId,
+        provider: payload?.provider,
+        content,
+      })
+      if (!session)
+        return jsonResponse({ ok: false, error: 'Council session not found.' }, 404)
+      return jsonResponse({ ok: true, session })
+    }
+
+    const councilCancelMatch = url.pathname.match(/^\/__desktop\/ai\/council\/([^/]+)\/cancel$/)
+    if (request.method === 'POST' && councilCancelMatch) {
+      const id = decodeURIComponent(councilCancelMatch[1]!)
+      const session = council.cancel(id)
+      if (!session)
+        return jsonResponse({ ok: false, error: 'Council session not found.' }, 404)
+      return jsonResponse({ ok: true, session })
+    }
+
+    const councilGetMatch = url.pathname.match(/^\/__desktop\/ai\/council\/([^/]+)$/)
+    if (request.method === 'GET' && councilGetMatch) {
+      const id = decodeURIComponent(councilGetMatch[1]!)
+      const session = council.get(id)
+      if (!session)
+        return jsonResponse({ ok: false, error: 'Council session not found.' }, 404)
+      return jsonResponse({ ok: true, session })
     }
 
     if (request.method === 'POST' && url.pathname === '/__desktop/ai/launch') {

@@ -104,10 +104,14 @@ export interface AiPromptInput {
 
 export type PreferredEditor = 'zed' | 'antigravity' | 'cursor' | 'vscode' | 'windsurf' | 'sublime' | 'webstorm' | 'custom'
 export type AiCliTool = 'claude' | 'codex' | 'agy'
-export type AntigravityNeonModel = 'gemini-4-neon-high' | 'gemini-4-neon-xhigh' | 'gemini-4-neon-medium' | 'gemini-4-neon-low'
+export type AntigravityNeonModel = 'gemini-4-neon-high' | 'gemini-4-neon-xhigh' | 'gemini-4-neon-medium' | 'gemini-4-neon-low' | 'gemini-2.5-pro'
+export type ClaudeModel = 'claude-opus-4-6' | 'claude-sonnet-4-6' | 'claude-haiku-4-5'
+export type CodexModel = 'gpt-5.4' | 'gpt-5.3-codex' | 'o3' | 'gpt-5.4-mini'
 export type IssueSortMode = 'recent' | 'count' | 'velocity'
 
 export const DEFAULT_ANTIGRAVITY_MODEL: AntigravityNeonModel = 'gemini-4-neon-high'
+export const DEFAULT_CLAUDE_MODEL: ClaudeModel = 'claude-opus-4-6'
+export const DEFAULT_CODEX_MODEL: CodexModel = 'gpt-5.4'
 
 export const EDITOR_OPTIONS: ReadonlyArray<{ id: PreferredEditor, label: string }> = [
   { id: 'zed', label: 'Zed' },
@@ -125,6 +129,20 @@ export const ANTIGRAVITY_MODEL_OPTIONS: ReadonlyArray<{ id: AntigravityNeonModel
   { id: 'gemini-4-neon-xhigh', label: 'Gemini 4 Neon (XHigh)', shortLabel: 'Neon XHigh' },
   { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)', shortLabel: 'Neon Med' },
   { id: 'gemini-4-neon-low', label: 'Gemini 4 Neon (Low)', shortLabel: 'Neon Low' },
+  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', shortLabel: 'Gemini 2.5' },
+]
+
+export const CLAUDE_MODEL_OPTIONS: ReadonlyArray<{ id: ClaudeModel, label: string, shortLabel: string }> = [
+  { id: 'claude-opus-4-6', label: 'Claude Opus 4.6 (Max)', shortLabel: 'Opus 4.6' },
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', shortLabel: 'Sonnet 4.6' },
+  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', shortLabel: 'Haiku 4.5' },
+]
+
+export const CODEX_MODEL_OPTIONS: ReadonlyArray<{ id: CodexModel, label: string, shortLabel: string }> = [
+  { id: 'gpt-5.4', label: 'GPT-5.4 (ChatGPT Pro)', shortLabel: 'GPT-5.4' },
+  { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', shortLabel: 'GPT-5.3' },
+  { id: 'o3', label: 'OpenAI o3', shortLabel: 'o3' },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini', shortLabel: 'GPT-5.4 Mini' },
 ]
 
 export function isPreferredEditor(value: unknown): value is PreferredEditor {
@@ -143,6 +161,20 @@ export function isAntigravityNeonModel(value: unknown): value is AntigravityNeon
     || value === 'gemini-4-neon-xhigh'
     || value === 'gemini-4-neon-medium'
     || value === 'gemini-4-neon-low'
+    || value === 'gemini-2.5-pro'
+}
+
+export function isClaudeModel(value: unknown): value is ClaudeModel {
+  return value === 'claude-opus-4-6'
+    || value === 'claude-sonnet-4-6'
+    || value === 'claude-haiku-4-5'
+}
+
+export function isCodexModel(value: unknown): value is CodexModel {
+  return value === 'gpt-5.4'
+    || value === 'gpt-5.3-codex'
+    || value === 'o3'
+    || value === 'gpt-5.4-mini'
 }
 
 export function formatEditorName(editor: PreferredEditor): string {
@@ -151,6 +183,22 @@ export function formatEditorName(editor: PreferredEditor): string {
 
 export function formatAntigravityModelShort(model: AntigravityNeonModel): string {
   return ANTIGRAVITY_MODEL_OPTIONS.find(m => m.id === model)?.shortLabel ?? 'Neon High'
+}
+
+export function formatClaudeModelShort(model: ClaudeModel): string {
+  return CLAUDE_MODEL_OPTIONS.find(m => m.id === model)?.shortLabel ?? 'Opus 4.6'
+}
+
+export function formatCodexModelShort(model: CodexModel): string {
+  return CODEX_MODEL_OPTIONS.find(m => m.id === model)?.shortLabel ?? 'GPT-5.4'
+}
+
+export function formatAiProviderDisplayName(tool: AiCliTool): string {
+  if (tool === 'agy')
+    return 'Gemini'
+  if (tool === 'codex')
+    return 'ChatGPT'
+  return 'Claude'
 }
 
 export function formatRelativeTime(iso: string | null | undefined): string {
@@ -1026,6 +1074,42 @@ export function formatCodeSnippetCopyText(snippet: AiPromptSourceSnippet): strin
     .map(ln => `${ln.isError ? '>' : ' '} ${String(ln.number).padStart(4, ' ')} | ${ln.text}`)
     .join('\n')
   return `${header}\n${body}`
+}
+
+export function buildAiConsensusApplyPrompt(input: {
+  issueTitle: string
+  projectName?: string
+  localPath?: string
+  consensusSummary: string
+  turns: Array<{ providerLabel: string, role: string, verdict?: string | null, summary?: string, content: string }>
+}): string {
+  const lines: string[] = [
+    `Implement the multi-AI council's agreed fix for this BugHQ issue:`,
+    '',
+    `## Issue`,
+    `- Title: ${input.issueTitle}`,
+    ...(input.projectName ? [`- Project: ${input.projectName}`] : []),
+    ...(input.localPath ? [`- Local repo: ${input.localPath}`] : []),
+    '',
+    `## Team Consensus Plan`,
+    input.consensusSummary.trim() || '_See team notes below._',
+  ]
+  const peerNotes = input.turns.filter(t => t.role === 'review' && t.content.trim())
+  if (peerNotes.length > 0) {
+    lines.push('', '## Peer Reviewer Verdicts & Guardrails')
+    for (const note of peerNotes) {
+      const verdictTag = note.verdict ? ` [${note.verdict.toUpperCase()}]` : ''
+      lines.push(`- **${note.providerLabel}${verdictTag}**: ${note.summary || note.content.slice(0, 280)}`)
+    }
+  }
+  lines.push(
+    '',
+    '## Execution Instructions',
+    '1. Apply the minimal agreed fix cleanly without unrelated refactors.',
+    '2. Add or update the focused regression test agreed upon by the council.',
+    '3. Run the relevant test suite and confirm everything passes cleanly.',
+  )
+  return lines.join('\n')
 }
 
 export function formatAiCliName(tool: AiCliTool): string {

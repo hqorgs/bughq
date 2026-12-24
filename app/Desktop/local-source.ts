@@ -9,6 +9,8 @@ import {
   isPreferredEditor,
 } from '../../resources/functions/bughq-issues'
 import type { AiCliTool, AntigravityNeonModel, PreferredEditor } from '../../resources/functions/bughq-issues'
+import { detectAiProviderModes } from './ai-council'
+import type { AiProviderMode } from './ai-council'
 
 export interface LocalSourceBlame {
   hash: string
@@ -49,6 +51,9 @@ export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
   aiClis: AiCliTool[]
   antigravityApp: boolean
+  geminiCli?: boolean
+  geminiApiConfigured?: boolean
+  providerModes?: Record<AiCliTool, AiProviderMode>
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
   homeDir: string
   tzOffsetMinutes: number
@@ -418,7 +423,7 @@ export async function readLocalSourceSnippetAsync(input: {
     const hasFreshBranch = Boolean(cachedBranch && Date.now() - cachedBranch.at < SNIPPET_GIT_TTL_MS)
 
     const [blameRaw, branchRaw, statusRaw, logRaw] = await Promise.all([
-      runGitCommandAsync(['-C', dir, 'blame', '-L', `${clampedLine},${clampedLine}`, '--porcelain', '--', fileBase], 350),
+      runGitCommandAsync(['-C', dir, 'blame', '-L', `${clampedLine},${clampedLine}`, '--porcelain', '--', fileBase], 750),
       hasFreshBranch
         ? Promise.resolve(cachedBranch!.branch)
         : runGitCommandAsync(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], 250),
@@ -662,9 +667,9 @@ function readSystemTzOffsetMinutes(): number {
 }
 
 /** Detect installed editors, AI coding CLIs, and preferred macOS terminal (cached for 60s). */
-export function detectLocalCapabilities(forceRefresh = false): LocalDesktopCapabilities {
+export function detectLocalCapabilities(forceRefresh = false, geminiApiKey?: string): LocalDesktopCapabilities {
   const now = Date.now()
-  if (!forceRefresh && capabilitiesCache && now - capabilitiesCache.at < CAPABILITIES_TTL_MS)
+  if (!forceRefresh && !geminiApiKey && capabilitiesCache && now - capabilitiesCache.at < CAPABILITIES_TTL_MS)
     return capabilitiesCache.value
 
   const editors: PreferredEditor[] = []
@@ -684,12 +689,14 @@ export function detectLocalCapabilities(forceRefresh = false): LocalDesktopCapab
     editors.push('webstorm')
 
   const antigravityApp = hasMacApp('Antigravity')
+  const geminiCli = Boolean(whichBinary('gemini'))
+  const providerModes = detectAiProviderModes(geminiApiKey)
   const aiClis: AiCliTool[] = []
   if (whichBinary('claude'))
     aiClis.push('claude')
   if (whichBinary('codex'))
     aiClis.push('codex')
-  if (whichBinary('agy'))
+  if (whichBinary('agy') || geminiCli)
     aiClis.push('agy')
 
   let terminal: LocalDesktopCapabilities['terminal'] = 'terminal'
@@ -704,6 +711,9 @@ export function detectLocalCapabilities(forceRefresh = false): LocalDesktopCapab
     editors,
     aiClis,
     antigravityApp,
+    geminiCli,
+    geminiApiConfigured: providerModes.agy === 'api',
+    providerModes,
     terminal,
     homeDir: homedir(),
     tzOffsetMinutes: readSystemTzOffsetMinutes(),
@@ -780,7 +790,7 @@ export function launchAiCliInTerminal(input: {
     }
   }
 
-  const cliBin = whichBinary(tool)
+  const cliBin = whichBinary(tool) || (tool === 'agy' ? whichBinary('gemini') : null)
   if (!cliBin) {
     if (tool === 'agy' && hasMacApp('Antigravity')) {
       const neonPrompt = `[Antigravity Model: ${neonModel}]\n\n${prompt}`
@@ -803,9 +813,21 @@ export function launchAiCliInTerminal(input: {
   const scriptFile = join(tmpdir(), `bughq-ai-${tool}-${stamp}.command`)
   writeFileSync(promptFile, `${prompt}\n`, { mode: 0o600 })
 
-  const execLine = tool === 'agy'
-    ? `exec ${shellSingleQuote(cliBin)} --model ${shellSingleQuote(neonModel)} "$PROMPT_CONTENT"`
-    : `exec ${shellSingleQuote(cliBin)} "$PROMPT_CONTENT"`
+  const requestedModel = String(input.model || '').trim()
+  let execLine = `exec ${shellSingleQuote(cliBin)} "$PROMPT_CONTENT"`
+  if (tool === 'agy') {
+    const isGeminiBin = basename(cliBin) === 'gemini'
+    execLine = isGeminiBin
+      ? `exec ${shellSingleQuote(cliBin)} -i "$PROMPT_CONTENT"`
+      : `exec ${shellSingleQuote(cliBin)} --model ${shellSingleQuote(neonModel)} "$PROMPT_CONTENT"`
+  }
+  else if (tool === 'claude' && requestedModel) {
+    const alias = requestedModel.includes('haiku') ? 'haiku' : (requestedModel.includes('sonnet') ? 'sonnet' : 'opus')
+    execLine = `exec ${shellSingleQuote(cliBin)} --model ${shellSingleQuote(alias)} "$PROMPT_CONTENT"`
+  }
+  else if (tool === 'codex' && requestedModel) {
+    execLine = `exec ${shellSingleQuote(cliBin)} -m ${shellSingleQuote(requestedModel)} "$PROMPT_CONTENT"`
+  }
 
   const scriptBody = [
     '#!/bin/zsh',
