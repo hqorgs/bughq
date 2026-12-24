@@ -14,7 +14,7 @@ import {
   readLocalSourceSnippetAsync,
   resolveLocalSourceFile,
 } from '../../app/Desktop/local-source'
-import { createNativeDesktopAgentHandler } from '../../app/Desktop/local-discovery'
+import { createNativeDesktopAgentHandler, scanLocalProjectProfiles } from '../../app/Desktop/local-discovery'
 
 const tempDirs: string[] = []
 function makeTempRepo(): string {
@@ -207,5 +207,40 @@ describe('local desktop source snippet reader and editor URI builder', () => {
     const updated = ovBody.snapshot.profiles.find(p => p.id === savedBody.profile.id)
     expect(updated?.triageToken).toBe('pat_override_token')
     expect(updated?.localPath).toBeTruthy()
+  })
+
+  it('skips git repository interiors and *-worktrees pools during fast local project discovery', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bughq-fast-scan-'))
+    tempDirs.push(root)
+
+    // Real project repo with .git and .env at its root + nested subdir .env that should be skipped
+    const realApp = join(root, 'my-app')
+    mkdirSync(join(realApp, '.git'), { recursive: true })
+    mkdirSync(join(realApp, 'nested', 'subapp'), { recursive: true })
+    writeFileSync(join(realApp, '.env'), 'APP_NAME=My App\nBUGHQ_PROJECT_ID=my-app\nBUGHQ_READ_KEY=bhq_read_123\n')
+    writeFileSync(join(realApp, 'nested', 'subapp', '.env'), 'BUGHQ_PROJECT_ID=should-skip\nBUGHQ_READ_KEY=bhq_read_skip\n')
+
+    // Worktrees pool directory should be skipped completely
+    const wtApp = join(root, 'foo-worktrees', 'branch-1')
+    mkdirSync(wtApp, { recursive: true })
+    writeFileSync(join(wtApp, '.env'), 'BUGHQ_PROJECT_ID=wt-skip\nBUGHQ_READ_KEY=bhq_read_wt\n')
+
+    // Non-BugHQ repo should be fast-skipped without parsing errors
+    const otherApp = join(root, 'other-app')
+    mkdirSync(otherApp, { recursive: true })
+    writeFileSync(join(otherApp, '.env'), 'APP_NAME=Other\nDATABASE_URL=sqlite://db\n')
+
+    const found = scanLocalProjectProfiles({
+      service: 'bughq',
+      defaultUrl: 'https://bughq.org',
+      defaultName: 'BugHQ',
+      urlKeys: ['BUGHQ_URL'],
+      readKeyKeys: ['BUGHQ_READ_KEY'],
+      projectKeys: ['BUGHQ_PROJECT_ID'],
+      requireProject: true,
+    }, [root])
+
+    expect(found.map(p => p.project)).toEqual(['my-app'])
+    expect(found[0]?.name).toBe('My App')
   })
 })

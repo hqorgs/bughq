@@ -78,13 +78,34 @@ const SKIP_DIRS = new Set([
   'Pods',
   'DerivedData',
   'hq-worktrees',
+  'worktrees',
+  'pantry',
+  'zig-out',
+  'zig-cache',
+  '.zig-cache',
   '.cache',
+  'coverage',
   'tmp',
+  'temp',
   '.venv',
   'venv',
   'target',
   'build',
   'out',
+  'docs',
+  'public',
+  'resources',
+  'database',
+  'config',
+  'scripts',
+  'tests',
+  'test',
+  'fixtures',
+  'examples',
+  'third_party',
+  'Carthage',
+  'Library',
+  'logs',
 ])
 
 const GENERIC_APP_NAMES = new Set([
@@ -218,15 +239,20 @@ function parseEnvContent(text: string): Record<string, string> {
   return out
 }
 
-function readEnvFileSafe(filePath: string): Record<string, string> {
+function readEnvRawSafe(filePath: string): string {
   if (!existsSync(filePath))
-    return {}
+    return ''
   try {
-    return parseEnvContent(readFileSync(filePath, 'utf8'))
+    return readFileSync(filePath, 'utf8')
   }
   catch {
-    return {}
+    return ''
   }
+}
+
+function readEnvFileSafe(filePath: string): Record<string, string> {
+  const raw = readEnvRawSafe(filePath)
+  return raw ? parseEnvContent(raw) : {}
 }
 
 function resolveMaybeEncrypted(value: string | undefined, privateKeys: string[]): string {
@@ -252,60 +278,102 @@ function collectProjectDirs(scanRoots: string[]): string[] {
   const dirs: string[] = []
   const visitedReal = new Set<string>()
 
-  function walk(dir: string, depth: number): void {
-    if (depth > 3 || !existsSync(dir))
+  function walk(dir: string, depth: number, needsRealpath: boolean): void {
+    if (depth > 3)
       return
-    let real: string
-    try {
-      real = realpathSync(dir)
-      if (!statSync(real).isDirectory() || visitedReal.has(real))
+    let key = dir
+    if (needsRealpath) {
+      if (!existsSync(dir))
         return
-      visitedReal.add(real)
+      try {
+        key = realpathSync(dir)
+        if (depth === 0 && !statSync(key).isDirectory())
+          return
+      }
+      catch {
+        return
+      }
     }
-    catch {
+    if (visitedReal.has(key))
       return
-    }
+    visitedReal.add(key)
 
-    let entries: string[]
+    let hasEnv = false
+    let hasGit = false
+    const childDirs: Array<{ path: string, isLink: boolean }> = []
     try {
-      entries = readdirSync(dir)
+      const dirents = readdirSync(dir, { withFileTypes: true })
+      for (const entry of dirents) {
+        const name = typeof entry === 'string' ? entry : entry.name
+        if (name === '.git') {
+          hasGit = true
+          continue
+        }
+        if (name === '.env' || name === '.env.local' || name === '.env.production') {
+          hasEnv = true
+          continue
+        }
+        if (depth >= 3 || name.startsWith('.') || SKIP_DIRS.has(name) || name.endsWith('-worktrees'))
+          continue
+        if (typeof entry === 'string') {
+          const child = join(dir, name)
+          try {
+            if (statSync(child).isDirectory())
+              childDirs.push({ path: child, isLink: true })
+          }
+          catch { /* skip broken symlinks */ }
+        }
+        else if (entry.isDirectory()) {
+          childDirs.push({ path: join(dir, name), isLink: false })
+        }
+        else if (entry.isSymbolicLink()) {
+          const child = join(dir, name)
+          try {
+            if (statSync(child).isDirectory())
+              childDirs.push({ path: child, isLink: true })
+          }
+          catch { /* skip broken symlinks */ }
+        }
+      }
     }
     catch {
       return
     }
 
-    const hasEnv = entries.includes('.env') || entries.includes('.env.local') || entries.includes('.env.production')
     if (hasEnv)
       dirs.push(dir)
 
-    if (depth >= 3)
+    // A git repository (outside the root itself) is already a project root; never crawl
+    // deep into its internal source/build/package directories.
+    if (depth >= 3 || (depth > 0 && hasGit))
       return
 
-    for (const entry of entries) {
-      if (entry.startsWith('.') || SKIP_DIRS.has(entry))
-        continue
-      const child = join(dir, entry)
-      try {
-        if (statSync(child).isDirectory())
-          walk(child, depth + 1)
-      }
-      catch { /* skip broken symlinks */ }
-    }
+    for (const child of childDirs)
+      walk(child.path, depth + 1, child.isLink)
   }
 
   for (const rawRoot of scanRoots) {
     const abs = expandTildePath(rawRoot)
     if (abs)
-      walk(abs, 0)
+      walk(abs, 0, true)
   }
 
   return dirs
 }
 
 function extractFromProjectDir(dir: string, spec: ServiceDiscoverySpec): DiscoveredProfile | null {
-  const envBase = readEnvFileSafe(join(dir, '.env'))
-  const envLocal = readEnvFileSafe(join(dir, '.env.local'))
-  const envProd = readEnvFileSafe(join(dir, '.env.production'))
+  // Fast pre-filter: skip full .env parsing and decryption unless at least one env layer
+  // actually mentions one of this service's read keys.
+  const rawLocal = readEnvRawSafe(join(dir, '.env.local'))
+  const rawBase = readEnvRawSafe(join(dir, '.env'))
+  const rawProd = readEnvRawSafe(join(dir, '.env.production'))
+  const hasCandidateKey = spec.readKeyKeys.some(k => rawLocal.includes(k) || rawBase.includes(k) || rawProd.includes(k))
+  if (!hasCandidateKey)
+    return null
+
+  const envLocal = rawLocal ? parseEnvContent(rawLocal) : {}
+  const envBase = rawBase ? parseEnvContent(rawBase) : {}
+  const envProd = rawProd ? parseEnvContent(rawProd) : {}
   const envKeys = readEnvFileSafe(join(dir, '.env.keys'))
 
   const privateKeys = [

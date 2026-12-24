@@ -60,9 +60,11 @@ const SNIPPET_CACHE_MAX = 64
 const SNIPPET_GIT_TTL_MS = 30_000
 const COMMIT_DIFF_CACHE_MAX = 32
 const CAPABILITIES_TTL_MS = 60_000
+const GIT_BRANCH_CACHE_MAX = 48
 
 const snippetCache = new Map<string, { mtimeMs: number, cachedAt: number, value: LocalSourceSnippet }>()
 const commitDiffCache = new Map<string, LocalCommitDiff>()
+const gitBranchCache = new Map<string, { branch: string, at: number }>()
 let capabilitiesCache: { value: LocalDesktopCapabilities, at: number } | null = null
 
 function touchMapLru<K, V>(map: Map<K, V>, key: K, value: V, maxSize: number): void {
@@ -412,15 +414,22 @@ export async function readLocalSourceSnippetAsync(input: {
     const dir = dirname(resolvedPath)
     const fileBase = basename(resolvedPath)
 
+    const cachedBranch = gitBranchCache.get(dir)
+    const hasFreshBranch = Boolean(cachedBranch && Date.now() - cachedBranch.at < SNIPPET_GIT_TTL_MS)
+
     const [blameRaw, branchRaw, statusRaw, logRaw] = await Promise.all([
       runGitCommandAsync(['-C', dir, 'blame', '-L', `${clampedLine},${clampedLine}`, '--porcelain', '--', fileBase], 350),
-      runGitCommandAsync(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], 250),
+      hasFreshBranch
+        ? Promise.resolve(cachedBranch!.branch)
+        : runGitCommandAsync(['-C', dir, 'rev-parse', '--abbrev-ref', 'HEAD'], 250),
       runGitCommandAsync(['-C', dir, 'status', '--porcelain', '--', fileBase], 250),
       runGitCommandAsync(['-C', dir, 'log', '-n', '3', '--format=%H%x00%an%x00%at%x00%s', '--', fileBase], 250),
     ])
 
     const blame = blameRaw ? parseBlamePorcelain(blameRaw) : null
     const branch = branchRaw ? branchRaw.trim() : ''
+    if (!hasFreshBranch && branchRaw !== null)
+      touchMapLru(gitBranchCache, dir, { branch, at: Date.now() }, GIT_BRANCH_CACHE_MAX)
     const git: LocalSourceGitContext | null = branch
       ? { branch, dirty: Boolean(statusRaw && statusRaw.trim().length > 0) }
       : null

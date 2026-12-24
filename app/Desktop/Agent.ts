@@ -3,7 +3,7 @@ import type { DeepLinkIntent } from './profiles'
 import process from 'node:process'
 import { createProfileManager, maskKey, normalizeHost, parseDeepLink } from './profiles'
 import { defaultScanRoots } from './local-discovery'
-import { openLocalSourceInEditor, readLocalSourceSnippet } from './local-source'
+import { openLocalSourceInEditor, readLocalSourceSnippetAsync } from './local-source'
 import type { PreferredEditor } from '../../resources/functions/bughq-issues'
 
 export interface BugHqDesktopAgentOptions {
@@ -444,7 +444,7 @@ export function createBugHqDesktopAgent(options: BugHqDesktopAgentOptions) {
       const file = String(payload?.file ?? '').trim()
       if (!file)
         return json({ error: 'file is required.' }, 400)
-      const snippet = readLocalSourceSnippet({
+      const snippet = await readLocalSourceSnippetAsync({
         file,
         line: Number(payload?.line ?? 1) || 1,
         localPath: payload?.localPath,
