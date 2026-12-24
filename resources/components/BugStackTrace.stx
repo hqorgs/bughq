@@ -386,10 +386,17 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </View>
   </View>
 
-  <View :if="!propLoading() && !showRaw() && snippetLoading() && !snippet()" class="items-center justify-center h-[168px] border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
-    <Text class="text-[11px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Loading source context…'" />
+  <View :if="!propLoading() && !showRaw() && snippetLoading() && !snippet()" class="flex-col gap-[8px] p-[12px] rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
+    <View class="flex-row items-center justify-between">
+      <View class="h-[10px] w-[160px] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" />
+      <View class="h-[10px] w-[54px] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" />
+    </View>
+    <View class="h-[9px] w-[85%] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" />
+    <View class="h-[9px] w-[70%] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" />
+    <View class="h-[9px] w-[92%] rounded-full" :style="colors()?.dangerTint ?? 'background-color: #D7585E24'" />
+    <View class="h-[9px] w-[64%] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" />
   </View>
-  <View :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden flex-col border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
+  <View :if="!propLoading() && !showRaw() && snippet()" class="overflow-hidden flex-col rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
     <View class="flex-row gap-[8px] items-center justify-between px-[10px] py-[6px] border-b" :style="colors()?.track ?? 'border-color: separator; background-color: controlBackground'">
       <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
         <Icon symbol="chevron.left.forwardslash.chevron.right" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
@@ -404,11 +411,11 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <Pressable class="items-center justify-center px-[5px] h-[22px] rounded-full" @click="toggleContextRadius()">
           <Text class="font-medium font-mono text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="contextRadius() > 5 ? 'Less' : '±12'" />
         </Pressable>
-        <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="openFrame(activeFrame())">
+        <Pressable class="flex-row gap-[4px] items-center px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: windowBackground'" @click="openFrame(activeFrame())">
           <Icon symbol="arrow.up.forward.app" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #dc2626'" />
           <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="'Open in ' + activeEditorLabel()" />
         </Pressable>
-        <Pressable testID="stack-editor-cycle" accessibilityLabel="Switch IDE" tooltip="Switch IDE" class="items-center justify-center px-[4px] h-[22px] rounded-full" :style="colors()?.button ?? 'border-color: separator; background-color: windowBackground'" @click="cycleStackEditor()">
+        <Pressable testID="stack-editor-cycle" accessibilityLabel="Switch IDE" tooltip="Switch IDE" class="items-center justify-center px-[4px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: windowBackground'" @click="cycleStackEditor()">
           <Icon symbol="chevron.up.chevron.down" class="h-[9px] w-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
         </Pressable>
       </View>
@@ -420,11 +427,11 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
       </Pressable>
       <Text :if="snippet()?.blame?.author" class="font-medium text-[10px]" :style="colors()?.text ?? 'color: label'" :text="snippet()?.blame?.author || ''" />
       <Text :if="snippet()?.blame?.summary" class="flex-1 text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="snippet()?.blame?.summary || ''" />
-      <Pressable :if="snippet()?.blame?.hash && snippet()?.blame?.shortHash !== 'local'" testID="commit-diff-toggle" class="px-[6px] py-[1px] border rounded-[4px]" :style="commitDiffOpen() ? (colors()?.selected ?? 'background-color: #7c3aed28; border-color: #7c3aed') : (colors()?.card ?? 'border-color: separator; background-color: windowBackground')" @click="toggleCommitDiff()">
+      <Pressable :if="snippet()?.blame?.hash && snippet()?.blame?.shortHash !== 'local'" testID="commit-diff-toggle" class="px-[7px] py-[2px] rounded-full" :style="commitDiffOpen() ? (colors()?.selected ?? 'background-color: #7c3aed28') : (colors()?.button ?? 'background-color: windowBackground')" @click="toggleCommitDiff()">
         <Text class="font-semibold text-[9px]" :style="commitDiffOpen() ? (colors()?.link ?? 'color: #a78bfa') : (colors()?.secondary ?? 'color: secondaryLabel')" :text="commitDiffOpen() ? 'Hide Diff' : 'Diff'" />
       </Pressable>
-      <View :if="snippet()?.git?.dirty" class="px-[5px] py-[1px] rounded-[4px]" :style="colors()?.warningTint ?? 'background-color: #d9770624'">
-        <Text class="font-semibold text-[9px]" :style="colors()?.caution ?? 'color: #f59e0b'" :text="'Modified locally'" />
+      <View :if="snippet()?.git?.dirty" class="px-[6px] py-[1px] rounded-full" :style="colors()?.warningTint ?? 'background-color: #d9770624'">
+        <Text class="font-semibold text-[9px]" :style="colors()?.caution ?? 'color: #f59e0b'" :text="'Modified'" />
       </View>
       <Text :if="snippet()?.git?.branch" class="font-mono text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="snippet()?.git?.branch || ''" />
       <Text :if="snippet()?.blame?.relativeTime" class="text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="snippet()?.blame?.relativeTime || ''" />
@@ -446,11 +453,11 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
         <Pressable
           :for="ln in highlightedSnippetLines()"
           :key="ln.key"
-          class="flex-row items-center px-[8px] py-[1px]"
+          class="flex-row items-center pr-[10px] py-[1.5px]"
           :style="ln.isError ? (colors()?.dangerTint ?? { backgroundColor: '#D7585E24' }) : {}"
           @click="openSnippetLine(ln.number)"
         >
-          <Text class="shrink-0 w-[12px] font-bold font-mono text-[10px]" :style="ln.isError ? (colors()?.alert ?? { color: '#D7585E' }) : (colors()?.secondary ?? { color: 'secondaryLabel' })" :text="ln.isError ? '>' : ' '" />
+          <View class="shrink-0 mr-[5px] h-[14px] w-[2.5px] rounded-full" :style="ln.isError ? (colors()?.dotDanger ?? { backgroundColor: '#D7585E' }) : {}" />
           <Text class="shrink-0 pr-[8px] w-[34px] font-mono text-[10px] text-right" :style="ln.isError ? (colors()?.alert ?? { color: '#D7585E' }) : (colors()?.secondary ?? { color: 'secondaryLabel' })" :text="ln.number" />
           <View class="flex-row gap-[2px] items-center" :style="{ paddingLeft: ln.indentPx }">
             <Text
@@ -466,7 +473,7 @@ function selectOrOpenFrame(fr: { key: string, file: string, line: string | null,
     </ScrollView>
   </View>
 
-  <View class="overflow-hidden border rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground; border-color: separator'">
+  <View class="overflow-hidden rounded-[10px]" :style="colors()?.card ?? 'background-color: windowBackground'">
     <View :if="propLoading()" class="p-[12px]">
       <Text class="text-[12px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Loading stack trace...'" />
     </View>
