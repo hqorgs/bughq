@@ -436,6 +436,8 @@ const SNIPPET_CLIENT_CACHE_MAX = 48
 const SNIPPET_CLIENT_TTL_MS = 45_000
 const DIFF_CLIENT_CACHE_MAX = 24
 const CAPS_CLIENT_TTL_MS = 60_000
+const CAPS_STORAGE_KEY = 'bughq.native.capsCache.v1'
+const CAPS_STORAGE_TTL_MS = 5 * 60_000
 const OBS_CLIENT_TTL_MS = 20_000
 const RULES_CLIENT_TTL_MS = 30_000
 const DASH_CACHE_PREFIX = 'bughq.native.dashCache.v1.'
@@ -630,11 +632,38 @@ export async function fetchLocalCommitDiff(
   return promise
 }
 
-export async function fetchLocalCapabilities(force = false): Promise<LocalDesktopCapabilities | null> {
-  if (!canCallLocalDesktopEndpoints())
-    return null
-  if (!force && clientCapsCache && Date.now() - clientCapsCache.at < CAPS_CLIENT_TTL_MS)
+export function loadCachedLocalCapabilities(): LocalDesktopCapabilities | null {
+  if (clientCapsCache && Date.now() - clientCapsCache.at < CAPS_STORAGE_TTL_MS)
     return clientCapsCache.value
+  try {
+    const raw = readCraftStorage(CAPS_STORAGE_KEY)
+    if (!raw)
+      return null
+    const parsed = JSON.parse(raw) as { at?: number, value?: LocalDesktopCapabilities } | null
+    if (!parsed?.value || !Array.isArray(parsed.value.aiClis) || !parsed.at)
+      return null
+    if (Date.now() - parsed.at > CAPS_STORAGE_TTL_MS)
+      return null
+    clientCapsCache = { at: parsed.at, value: parsed.value }
+    if (typeof parsed.value.homeDir === 'string' && parsed.value.homeDir)
+      detectedHomeDir = parsed.value.homeDir
+    if (typeof parsed.value.tzOffsetMinutes === 'number' && Number.isFinite(parsed.value.tzOffsetMinutes))
+      detectedTzOffsetMinutes = parsed.value.tzOffsetMinutes
+    return parsed.value
+  }
+  catch {
+    return null
+  }
+}
+
+export async function fetchLocalCapabilities(force = false): Promise<LocalDesktopCapabilities | null> {
+  if (!force) {
+    const warm = loadCachedLocalCapabilities()
+    if (warm && clientCapsCache && Date.now() - clientCapsCache.at < CAPS_CLIENT_TTL_MS)
+      return warm
+  }
+  if (!canCallLocalDesktopEndpoints())
+    return loadCachedLocalCapabilities()
   if (!force && clientCapsInflight)
     return clientCapsInflight
 
@@ -644,10 +673,10 @@ export async function fetchLocalCapabilities(force = false): Promise<LocalDeskto
         headers: { Accept: 'application/json' },
       })
       if (!res.ok)
-        return null
+        return loadCachedLocalCapabilities()
       const body = await res.json().catch(() => null) as LocalDesktopCapabilities | null
       if (!body || !Array.isArray(body.aiClis))
-        return null
+        return loadCachedLocalCapabilities()
       if (typeof body.homeDir === 'string' && body.homeDir)
         detectedHomeDir = body.homeDir
       if (typeof body.tzOffsetMinutes === 'number' && Number.isFinite(body.tzOffsetMinutes))
@@ -656,11 +685,16 @@ export async function fetchLocalCapabilities(force = false): Promise<LocalDeskto
         detectedDefaultEditor = body.editors[0]
         notifyPreferredEditorSync(detectedDefaultEditor)
       }
-      clientCapsCache = { at: Date.now(), value: body }
+      const now = Date.now()
+      clientCapsCache = { at: now, value: body }
+      try {
+        writeCraftStorage(CAPS_STORAGE_KEY, JSON.stringify({ at: now, value: body }))
+      }
+      catch {}
       return body
     }
     catch {
-      return null
+      return loadCachedLocalCapabilities()
     }
     finally {
       clientCapsInflight = null

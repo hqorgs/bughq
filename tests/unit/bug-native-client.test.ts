@@ -5,6 +5,7 @@ import {
   fetchBugDashboard,
   formatCount,
   loadCachedDashboard,
+  loadCachedLocalCapabilities,
   maskBugKey,
   maskProjectSentryDsn,
   normalizeBugHost,
@@ -77,6 +78,46 @@ describe('BugHQ native client', () => {
     // Gracefully ignores corrupted cache payloads.
     store.set('bughq:cache:dashboard:prof_bad', '{not-valid-json')
     expect(loadCachedDashboard('prof_bad')).toBeNull()
+  })
+
+  it('hydrates shared local capabilities from Craft storage and ignores stale or malformed payloads', () => {
+    const store = new Map<string, string>()
+    host.craft = {
+      storage: {
+        getSync: (k: string) => store.get(k) ?? null,
+        setSync: (k: string, v: string) => store.set(k, v),
+      },
+    }
+    expect(loadCachedLocalCapabilities()).toBeNull()
+
+    // Valid fresh payload hydrates cleanly across windows.
+    const fresh = {
+      at: Date.now() - 10_000,
+      value: {
+        editors: ['zed', 'antigravity'],
+        aiClis: ['claude', 'codex'],
+        terminals: ['ghostty'],
+        antigravityApp: true,
+        homeDir: '/Users/tester',
+        tzOffsetMinutes: -480,
+      },
+    }
+    store.set('bughq.native.capsCache.v1', JSON.stringify(fresh))
+    const loaded = loadCachedLocalCapabilities()
+    expect(loaded).not.toBeNull()
+    expect(loaded?.editors).toEqual(['zed', 'antigravity'])
+    expect(loaded?.aiClis).toEqual(['claude', 'codex'])
+    expect(loaded?.antigravityApp).toBe(true)
+
+    // Expired payload (> 5 min TTL) returns null after cache clear.
+    clearNativeClientCaches()
+    store.set('bughq.native.capsCache.v1', JSON.stringify({ ...fresh, at: Date.now() - 10 * 60_000 }))
+    expect(loadCachedLocalCapabilities()).toBeNull()
+
+    // Corrupted JSON returns null safely.
+    clearNativeClientCaches()
+    store.set('bughq.native.capsCache.v1', '{broken')
+    expect(loadCachedLocalCapabilities()).toBeNull()
   })
 
   it('handles null profiles and trailing host slashes in DSN and Stacks env helpers', () => {
