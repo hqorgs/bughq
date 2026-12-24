@@ -1,18 +1,24 @@
 <script client>
-import type { AiCliTool, AntigravityNeonModel, BugProfile, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
+import type { AiCliTool, AntigravityNeonModel, BugProfile, ClaudeModel, CodexModel, LocalDesktopCapabilities, PreferredEditor } from '../bug-client'
 import {
   abbreviateLocalPath,
   activeProfile,
   ANTIGRAVITY_MODEL_OPTIONS,
   buildProjectMcpEndpoint,
   buildProjectSentryDsn,
+  CLAUDE_MODEL_OPTIONS,
+  CODEX_MODEL_OPTIONS,
   DEFAULT_BUG_URL,
   EDITOR_OPTIONS,
   fetchLocalCapabilities,
-  formatAiCliName,
+  formatAiProviderDisplayName,
   formatAntigravityModelShort,
+  formatClaudeModelShort,
+  formatCodexModelShort,
   formatEditorName,
   getAntigravityModel,
+  getClaudeModel,
+  getCodexModel,
   getCustomEditorCommand,
   getPreferredEditor,
   getPrimaryAiProvider,
@@ -29,6 +35,8 @@ import {
   saveProfileTriageToken,
   selectProfile,
   setAntigravityModel,
+  setClaudeModel,
+  setCodexModel,
   setCustomEditorCommand,
   setPreferredEditor,
   setPrimaryAiProvider,
@@ -158,12 +166,14 @@ const REFRESH_OPTIONS = [
   { value: 300, label: '5m' },
 ] as const
 const AI_PROVIDER_OPTIONS: ReadonlyArray<{ id: AiCliTool, label: string }> = [
-  { id: 'agy', label: 'Neon' },
+  { id: 'agy', label: 'Gemini' },
   { id: 'claude', label: 'Claude' },
-  { id: 'codex', label: 'Codex' },
+  { id: 'codex', label: 'ChatGPT' },
 ]
 const editorPickerOptions = EDITOR_OPTIONS.map(ed => ({ value: ed.id, label: ed.label }))
 const neonModelPickerOptions = ANTIGRAVITY_MODEL_OPTIONS.map(m => ({ value: m.id, label: m.label || m.shortLabel }))
+const claudeModelPickerOptions = CLAUDE_MODEL_OPTIONS.map(m => ({ value: m.id, label: m.label || m.shortLabel }))
+const codexModelPickerOptions = CODEX_MODEL_OPTIONS.map(m => ({ value: m.id, label: m.label || m.shortLabel }))
 
 function labelOf(options: ReadonlyArray<{ value: string, label: string }>, value: string): string {
   return options.find(option => option.value === value)?.label ?? value
@@ -290,6 +300,9 @@ const refreshIntervalSec = state(getRefreshIntervalSec())
 const preferredEditor = state<PreferredEditor>(getPreferredEditor())
 const customEditorCmd = state(getCustomEditorCommand())
 const antigravityModel = state<AntigravityNeonModel>(getAntigravityModel())
+const claudeModel = state<ClaudeModel>(getClaudeModel())
+const codexModel = state<CodexModel>(getCodexModel())
+const geminiApiKeyInput = state('')
 const primaryAi = state<AiCliTool>(getPrimaryAiProvider())
 const reviewAi = state<AiCliTool>(getReviewAiProvider())
 const triageTokenInput = state('')
@@ -440,20 +453,42 @@ function saveCustomEditor(): void {
 function chooseNeonModel(model: AntigravityNeonModel): void {
   antigravityModel.set(model)
   setAntigravityModel(model)
-  flashEditorNotice(`Antigravity model set to ${formatAntigravityModelShort(model)}.`)
+  flashEditorNotice(`Google Gemini model set to ${formatAntigravityModelShort(model)}.`)
+}
+
+function chooseClaudeModel(model: ClaudeModel): void {
+  claudeModel.set(model)
+  setClaudeModel(model)
+  flashEditorNotice(`Claude model set to ${formatClaudeModelShort(model)}.`)
+}
+
+function chooseCodexModel(model: CodexModel): void {
+  codexModel.set(model)
+  setCodexModel(model)
+  flashEditorNotice(`ChatGPT / Codex model set to ${formatCodexModelShort(model)}.`)
+}
+
+async function saveGeminiApiKey(): Promise<void> {
+  const key = geminiApiKeyInput().trim()
+  await updateBugDiscoverySettings({ geminiApiKey: key })
+  geminiApiKeyInput.set('')
+  const caps = await fetchLocalCapabilities(true)
+  if (caps)
+    localCaps.set(caps)
+  flashEditorNotice(key ? 'Saved Gemini API key for automatic headless AI Council turns.' : 'Cleared Gemini API key.')
 }
 
 function choosePrimaryAi(tool: AiCliTool): void {
   primaryAi.set(tool)
   setPrimaryAiProvider(tool)
   reviewAi.set(getReviewAiProvider())
-  flashEditorNotice(`Primary fixer set to ${formatAiCliName(tool)}.`)
+  flashEditorNotice(`Lead proposer set to ${formatAiProviderDisplayName(tool)}.`)
 }
 
 function chooseReviewAi(tool: AiCliTool): void {
   reviewAi.set(tool)
   setReviewAiProvider(tool)
-  flashEditorNotice(`Peer reviewer set to ${formatAiCliName(tool)}.`)
+  flashEditorNotice(`Primary reviewer set to ${formatAiProviderDisplayName(tool)}.`)
 }
 
 function pickLightTheme(id: string): void {
@@ -522,12 +557,14 @@ const detectedToolsSummary = derived(() => {
   const caps = localCaps()
   if (!caps)
     return capsChecked() ? 'Local tool detection runs in the macOS desktop build.' : 'Detecting installed editors and AI CLIs...'
+  const modes = caps.providerModes
+  const gemStatus = modes?.agy === 'cli'
+    ? 'CLI'
+    : (modes?.agy === 'api' ? 'API' : (caps.antigravityApp ? 'Antigravity App' : 'Not set'))
+  const claudeStatus = modes?.claude === 'cli' || caps.aiClis.includes('claude') ? 'CLI' : 'Missing'
+  const codexStatus = modes?.codex === 'cli' || caps.aiClis.includes('codex') ? 'Codex CLI' : 'Missing'
   const edText = caps.editors.length > 0 ? caps.editors.map(formatEditorName).join(', ') : 'none'
-  const aiParts = [...caps.aiClis]
-  if (caps.antigravityApp && !aiParts.includes('agy'))
-    aiParts.push('Antigravity App' as any)
-  const cliText = aiParts.length > 0 ? aiParts.join(', ') : 'none'
-  return `Editors: ${edText} · AI: ${cliText} · Terminal: ${caps.terminal}`
+  return `Gemini: ${gemStatus} · Claude: ${claudeStatus} · ChatGPT: ${codexStatus} · Editors: ${edText}`
 })
 
 function isProfileActive(item: BugProfile): boolean {
@@ -767,7 +804,11 @@ onMount(() => {
         return
       }
       if (msg.reason === 'ai-model') {
-        antigravityModel.set(getAntigravityModel())
+        batch(() => {
+          antigravityModel.set(getAntigravityModel())
+          claudeModel.set(getClaudeModel())
+          codexModel.set(getCodexModel())
+        })
         return
       }
       const next = activeProfile()
@@ -1128,8 +1169,8 @@ onMount(() => {
       </SettingsRow>
     </BugSettingsGroup>
 
-    <BugSettingsGroup header="AI Fix & Cross-Check" :footer="editorNotice() || 'Choose your primary AI fixer and a peer reviewer for multi-model diff verification.'">
-      <SettingsRow label="Primary fixer" setting="primary-ai" keywords="ai provider neon claude codex primary fixer">
+    <BugSettingsGroup header="AI Team & Models" :footer="editorNotice() || 'Run a 3-AI council (Google Gemini, Claude, ChatGPT) where one proposes a fix, the others review, and the team corresponds to consensus.'">
+      <SettingsRow label="Lead proposer" setting="primary-ai" keywords="ai provider gemini neon claude chatgpt codex lead proposer">
         <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
           <Pressable
             :for="p in AI_PROVIDER_OPTIONS"
@@ -1144,7 +1185,7 @@ onMount(() => {
         </View>
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
-      <SettingsRow label="Peer reviewer" setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
+      <SettingsRow label="Primary reviewer" setting="review-ai" keywords="ai reviewer cross-check consensus peer review">
         <View class="flex-row items-center shrink-0 p-[2px] h-[28px] bg-[#000000]/8 dark:bg-[#ffffff]/10 rounded-full">
           <Pressable
             :for="p in AI_PROVIDER_OPTIONS"
@@ -1159,17 +1200,53 @@ onMount(() => {
         </View>
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
-      <SettingsRow label="Antigravity model" description="Gemini 4 Neon reasoning tier used when Neon is active." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
+      <SettingsRow label="Google Gemini model" description="Gemini 4 Neon or Gemini 2.5 Pro via Antigravity / Gemini." setting="antigravity-model" keywords="antigravity neon gemini model ai autofix">
         <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[220px]">
           <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(neonModelPickerOptions, antigravityModel())" />
           <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
             <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
           </View>
-          <Picker testID="antigravity-model" accessibilityLabel="Antigravity model" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="neonModelPickerOptions" :value="antigravityModel()" @change="chooseNeonModel(readEventText($event) as AntigravityNeonModel)" />
+          <Picker testID="antigravity-model" accessibilityLabel="Google Gemini model" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="neonModelPickerOptions" :value="antigravityModel()" @change="chooseNeonModel(readEventText($event) as AntigravityNeonModel)" />
         </View>
       </SettingsRow>
       <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
-      <SettingsRow label="Detected local tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy antigravity terminal zed cursor vscode windsurf" multiline />
+      <SettingsRow label="Claude model" description="Anthropic Claude Max model used by local Claude CLI." setting="claude-model" keywords="claude opus sonnet haiku anthropic max model">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[220px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(claudeModelPickerOptions, claudeModel())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="claude-model" accessibilityLabel="Claude model" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="claudeModelPickerOptions" :value="claudeModel()" @change="chooseClaudeModel(readEventText($event) as ClaudeModel)" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="ChatGPT / Codex model" description="OpenAI model used by local Codex CLI." setting="codex-model" keywords="chatgpt openai codex gpt o3 model">
+        <View class="flex-row gap-[10px] items-center justify-end h-[24px] w-[220px]">
+          <Text class="text-[#000000]/85 text-[13px] dark:text-[#ffffff]/85" :text="labelOf(codexModelPickerOptions, codexModel())" />
+          <View class="items-center justify-center h-[20px] w-[20px] bg-[#000000]/9 dark:bg-[#ffffff]/14 rounded-full">
+            <Icon symbol="chevron.up.chevron.down" class="h-[10px] w-[8px] text-[#000000]/85 dark:text-[#ffffff]/85" />
+          </View>
+          <Picker testID="codex-model" accessibilityLabel="ChatGPT / Codex model" class="absolute bottom-0 left-0 right-0 top-0 opacity-[0.001]" :options="codexModelPickerOptions" :value="codexModel()" @change="chooseCodexModel(readEventText($event) as CodexModel)" />
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Gemini API key" :description="localCaps()?.geminiApiConfigured ? 'Configured for automatic headless Gemini turns in AI Council.' : 'Optional. Enables headless Gemini turns when gemini/agy CLI is not installed.'" setting="gemini-api-key" keywords="gemini api key headless google ai council" multiline>
+        <View class="flex-row gap-[6px] items-center shrink-0">
+          <TextInput
+            :bordered="false"
+            testID="settings-gemini-key-input"
+            class="px-[9px] h-[26px] w-[176px] font-mono text-[#000000]/85 text-[11px] dark:text-[#ffffff]/85 bg-[#000000]/5 dark:bg-[#ffffff]/8 rounded-[7px]"
+            :placeholder="localCaps()?.geminiApiConfigured ? 'Configured (enter to replace)' : 'AIza...'"
+            :value="geminiApiKeyInput()"
+            @input="geminiApiKeyInput.set(readEventText($event))"
+          />
+          <Pressable class="items-center justify-center shrink-0 px-[11px] h-[24px] bg-[#000000]/7 dark:bg-[#ffffff]/11 rounded-full" @click="saveGeminiApiKey()">
+            <Text class="h-[15px] font-medium text-[#000000]/85 text-[12px] text-center dark:text-[#ffffff]/85" :text="geminiApiKeyInput().trim() ? 'Save' : (localCaps()?.geminiApiConfigured ? 'Clear' : 'Save')" />
+          </Pressable>
+        </View>
+      </SettingsRow>
+      <View class="mx-[10px] h-[0.5px] bg-[#000000]/9 dark:bg-[#ffffff]/10" />
+      <SettingsRow label="Detected local tools" :description="detectedToolsSummary()" setting="local-tools" keywords="claude codex agy gemini antigravity terminal zed cursor vscode windsurf" multiline />
     </BugSettingsGroup>
   </SettingsPane>
 

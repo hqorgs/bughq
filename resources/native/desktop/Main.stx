@@ -5,7 +5,7 @@ import {
   playLaunchSplash,
   takeLaunchSplash,
 } from '@stacksjs/stx/native/desktop'
-import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
+import type { AntigravityNeonModel, BugIssue, BugIssueComment, BugIssueEvent, BugObservabilitySnapshot, BugProfile, BugUsageMeter, ClaudeModel, CodexModel, IssueSortMode, PreferredEditor, ProjectIngestRules } from '../bug-client'
 import {
   abbreviateLocalPath,
   activeProfile,
@@ -46,6 +46,8 @@ import {
   normalizeSparklineBuckets,
   notifyAiProviderSync,
   notifyAntigravityModelSync,
+  notifyClaudeModelSync,
+  notifyCodexModelSync,
   notifyPreferredEditorSync,
   onPreferredEditorChange,
   openBugSettings,
@@ -1018,6 +1020,21 @@ function obsInpText(): string {
   return parts.length > 0 ? parts.join(' · ') : 'LCP & INP pending'
 }
 
+async function postAiCouncilComment(text: string): Promise<void> {
+  const current = profile()
+  const issue = selectedIssue()
+  const body = String(text || '').trim()
+  if (!current || !issue || !body)
+    return
+  try {
+    const created = await postIssueComment(current, issue.id, body)
+    selectedComments.set([...selectedComments(), created])
+  }
+  catch (err) {
+    showToast(err instanceof Error ? err.message : 'Could not post AI council summary.')
+  }
+}
+
 async function submitComment(): Promise<void> {
   const current = profile()
   const issue = selectedIssue()
@@ -1813,7 +1830,12 @@ onMount(() => {
         return
       }
       if (msg.reason === 'ai-model') {
-        notifyAntigravityModelSync(msg.model as AntigravityNeonModel | undefined)
+        if (msg.provider === 'claude')
+          notifyClaudeModelSync(msg.model as ClaudeModel | undefined)
+        else if (msg.provider === 'codex')
+          notifyCodexModelSync(msg.model as CodexModel | undefined)
+        else
+          notifyAntigravityModelSync(msg.model as AntigravityNeonModel | undefined)
         return
       }
       if (msg.reason === 'ai-provider') {
@@ -2570,7 +2592,7 @@ onMount(() => {
                   </Pressable>
                 </View>
 
-                <!-- Shared AI Resolution Hub -->
+                <!-- Shared AI Resolution Hub & 3-AI Teamwork Council -->
                 <BugAiAssist
                   :palette="theme()"
                   :issue="selectedIssue()"
@@ -2580,6 +2602,7 @@ onMount(() => {
                   :localPath="profile()?.localPath || ''"
                   :issueUrl="selectedIssueUrl()"
                   :onNotice="showToast"
+                  :onPostComment="postAiCouncilComment"
                 />
 
                 <!-- Shared Structured Stack Trace -->

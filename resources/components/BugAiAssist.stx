@@ -8,25 +8,35 @@ export const issueUrl = $props.issueUrl ?? ''
 export const compact = Boolean($props.compact)
 export const palette = $props.palette ?? null
 export const onNotice = typeof $props.onNotice === 'function' ? $props.onNotice : null
-defineClientPayload({ palette, event, issue, issueUrl, localPath, onNotice, projectName, projectSlug })
+export const onPostComment = typeof $props.onPostComment === 'function' ? $props.onPostComment : null
+defineClientPayload({ palette, event, issue, issueUrl, localPath, onNotice, onPostComment, projectName, projectSlug })
 </script>
 
 <script client>
-import type { AiCliTool, AntigravityNeonModel, PreferredEditor } from '../native/bug-client'
+import type { AiCliTool, AiCouncilSession, AiCouncilTurn, AiProviderMode, AntigravityNeonModel, ClaudeModel, CodexModel, PreferredEditor } from '../native/bug-client'
 import {
   buildAiCliCommand,
+  buildAiConsensusApplyPrompt,
   buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
   buildAiReviewPrompt,
   buildMarkdownBugReport,
+  cancelAiCouncilSession,
   cycleAntigravityModel,
   cyclePreferredEditor,
+  fetchAiCouncilSession,
   fetchLocalCapabilities,
   fetchLocalSourceSnippet,
   formatAiCliName,
+  formatAiProviderDisplayName,
   formatAntigravityModelShort,
+  formatClaudeModelShort,
+  formatCodexModelShort,
   formatEditorName,
+  getAiModelForProvider,
   getAntigravityModel,
+  getClaudeModel,
+  getCodexModel,
   getPreferredEditor,
   getPrimaryAiProvider,
   getReviewAiProvider,
@@ -34,12 +44,17 @@ import {
   loadCachedLocalCapabilities,
   onAiProviderChange,
   onAntigravityModelChange,
+  onClaudeModelChange,
+  onCodexModelChange,
   onPreferredEditorChange,
   openExternalUrl,
   openFileInEditor,
   parseStackTrace,
+  readEventText,
   setPrimaryAiProvider,
   setReviewAiProvider,
+  startAiCouncilSession,
+  submitAiCouncilReply,
   topAppFrame,
 } from '../native/bug-client'
 import { copyToClipboard } from '../native/desktop-sync'
@@ -52,6 +67,9 @@ const propProjectSlug = useReactiveProp('projectSlug', {{ projectSlug }})
 const propLocalPath = useReactiveProp('localPath', {{ localPath }})
 const propIssueUrl = useReactiveProp('issueUrl', {{ issueUrl }})
 const propOnNotice = useReactiveProp('onNotice', {{ onNotice }})
+const propOnPostComment = useReactiveProp('onPostComment', {{ onPostComment }})
+
+const ALL_COUNCIL_PROVIDERS: ReadonlyArray<AiCliTool> = ['agy', 'claude', 'codex']
 
 const copiedKind = state('')
 const launchNotice = state('')
@@ -60,24 +78,57 @@ const warmCaps = loadCachedLocalCapabilities()
 const installedClis = state<AiCliTool[]>(warmCaps?.aiClis ?? [])
 const installedEditors = state<PreferredEditor[]>(warmCaps?.editors ?? [])
 const antigravityAppInstalled = state(Boolean(warmCaps?.antigravityApp))
+const providerModes = state<Record<AiCliTool, AiProviderMode>>(warmCaps?.providerModes ?? {
+  agy: warmCaps?.aiClis?.includes('agy') ? 'cli' : (warmCaps?.antigravityApp ? 'app' : 'none'),
+  claude: warmCaps?.aiClis?.includes('claude') ? 'cli' : 'none',
+  codex: warmCaps?.aiClis?.includes('codex') ? 'cli' : 'none',
+})
 const terminalName = state(warmCaps?.terminal ?? '')
 const activeEditor = state<PreferredEditor>(getPreferredEditor())
 const activeNeonModel = state<AntigravityNeonModel>(getAntigravityModel())
+const activeClaudeModel = state<ClaudeModel>(getClaudeModel())
+const activeCodexModel = state<CodexModel>(getCodexModel())
 const primaryProvider = state<AiCliTool>(getPrimaryAiProvider())
 const reviewProvider = state<AiCliTool>(getReviewAiProvider())
+
+// Multi-AI teamwork council state (scoped per issue; lazy-mounted inside crossCheckOpen)
+const councilSession = state<AiCouncilSession | null>(null)
+const councilStarting = state(false)
+const expandedTurnId = state('')
+const manualReplyDraft = state('')
+const followUpDraft = state('')
+const councilBusy = state(false)
+let lastIssueId = ''
+
 const resetCopied = useTimeout(() => {
   copiedKind.set('')
   launchNotice.set('')
 }, 2800)
 resetCopied.stop()
 
+const councilPoller = useInterval(async () => {
+  const cur = councilSession()
+  if (!cur || cur.status !== 'running') {
+    councilPoller.pause()
+    return
+  }
+  const latest = await fetchAiCouncilSession(cur.id)
+  if (!latest)
+    return
+  councilSession.set(latest)
+  if (latest.status !== 'running')
+    councilPoller.pause()
+}, 900)
+councilPoller.pause()
+
 const configuredProviders = derived<AiCliTool[]>(() => {
+  const modes = providerModes()
   const list: AiCliTool[] = []
-  if (installedClis().includes('agy') || antigravityAppInstalled())
+  if (modes.agy !== 'none' || installedClis().includes('agy') || antigravityAppInstalled())
     list.push('agy')
-  if (installedClis().includes('claude'))
+  if (modes.claude !== 'none' || installedClis().includes('claude'))
     list.push('claude')
-  if (installedClis().includes('codex'))
+  if (modes.codex !== 'none' || installedClis().includes('codex'))
     list.push('codex')
   return list.length > 0 ? list : ['agy', 'claude', 'codex']
 })
@@ -95,15 +146,73 @@ const effectiveReviewer = derived<AiCliTool>(() => {
   return avail.find(p => p !== prim) ?? (prim === 'claude' ? 'codex' : 'claude')
 })
 
+const councilReviewers = derived<AiCliTool[]>(() => {
+  const prim = effectivePrimary()
+  const prefRev = effectiveReviewer()
+  const rest = ALL_COUNCIL_PROVIDERS.filter(p => p !== prim && p !== prefRev)
+  return [prefRev, ...rest]
+})
+
 const hasPeerReviewer = derived(() => configuredProviders().filter(p => p !== effectivePrimary()).length > 0)
+
+function modelShortFor(tool: AiCliTool): string {
+  if (tool === 'agy')
+    return formatAntigravityModelShort(activeNeonModel())
+  if (tool === 'claude')
+    return formatClaudeModelShort(activeClaudeModel())
+  return formatCodexModelShort(activeCodexModel())
+}
+
+function providerModeLabel(tool: AiCliTool): string {
+  const mode = providerModes()[tool]
+  if (mode === 'cli')
+    return 'CLI'
+  if (mode === 'api')
+    return 'API'
+  if (mode === 'app')
+    return 'App'
+  return 'Setup'
+}
+
 const activeProviderLabel = derived(() => {
   const p = effectivePrimary()
-  return p === 'agy' ? formatAntigravityModelShort(activeNeonModel()) : formatAiCliName(p)
+  return `${formatAiProviderDisplayName(p)} · ${modelShortFor(p)}`
+})
+
+const councilActive = derived(() => councilStarting() || councilSession()?.status === 'running')
+const councilHasPlan = derived(() => {
+  const sess = councilSession()
+  if (!sess)
+    return false
+  return Boolean(sess.consensusSummary) || sess.turns.some(t => t.status === 'done')
+})
+const waitingTurn = derived<AiCouncilTurn | null>(() => {
+  const sess = councilSession()
+  if (!sess)
+    return null
+  return sess.turns.find(t => t.status === 'needs_input') ?? null
+})
+
+effect(() => {
+  const curId = String(propIssue()?.id || '')
+  if (curId !== lastIssueId) {
+    lastIssueId = curId
+    councilPoller.pause()
+    batch(() => {
+      councilSession.set(null)
+      councilStarting.set(false)
+      expandedTurnId.set('')
+      manualReplyDraft.set('')
+      followUpDraft.set('')
+    })
+  }
 })
 
 onMount(() => {
   const stopEditor = onPreferredEditorChange(ed => activeEditor.set(ed))
   const stopModel = onAntigravityModelChange(m => activeNeonModel.set(m))
+  const stopClaude = onClaudeModelChange(m => activeClaudeModel.set(m))
+  const stopCodex = onCodexModelChange(m => activeCodexModel.set(m))
   const stopPair = onAiProviderChange((pair) => {
     primaryProvider.set(pair.primary)
     reviewProvider.set(pair.reviewer)
@@ -115,13 +224,18 @@ onMount(() => {
       installedClis.set(caps.aiClis)
       installedEditors.set(caps.editors)
       antigravityAppInstalled.set(Boolean(caps.antigravityApp))
+      if (caps.providerModes)
+        providerModes.set(caps.providerModes)
       terminalName.set(caps.terminal)
       activeEditor.set(getPreferredEditor())
     })
   }).catch(() => {})
   return () => {
+    councilPoller.pause()
     stopEditor()
     stopModel()
+    stopClaude()
+    stopCodex()
     stopPair()
   }
 })
@@ -174,30 +288,234 @@ function flashCopied(kind: string, notice = ''): void {
   resetCopied.start()
 }
 
+function selectLeadProvider(tool: AiCliTool): void {
+  if (effectivePrimary() === tool)
+    return
+  primaryProvider.set(tool)
+  setPrimaryAiProvider(tool)
+  reviewProvider.set(getReviewAiProvider())
+  flashCopied('provider', `Lead AI set to ${formatAiProviderDisplayName(tool)} (${modelShortFor(tool)}).`)
+}
+
 function cyclePrimaryProvider(): void {
   const avail = configuredProviders()
   const cur = effectivePrimary()
   const next = avail[(avail.indexOf(cur) + 1) % avail.length] ?? 'agy'
-  primaryProvider.set(next)
-  setPrimaryAiProvider(next)
-  flashCopied('provider', `Primary AI set to ${formatAiCliName(next)}.`)
+  selectLeadProvider(next)
 }
 
 function cycleReviewerProvider(): void {
-  const avail = configuredProviders().filter(p => p !== effectivePrimary())
+  const avail = ALL_COUNCIL_PROVIDERS.filter(p => p !== effectivePrimary())
   if (avail.length === 0)
     return
   const cur = effectiveReviewer()
   const next = avail[(avail.indexOf(cur) + 1) % avail.length] ?? avail[0]!
   reviewProvider.set(next)
   setReviewAiProvider(next)
-  flashCopied('reviewer', `Peer reviewer set to ${formatAiCliName(next)}.`)
+  flashCopied('reviewer', `Primary reviewer set to ${formatAiProviderDisplayName(next)}.`)
+}
+
+async function buildEnrichedPrompt(contextLines = 5): Promise<string | null> {
+  const input = promptInput()
+  if (!input)
+    return null
+  const fr = primaryFrame()
+  const snippet = fr?.file
+    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, contextLines).catch(() => null)
+    : null
+  return buildAiFixPrompt({
+    ...input,
+    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null, recentCommits: snippet.recentCommits } : {}),
+  })
+}
+
+async function startTeamCouncil(): Promise<void> {
+  const input = promptInput()
+  if (!input || councilStarting())
+    return
+  batch(() => {
+    crossCheckOpen.set(true)
+    councilStarting.set(true)
+  })
+  try {
+    // Use contextLines=5 to share BugStackTrace's warm snippet cache (0ms hit)
+    const contextPrompt = await buildEnrichedPrompt(5)
+    if (!contextPrompt)
+      return
+    const res = await startAiCouncilSession({
+      issueId: input.issue.id,
+      issueTitle: input.issue.title,
+      contextPrompt,
+      localPath: input.localPath || undefined,
+      proposer: effectivePrimary(),
+      reviewers: councilReviewers(),
+      models: {
+        agy: activeNeonModel(),
+        claude: activeClaudeModel(),
+        codex: activeCodexModel(),
+      },
+      maxRounds: 3,
+    })
+    if (!res.ok || !res.session) {
+      flashCopied('council:err', res.error || 'Could not start AI council.')
+      return
+    }
+    councilSession.set(res.session)
+    if (res.session.status === 'running')
+      councilPoller.resume()
+    flashCopied('council:started', `Started 3-AI council led by ${formatAiProviderDisplayName(effectivePrimary())}.`)
+  }
+  finally {
+    councilStarting.set(false)
+  }
+}
+
+async function cancelTeamCouncil(): Promise<void> {
+  const cur = councilSession()
+  if (!cur)
+    return
+  councilPoller.pause()
+  const updated = await cancelAiCouncilSession(cur.id)
+  if (updated)
+    councilSession.set(updated)
+  flashCopied('council:cancel', 'Cancelled AI council run.')
+}
+
+async function openWaitingTurnInAntigravity(): Promise<void> {
+  const turn = waitingTurn()
+  const input = promptInput()
+  if (!turn?.prompt || !input)
+    return
+  const launched = await launchLocalAiCli({
+    tool: 'agy',
+    prompt: turn.prompt,
+    model: activeNeonModel(),
+    localPath: input.localPath || undefined,
+  })
+  if (launched.ok) {
+    flashCopied('agy:bridge', `Opened Antigravity with ${turn.role} prompt copied. Paste Gemini's reply below to continue.`)
+    return
+  }
+  if (await copyToClipboard(turn.prompt))
+    flashCopied('agy:bridge', `Copied ${turn.role} prompt for Gemini. Paste reply below to continue.`)
+}
+
+async function submitManualTurnReply(): Promise<void> {
+  const sess = councilSession()
+  const turn = waitingTurn()
+  const text = manualReplyDraft().trim()
+  if (!sess || !turn || !text || councilBusy())
+    return
+  councilBusy.set(true)
+  try {
+    const res = await submitAiCouncilReply(sess.id, {
+      turnId: turn.id,
+      provider: turn.provider,
+      content: text,
+    })
+    if (res.ok && res.session) {
+      batch(() => {
+        councilSession.set(res.session!)
+        manualReplyDraft.set('')
+      })
+      if (res.session.status === 'running')
+        councilPoller.resume()
+      flashCopied('council:reply', `Submitted ${turn.providerLabel} reply to the council.`)
+    }
+  }
+  finally {
+    councilBusy.set(false)
+  }
+}
+
+async function sendCouncilFollowUp(): Promise<void> {
+  const sess = councilSession()
+  const text = followUpDraft().trim()
+  if (!sess || !text || councilBusy())
+    return
+  councilBusy.set(true)
+  try {
+    const res = await submitAiCouncilReply(sess.id, {
+      provider: 'user',
+      content: text,
+    })
+    if (res.ok && res.session) {
+      batch(() => {
+        councilSession.set(res.session!)
+        followUpDraft.set('')
+      })
+      if (res.session.status === 'running')
+        councilPoller.resume()
+      flashCopied('council:followup', 'Sent follow-up to the AI council.')
+    }
+  }
+  finally {
+    councilBusy.set(false)
+  }
+}
+
+async function applyCouncilConsensus(targetTool?: AiCliTool): Promise<void> {
+  const sess = councilSession()
+  const input = promptInput()
+  if (!sess || !input)
+    return
+  const tool = targetTool ?? effectivePrimary()
+  const applyPrompt = buildAiConsensusApplyPrompt({
+    issueTitle: input.issue.title,
+    projectName: input.projectName,
+    localPath: input.localPath,
+    consensusSummary: sess.consensusSummary,
+    turns: sess.turns.filter(t => t.status === 'done'),
+  })
+  const launched = await launchLocalAiCli({
+    tool,
+    prompt: applyPrompt,
+    model: getAiModelForProvider(tool),
+    localPath: input.localPath || undefined,
+  })
+  if (launched.ok) {
+    flashCopied(`${tool}:launched`, launched.mode === 'app'
+      ? `Opened Antigravity with the team's agreed consensus plan copied.`
+      : `Launched ${formatAiProviderDisplayName(tool)} in ${launched.terminal || 'Terminal'} with the agreed consensus plan.`)
+    return
+  }
+  if (await copyToClipboard(applyPrompt))
+    flashCopied('consensus', `Copied team consensus plan for ${formatAiProviderDisplayName(tool)}.`)
+}
+
+async function postConsensusComment(): Promise<void> {
+  const sess = councilSession()
+  const cb = propOnPostComment()
+  if (!sess || typeof cb !== 'function')
+    return
+  const done = sess.turns.filter(t => t.status === 'done' && t.provider !== 'user')
+  if (done.length === 0)
+    return
+  const lines = [
+    `AI Council Summary (${done.map(t => `${t.providerLabel} ${t.role}`).join(' -> ')}):`,
+    ...done.map(t => `- ${t.providerLabel}${t.verdict ? ` [${t.verdict.toUpperCase()}]` : ''}: ${t.summary || t.content.slice(0, 180)}`),
+  ]
+  await cb(lines.join('\n'))
+  flashCopied('comment', 'Posted AI council summary to issue comments.')
 }
 
 async function copyConsensusPrompt(): Promise<void> {
+  const sess = councilSession()
   const input = promptInput()
   if (!input)
     return
+  if (sess && councilHasPlan()) {
+    const applyPrompt = buildAiConsensusApplyPrompt({
+      issueTitle: input.issue.title,
+      projectName: input.projectName,
+      localPath: input.localPath,
+      consensusSummary: sess.consensusSummary,
+      turns: sess.turns.filter(t => t.status === 'done'),
+    })
+    if (await copyToClipboard(applyPrompt))
+      flashCopied('consensus', 'Copied multi-AI consensus resolution plan.')
+    return
+  }
   const fr = primaryFrame()
   const snippet = fr?.file
     ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, 5).catch(() => null)
@@ -210,7 +528,7 @@ async function copyConsensusPrompt(): Promise<void> {
     ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null, recentCommits: snippet.recentCommits } : {}),
   })
   if (await copyToClipboard(prompt))
-    flashCopied('consensus', `Copied ${formatAiCliName(effectivePrimary())} → ${formatAiCliName(effectiveReviewer())} handoff prompt.`)
+    flashCopied('consensus', `Copied ${formatAiProviderDisplayName(effectivePrimary())} -> ${formatAiProviderDisplayName(effectiveReviewer())} handoff prompt.`)
 }
 
 async function runOrCopyPeerReview(): Promise<void> {
@@ -234,30 +552,16 @@ async function runOrCopyPeerReview(): Promise<void> {
     const launched = await launchLocalAiCli({
       tool: reviewer,
       prompt: reviewPrompt,
-      ...(reviewer === 'agy' ? { model: activeNeonModel() } : {}),
+      model: getAiModelForProvider(reviewer),
       localPath: input.localPath || undefined,
     })
     if (launched.ok) {
-      flashCopied('review:launched', `Launched ${formatAiCliName(reviewer)} to peer-review ${formatAiCliName(fixer)}'s fix.`)
+      flashCopied('review:launched', `Launched ${formatAiProviderDisplayName(reviewer)} to peer-review ${formatAiProviderDisplayName(fixer)}'s fix.`)
       return
     }
   }
   if (await copyToClipboard(reviewPrompt))
-    flashCopied('review', `Copied ${formatAiCliName(reviewer)} peer-review prompt.`)
-}
-
-async function buildEnrichedPrompt(contextLines = 5): Promise<string | null> {
-  const input = promptInput()
-  if (!input)
-    return null
-  const fr = primaryFrame()
-  const snippet = fr?.file
-    ? await fetchLocalSourceSnippet(fr.file, fr.line, input.localPath, contextLines).catch(() => null)
-    : null
-  return buildAiFixPrompt({
-    ...input,
-    ...(snippet ? { sourceSnippet: snippet, blame: snippet.blame ?? null, recentCommits: snippet.recentCommits } : {}),
-  })
+    flashCopied('review', `Copied ${formatAiProviderDisplayName(reviewer)} peer-review prompt.`)
 }
 
 async function copyPrompt(): Promise<void> {
@@ -288,7 +592,7 @@ async function runOrCopyCli(tool: AiCliTool): Promise<void> {
   const input = promptInput()
   if (!input)
     return
-  const model = tool === 'agy' ? activeNeonModel() : undefined
+  const model = getAiModelForProvider(tool)
   const canLaunch = tool === 'agy' ? canLaunchAntigravity() : installedClis().includes(tool)
   if (canLaunch) {
     const prompt = await buildEnrichedPrompt(5)
@@ -296,7 +600,7 @@ async function runOrCopyCli(tool: AiCliTool): Promise<void> {
       const launched = await launchLocalAiCli({
         tool,
         prompt,
-        ...(model ? { model } : {}),
+        model,
         localPath: input.localPath || undefined,
       })
       if (launched.ok) {
@@ -304,14 +608,45 @@ async function runOrCopyCli(tool: AiCliTool): Promise<void> {
           flashCopied(`${tool}:launched`, `Opened Antigravity (${neonShortLabel()}) with prompt copied. Paste with Cmd+V.`)
           return
         }
-        const modelSuffix = tool === 'agy' ? ` (${neonShortLabel()})` : ''
-        flashCopied(`${tool}:launched`, `Launched ${tool}${modelSuffix} in ${launched.terminal || 'Terminal'}.`)
+        flashCopied(`${tool}:launched`, `Launched ${formatAiProviderDisplayName(tool)} (${modelShortFor(tool)}) in ${launched.terminal || 'Terminal'}.`)
         return
       }
     }
   }
-  if (await copyToClipboard(buildAiCliCommand(tool, input, model)))
-    flashCopied(tool, tool === 'agy' ? `Copied Antigravity (${neonShortLabel()}) CLI command.` : `Copied ${tool} CLI command.`)
+  if (await copyToClipboard(buildAiCliCommand(tool, input, tool === 'agy' ? activeNeonModel() : undefined)))
+    flashCopied(tool, `Copied ${formatAiProviderDisplayName(tool)} CLI command.`)
+}
+
+function turnBadgeText(turn: AiCouncilTurn): string {
+  if (turn.status === 'running')
+    return 'THINKING...'
+  if (turn.status === 'needs_input')
+    return 'WAITING'
+  if (turn.status === 'error')
+    return 'ERROR'
+  if (turn.verdict === 'approve')
+    return 'APPROVE'
+  if (turn.verdict === 'revise')
+    return 'REVISE'
+  if (turn.verdict === 'concern')
+    return 'CONCERN'
+  if (turn.role === 'consensus')
+    return 'CONSENSUS'
+  if (turn.role === 'proposal')
+    return 'PROPOSAL'
+  if (turn.role === 'user')
+    return 'YOU'
+  return 'REVIEW'
+}
+
+function turnDurationLabel(turn: AiCouncilTurn): string {
+  if (!turn.durationMs || turn.durationMs <= 0)
+    return ''
+  return `${(turn.durationMs / 1000).toFixed(1)}s`
+}
+
+function toggleTurnExpand(id: string): void {
+  expandedTurnId.set(expandedTurnId() === id ? '' : id)
 }
 
 function nextEditor(): void {
@@ -378,13 +713,13 @@ function markdownButtonLabel(): string {
   <View class="flex-row flex-wrap gap-[6px] items-center justify-between">
     <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
       <Icon symbol="sparkles" class="shrink-0 h-[12px] w-[12px]" :style="colors()?.link ?? 'color: #dc2626'" />
-      <Text class="shrink-0 font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'AI Fix'" />
+      <Text class="shrink-0 font-semibold text-[12px]" :style="colors()?.text ?? 'color: label'" :text="'AI Team'" />
       <Pressable :if="hasCrashingFile()" class="flex-row gap-[3px] items-center shrink min-w-0 px-[6px] h-[18px] rounded-full" :style="colors()?.track ?? 'background-color: controlBackground'" @click="openCrashFrame()">
         <Text class="font-mono text-[9.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="crashingFileLabel()" />
       </Pressable>
     </View>
     <View class="flex-row flex-wrap gap-[5px] items-center shrink-0">
-      <Pressable testID="ai-provider-cycle" accessibilityLabel="Switch primary AI provider" tooltip="Switch AI provider" class="flex-row gap-[3px] items-center justify-center shrink-0 px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="cyclePrimaryProvider()">
+      <Pressable testID="ai-provider-cycle" accessibilityLabel="Switch lead AI provider" tooltip="Cycle lead AI" class="flex-row gap-[3px] items-center justify-center shrink-0 px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="cyclePrimaryProvider()">
         <Text class="h-[12px] font-medium text-[10px] text-center" :style="colors()?.text ?? 'color: label'" :text="activeProviderLabel()" />
         <Icon symbol="chevron.up.chevron.down" class="h-[8px] w-[8px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </Pressable>
@@ -400,12 +735,16 @@ function markdownButtonLabel(): string {
     </View>
   </View>
 
-  <!-- Single calm action row (wraps cleanly on narrow split panes without clipping) -->
+  <!-- Primary Action Row (wraps cleanly on narrow split panes without clipping) -->
   <View class="flex-row flex-wrap gap-[6px] items-center">
-    <Pressable testID="ai-run-primary" class="flex-row gap-[5px] items-center justify-center shrink-0 px-[12px] h-[25px] rounded-full" :style="colors()?.selected ?? 'background-color: #dc262614'" @click="runOrCopyCli(effectivePrimary())">
+    <Pressable testID="ai-council-start" class="flex-row gap-[5px] items-center justify-center shrink-0 px-[12px] h-[25px] rounded-full" :style="colors()?.selected ?? 'background-color: #dc262614'" @click="councilActive() ? cancelTeamCouncil() : startTeamCouncil()">
+      <Icon :symbol="councilActive() ? 'stop.fill' : 'person.3.fill'" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="colors()?.link ?? 'color: #dc2626'" :text="councilActive() ? ('Stop · R' + (councilSession()?.currentRound || 1)) : 'Team Council'" />
+    </Pressable>
+    <Pressable testID="ai-run-primary" class="flex-row gap-[5px] items-center justify-center shrink-0 px-[10px] h-[25px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="runOrCopyCli(effectivePrimary())">
       <Icon :if="copiedKind().startsWith(effectivePrimary())" symbol="checkmark" class="h-[11px] w-[11px]" :style="colors()?.good ?? 'color: #059669'" />
-      <Icon :if="!copiedKind().startsWith(effectivePrimary())" symbol="bolt.fill" class="h-[11px] w-[11px]" :style="colors()?.link ?? 'color: #dc2626'" />
-      <Text class="h-[14px] font-semibold text-[11px] text-center" :style="copiedKind().startsWith(effectivePrimary()) ? (colors()?.good ?? 'color: #059669') : (colors()?.link ?? 'color: #dc2626')" :text="'Fix with ' + formatAiCliName(effectivePrimary())" />
+      <Icon :if="!copiedKind().startsWith(effectivePrimary())" symbol="bolt.fill" class="h-[10px] w-[10px]" :style="colors()?.link ?? 'color: #dc2626'" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="copiedKind().startsWith(effectivePrimary()) ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="'Fix with ' + formatAiProviderDisplayName(effectivePrimary())" />
     </Pressable>
     <Pressable testID="ai-copy-prompt" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[25px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyPrompt()">
       <Icon :if="copiedKind() === 'prompt'" symbol="checkmark" class="h-[10px] w-[10px]" :style="colors()?.good ?? 'color: #059669'" />
@@ -414,26 +753,145 @@ function markdownButtonLabel(): string {
     </Pressable>
     <Pressable testID="ai-crosscheck-toggle" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[25px] rounded-full" :style="crossCheckOpen() ? (colors()?.selected ?? 'background-color: #dc262614') : (colors()?.button ?? 'background-color: controlBackground')" @click="crossCheckOpen.set(!crossCheckOpen())">
       <Icon symbol="checkmark.shield" class="h-[11px] w-[11px]" :style="crossCheckOpen() ? (colors()?.link ?? 'color: #dc2626') : (colors()?.secondary ?? 'color: secondaryLabel')" />
-      <Text class="h-[14px] font-medium text-[11px] text-center" :style="crossCheckOpen() ? (colors()?.link ?? 'color: #dc2626') : (colors()?.text ?? 'color: label')" :text="'Cross-Check'" />
+      <Text class="h-[14px] font-medium text-[11px] text-center" :style="crossCheckOpen() ? (colors()?.link ?? 'color: #dc2626') : (colors()?.text ?? 'color: label')" :text="councilSession() ? ('Council (' + (councilSession()?.turns.length || 0) + ')') : 'Cross-Check'" />
     </Pressable>
   </View>
 
-  <!-- Expandable Peer-Review Handoff Strip (Fixer -> Reviewer) -->
-  <View :if="crossCheckOpen()" class="flex-row flex-wrap gap-[6px] items-center justify-between pt-[8px] border-t" :style="colors()?.line ?? 'border-color: separator'">
-    <View class="flex-row gap-[5px] items-center shrink-0">
-      <Text class="font-medium text-[10px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="formatAiCliName(effectivePrimary()) + ' →'" />
+  <!-- Expandable Multi-AI Teamwork Council (Gemini + Claude + ChatGPT) -->
+  <View :if="crossCheckOpen()" testID="ai-council-panel" class="flex-col gap-[8px] pt-[8px] border-t" :style="colors()?.line ?? 'border-color: separator'">
+    <!-- 3-AI Roster Strip (click any AI to make it Lead Proposer; the other 2 peer review) -->
+    <View class="flex-row flex-wrap gap-[5px] items-center justify-between">
+      <View class="flex-row flex-wrap gap-[4px] items-center">
+        <Pressable
+          :for="p in ALL_COUNCIL_PROVIDERS"
+          :key="'roster-' + p"
+          :testID="'ai-roster-' + p"
+          class="flex-row gap-[4px] items-center shrink-0 px-[8px] h-[22px] rounded-full"
+          :style="effectivePrimary() === p ? (colors()?.selected ?? 'background-color: #dc262618') : (colors()?.button ?? 'background-color: controlBackground')"
+          @click="selectLeadProvider(p)"
+        >
+          <View class="h-[6px] w-[6px] rounded-full" :style="(providerModes()[p] === 'cli' || providerModes()[p] === 'api') ? (colors()?.dotSuccess ?? 'background-color: #059669') : (providerModes()[p] === 'app' ? (colors()?.dotWarning ?? 'background-color: #d97706') : (colors()?.dotMuted ?? 'background-color: #71717a'))" />
+          <Text class="font-semibold text-[10px]" :style="effectivePrimary() === p ? (colors()?.link ?? 'color: #dc2626') : (colors()?.text ?? 'color: label')" :text="formatAiProviderDisplayName(p)" />
+          <Text class="text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="effectivePrimary() === p ? 'Lead' : providerModeLabel(p)" />
+        </Pressable>
+      </View>
       <Pressable testID="ai-reviewer-cycle" class="flex-row gap-[3px] items-center shrink-0 px-[8px] h-[22px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="cycleReviewerProvider()">
-        <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="formatAiCliName(effectiveReviewer())" />
+        <Text class="text-[9.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Rev:'" />
+        <Text class="font-semibold text-[9.5px]" :style="colors()?.text ?? 'color: label'" :text="formatAiProviderDisplayName(effectiveReviewer())" />
         <Icon symbol="chevron.up.chevron.down" class="h-[7px] w-[7px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" />
       </Pressable>
     </View>
-    <View class="flex-row flex-wrap gap-[5px] items-center shrink-0">
-      <Pressable testID="ai-copy-consensus" class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyConsensusPrompt()">
-        <Text class="font-medium text-[10px]" :style="copiedKind() === 'consensus' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'consensus' ? 'Copied' : 'Copy Handoff'" />
-      </Pressable>
-      <Pressable testID="ai-run-review" class="items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="runOrCopyPeerReview()">
-        <Text class="font-semibold text-[10px]" :style="copiedKind().startsWith('review') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="hasPeerReviewer() ? ('Review with ' + formatAiCliName(effectiveReviewer())) : 'Copy Review'" />
-      </Pressable>
+
+    <!-- Idle Council Explainer & Quick Actions (wraps cleanly at any split width) -->
+    <View :if="!councilSession()" class="flex-col gap-[7px] px-[9px] py-[8px] rounded-[8px]" :style="colors()?.track ?? 'background-color: controlBackground'">
+      <Text class="text-[10.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="formatAiProviderDisplayName(effectivePrimary()) + ' proposes a fix, ' + councilReviewers().map(formatAiProviderDisplayName).join(' & ') + ' independently review, then ' + formatAiProviderDisplayName(effectivePrimary()) + ' responds to reach consensus.'" />
+      <View class="flex-row flex-wrap gap-[5px] items-center">
+        <Pressable class="items-center justify-center shrink-0 px-[10px] h-[23px] rounded-full" :style="colors()?.primary ?? 'background-color: #dc2626'" @click="startTeamCouncil()">
+          <Text class="font-semibold text-[10px] text-center" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="'Run 3-Round Debate'" />
+        </Pressable>
+        <Pressable testID="ai-copy-consensus" class="items-center justify-center shrink-0 px-[9px] h-[23px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyConsensusPrompt()">
+          <Text class="font-medium text-[10px]" :style="copiedKind() === 'consensus' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'consensus' ? 'Copied' : 'Copy Handoff'" />
+        </Pressable>
+        <Pressable testID="ai-run-review" class="items-center justify-center shrink-0 px-[9px] h-[23px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="runOrCopyPeerReview()">
+          <Text class="font-semibold text-[10px]" :style="copiedKind().startsWith('review') ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="hasPeerReviewer() ? ('Review (' + formatAiProviderDisplayName(effectiveReviewer()) + ')') : 'Copy Review'" />
+        </Pressable>
+      </View>
+    </View>
+
+    <!-- Active / Completed Council Status + Correspondence Thread -->
+    <View :if="councilSession()" class="flex-col gap-[6px]">
+      <View class="flex-row gap-[8px] items-center justify-between px-[9px] py-[6px] rounded-[8px]" :style="councilSession()?.status === 'consensus' ? (colors()?.successTint ?? 'background-color: #05966918') : (colors()?.track ?? 'background-color: controlBackground')">
+        <View class="flex-1 flex-row gap-[6px] items-center min-w-0">
+          <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="councilSession()?.status === 'consensus' ? (colors()?.dotSuccess ?? 'background-color: #059669') : (councilSession()?.status === 'running' ? (colors()?.dotWarning ?? 'background-color: #d97706') : (colors()?.dotMuted ?? 'background-color: #71717a'))" />
+          <Text class="flex-1 min-w-0 font-medium text-[10.5px]" :style="councilSession()?.status === 'consensus' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :numberOfLines="2" :text="councilSession()?.statusText || ''" />
+        </View>
+        <Pressable :if="councilActive()" class="items-center justify-center shrink-0 px-[8px] h-[20px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="cancelTeamCouncil()">
+          <Text class="font-medium text-[9.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="'Cancel'" />
+        </Pressable>
+      </View>
+
+      <!-- Correspondence Turns -->
+      <View
+        :for="turn in (councilSession()?.turns || [])"
+        :key="turn.id"
+        class="flex-col gap-[4px] px-[9px] py-[7px] rounded-[8px]"
+        :style="colors()?.track ?? 'background-color: controlBackground'"
+      >
+        <View class="flex-row gap-[6px] items-center justify-between">
+          <View class="flex-1 flex-row gap-[5px] items-center min-w-0">
+            <View class="shrink-0 h-[6px] w-[6px] rounded-full" :style="turn.status === 'error' ? (colors()?.dotDanger ?? 'background-color: #D7585E') : (turn.verdict === 'approve' || turn.role === 'consensus' ? (colors()?.dotSuccess ?? 'background-color: #059669') : (turn.verdict === 'revise' || turn.verdict === 'concern' || turn.status === 'needs_input' ? (colors()?.dotWarning ?? 'background-color: #d97706') : (colors()?.dotMuted ?? 'background-color: #71717a')))" />
+            <Text class="shrink-0 font-semibold text-[11px]" :style="colors()?.text ?? 'color: label'" :text="turn.providerLabel" />
+            <Text class="min-w-0 font-mono text-[9.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :numberOfLines="1" :text="'R' + turn.round + ' · ' + turn.model" />
+          </View>
+          <View class="flex-row gap-[5px] items-center shrink-0">
+            <Text :if="turnDurationLabel(turn)" class="font-mono text-[9.5px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="turnDurationLabel(turn)" />
+            <View class="items-center justify-center px-[6px] h-[17px] rounded-full" :style="turn.verdict === 'approve' || turn.role === 'consensus' ? (colors()?.successTint ?? 'background-color: #05966918') : (turn.status === 'error' ? (colors()?.dangerTint ?? 'background-color: #D7585E20') : (turn.verdict === 'revise' || turn.verdict === 'concern' || turn.status === 'needs_input' ? (colors()?.warningTint ?? 'background-color: #d9770620') : (colors()?.button ?? 'background-color: controlBackground')))">
+              <Text class="font-bold text-[8.5px]" :style="turn.verdict === 'approve' || turn.role === 'consensus' ? (colors()?.good ?? 'color: #059669') : (turn.status === 'error' ? (colors()?.alert ?? 'color: #D7585E') : (turn.verdict === 'revise' || turn.verdict === 'concern' || turn.status === 'needs_input' ? (colors()?.caution ?? 'color: #d97706') : (colors()?.secondary ?? 'color: secondaryLabel')))" :text="turnBadgeText(turn)" />
+            </View>
+            <Pressable :if="turn.content && turn.content.length > 140" class="items-center justify-center px-[6px] h-[17px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="toggleTurnExpand(turn.id)">
+              <Text class="font-medium text-[9px]" :style="colors()?.secondary ?? 'color: secondaryLabel'" :text="expandedTurnId() === turn.id ? 'Less' : 'Full'" />
+            </Pressable>
+          </View>
+        </View>
+        <Text :if="turn.status === 'done' && expandedTurnId() !== turn.id" class="text-[11px]" :style="colors()?.text ?? 'color: label'" :numberOfLines="3" :text="turn.summary || turn.content" />
+        <Text :if="turn.status === 'done' && expandedTurnId() === turn.id" class="font-mono text-[10.5px]" :style="colors()?.text ?? 'color: label'" :text="turn.content" />
+        <Text :if="turn.error" class="text-[10.5px]" :style="turn.status === 'needs_input' ? (colors()?.caution ?? 'color: #d97706') : (colors()?.alert ?? 'color: #D7585E')" :text="turn.error" />
+      </View>
+
+      <!-- Antigravity / Gemini Interactive Correspondence Bridge (shown only when a member awaits manual reply) -->
+      <View :if="waitingTurn()" class="flex-col gap-[6px] p-[8px] rounded-[8px]" :style="colors()?.warningTint ?? 'background-color: #d9770618'">
+        <View class="flex-row gap-[6px] items-center justify-between">
+          <Text class="flex-1 min-w-0 font-semibold text-[10.5px]" :style="colors()?.text ?? 'color: label'" :text="'Bridge ' + (waitingTurn()?.providerLabel || 'Gemini') + ' into the council'" />
+          <Pressable class="flex-row gap-[4px] items-center justify-center shrink-0 px-[9px] h-[22px] rounded-full" :style="colors()?.primary ?? 'background-color: #dc2626'" @click="openWaitingTurnInAntigravity()">
+            <Icon symbol="arrow.up.forward.app" class="h-[9px] w-[9px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
+            <Text class="font-semibold text-[10px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="'Open in Antigravity'" />
+          </Pressable>
+        </View>
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            :bordered="false"
+            testID="ai-council-manual-reply"
+            class="flex-1 min-w-0 px-[8px] h-[26px] text-[11px] rounded-[7px]"
+            :style="colors()?.field ?? 'background-color: controlBackground'"
+            placeholder="Paste Gemini's proposal or review to continue correspondence..."
+            :value="manualReplyDraft()"
+            @input="manualReplyDraft.set(readEventText($event))"
+          />
+          <Pressable testID="ai-council-manual-submit" class="items-center justify-center shrink-0 px-[10px] h-[26px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="submitManualTurnReply()">
+            <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="councilBusy() ? '...' : 'Submit'" />
+          </Pressable>
+        </View>
+      </View>
+
+      <!-- Developer Steering Follow-Up + Agreed Consensus Actions -->
+      <View :if="!councilActive()" class="flex-col gap-[6px]">
+        <View class="flex-row gap-[6px] items-center">
+          <TextInput
+            :bordered="false"
+            testID="ai-council-followup-input"
+            class="flex-1 min-w-0 px-[8px] h-[26px] text-[11px] rounded-[7px]"
+            :style="colors()?.field ?? 'background-color: controlBackground'"
+            placeholder="Steer the AI team or ask a follow-up round..."
+            :value="followUpDraft()"
+            @input="followUpDraft.set(readEventText($event))"
+          />
+          <Pressable testID="ai-council-followup-send" class="items-center justify-center shrink-0 px-[10px] h-[26px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="sendCouncilFollowUp()">
+            <Text class="font-semibold text-[10px]" :style="colors()?.text ?? 'color: label'" :text="councilBusy() ? '...' : 'Reply'" />
+          </Pressable>
+        </View>
+        <View :if="councilHasPlan()" class="flex-row flex-wrap gap-[5px] items-center">
+          <Pressable testID="ai-council-apply" class="flex-row gap-[4px] items-center justify-center shrink-0 px-[10px] h-[24px] rounded-full" :style="colors()?.primary ?? 'background-color: #dc2626'" @click="applyCouncilConsensus()">
+            <Icon symbol="bolt.fill" class="h-[9px] w-[9px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" />
+            <Text class="font-semibold text-[10px]" :style="colors()?.onPrimary ?? 'color: #ffffff'" :text="'Apply Agreed Fix (' + formatAiProviderDisplayName(effectivePrimary()) + ')'" />
+          </Pressable>
+          <Pressable testID="ai-copy-consensus" class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="copyConsensusPrompt()">
+            <Text class="font-medium text-[10px]" :style="copiedKind() === 'consensus' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'consensus' ? 'Copied' : 'Copy Consensus'" />
+          </Pressable>
+          <Pressable :if="typeof propOnPostComment() === 'function'" testID="ai-council-comment" class="items-center justify-center shrink-0 px-[9px] h-[24px] rounded-full" :style="colors()?.button ?? 'background-color: controlBackground'" @click="postConsensusComment()">
+            <Text class="font-medium text-[10px]" :style="copiedKind() === 'comment' ? (colors()?.good ?? 'color: #059669') : (colors()?.text ?? 'color: label')" :text="copiedKind() === 'comment' ? 'Posted' : 'Post to Comments'" />
+          </Pressable>
+        </View>
+      </View>
     </View>
   </View>
 </View>

@@ -2,6 +2,7 @@ import type { LocalDiscoverySnapshot } from './desktop-sync'
 import {
   ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
+  buildAiConsensusApplyPrompt,
   buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
   buildAiReviewPrompt,
@@ -9,10 +10,14 @@ import {
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
+  CLAUDE_MODEL_OPTIONS,
+  CODEX_MODEL_OPTIONS,
   collapseRepeatedStackFrames,
   computeHealthScore,
   computeIssueBurnRate,
   DEFAULT_ANTIGRAVITY_MODEL,
+  DEFAULT_CLAUDE_MODEL,
+  DEFAULT_CODEX_MODEL,
   detectIssueVelocity,
   EDITOR_OPTIONS,
   extractEnvironmentBreakdown,
@@ -20,12 +25,17 @@ import {
   extractReleaseBreakdown,
   extractTopCrashingFiles,
   formatAiCliName,
+  formatAiProviderDisplayName,
   formatAntigravityModelShort,
+  formatClaudeModelShort,
   formatCodeSnippetCopyText,
+  formatCodexModelShort,
   formatCount,
   formatEditorName,
   formatRelativeTime,
   isAntigravityNeonModel,
+  isClaudeModel,
+  isCodexModel,
   isPreferredEditor,
   parseStackTrace,
   resolveLocalFramePath,
@@ -34,7 +44,7 @@ import {
   statusTone,
   topAppFrame,
 } from '../functions/bughq-issues'
-import type { AiCliTool, AntigravityNeonModel, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
+import type { AiCliTool, AntigravityNeonModel, ClaudeModel, CodexModel, CrashingFileHotspot, IssueSortMode, IssueVelocityBadge, PreferredEditor } from '../functions/bughq-issues'
 import { matchesIssueSearchQuery, normalizeSparklineBuckets, parseIssueSearchQuery } from '../functions/bughq-search'
 import type { IssueSparkline, ParsedIssueSearch } from '../functions/bughq-search'
 import {
@@ -87,13 +97,55 @@ export interface LocalCommitDiffResult {
   lines: HighlightedDiffLine[]
 }
 
+export type AiProviderMode = 'cli' | 'api' | 'app' | 'none'
+
 export interface LocalDesktopCapabilities {
   editors: PreferredEditor[]
   aiClis: AiCliTool[]
   antigravityApp?: boolean
+  geminiCli?: boolean
+  geminiApiConfigured?: boolean
+  providerModes?: Record<AiCliTool, AiProviderMode>
   terminal: 'ghostty' | 'warp' | 'iterm' | 'terminal'
   homeDir?: string
   tzOffsetMinutes?: number
+}
+
+export interface AiCouncilTurn {
+  id: string
+  round: number
+  provider: AiCliTool | 'user'
+  providerLabel: string
+  model: string
+  role: 'proposal' | 'review' | 'rebuttal' | 'consensus' | 'user'
+  status: 'pending' | 'running' | 'done' | 'needs_input' | 'error'
+  verdict: 'approve' | 'revise' | 'concern' | 'ready' | null
+  summary: string
+  content: string
+  durationMs: number
+  error?: string
+  prompt?: string
+  createdAt: string
+}
+
+export interface AiCouncilSession {
+  id: string
+  issueId: string
+  issueTitle: string
+  cwd: string
+  proposer: AiCliTool
+  reviewers: AiCliTool[]
+  participants: AiCliTool[]
+  models: Record<AiCliTool, string>
+  providerModes: Record<AiCliTool, AiProviderMode>
+  status: 'running' | 'waiting_for_member' | 'consensus' | 'cancelled' | 'error'
+  currentRound: number
+  maxRounds: number
+  statusText: string
+  turns: AiCouncilTurn[]
+  consensusSummary: string
+  startedAt: string
+  updatedAt: string
 }
 
 export interface ProjectIngestRules {
@@ -109,6 +161,7 @@ export interface ProjectIngestRules {
 export {
   ANTIGRAVITY_MODEL_OPTIONS,
   buildAiCliCommand,
+  buildAiConsensusApplyPrompt,
   buildAiConsensusHandoffPrompt,
   buildAiFixPrompt,
   buildAiReviewPrompt,
@@ -116,10 +169,14 @@ export {
   buildEditorFileUrl,
   buildIssuesDigestMarkdown,
   buildMarkdownBugReport,
+  CLAUDE_MODEL_OPTIONS,
+  CODEX_MODEL_OPTIONS,
   collapseRepeatedStackFrames,
   computeHealthScore,
   computeIssueBurnRate,
   DEFAULT_ANTIGRAVITY_MODEL,
+  DEFAULT_CLAUDE_MODEL,
+  DEFAULT_CODEX_MODEL,
   detectIssueVelocity,
   EDITOR_OPTIONS,
   extractEnvironmentBreakdown,
@@ -127,12 +184,17 @@ export {
   extractReleaseBreakdown,
   extractTopCrashingFiles,
   formatAiCliName,
+  formatAiProviderDisplayName,
   formatAntigravityModelShort,
+  formatClaudeModelShort,
   formatCodeSnippetCopyText,
+  formatCodexModelShort,
   formatCount,
   formatEditorName,
   formatRelativeTime,
   isAntigravityNeonModel,
+  isClaudeModel,
+  isCodexModel,
   isPreferredEditor,
   matchesIssueSearchQuery,
   normalizeSparklineBuckets,
@@ -144,7 +206,7 @@ export {
   statusTone,
   topAppFrame,
 }
-export type { AiCliTool, AntigravityNeonModel, CrashingFileHotspot, IssueSortMode, IssueSparkline, IssueVelocityBadge, ParsedIssueSearch, PreferredEditor }
+export type { AiCliTool, AntigravityNeonModel, ClaudeModel, CodexModel, CrashingFileHotspot, IssueSortMode, IssueSparkline, IssueVelocityBadge, ParsedIssueSearch, PreferredEditor }
 
 export interface BugProfile {
   id: string
@@ -253,12 +315,74 @@ const STORAGE_KEY = 'bughq.native.profiles.v1'
 const EDITOR_KEY = 'bughq.native.preferredEditor.v1'
 const CUSTOM_EDITOR_CMD_KEY = 'bughq.native.customEditorCommand.v1'
 const AGY_MODEL_KEY = 'bughq.native.antigravityModel.v1'
+const CLAUDE_MODEL_KEY = 'bughq.native.claudeModel.v1'
+const CODEX_MODEL_KEY = 'bughq.native.codexModel.v1'
 const AI_PROVIDER_KEY = 'bughq.native.primaryAiProvider.v1'
 const AI_REVIEWER_KEY = 'bughq.native.reviewAiProvider.v1'
 
 const editorListeners = new Set<(editor: PreferredEditor) => void>()
 const agyModelListeners = new Set<(model: AntigravityNeonModel) => void>()
+const claudeModelListeners = new Set<(model: ClaudeModel) => void>()
+const codexModelListeners = new Set<(model: CodexModel) => void>()
 const aiProviderListeners = new Set<(pair: { primary: AiCliTool, reviewer: AiCliTool }) => void>()
+
+export function getClaudeModel(): ClaudeModel {
+  const raw = readCraftStorage(CLAUDE_MODEL_KEY)
+  return isClaudeModel(raw) ? raw : DEFAULT_CLAUDE_MODEL
+}
+
+export function setClaudeModel(model: ClaudeModel): void {
+  writeCraftStorage(CLAUDE_MODEL_KEY, model)
+  for (const l of claudeModelListeners) {
+    try { l(model) } catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'ai-model', provider: 'claude', model })
+}
+
+export function onClaudeModelChange(listener: (model: ClaudeModel) => void): () => void {
+  claudeModelListeners.add(listener)
+  return () => claudeModelListeners.delete(listener)
+}
+
+export function notifyClaudeModelSync(model?: ClaudeModel): void {
+  const resolved = model && isClaudeModel(model) ? model : getClaudeModel()
+  for (const l of claudeModelListeners) {
+    try { l(resolved) } catch {}
+  }
+}
+
+export function getCodexModel(): CodexModel {
+  const raw = readCraftStorage(CODEX_MODEL_KEY)
+  return isCodexModel(raw) ? raw : DEFAULT_CODEX_MODEL
+}
+
+export function setCodexModel(model: CodexModel): void {
+  writeCraftStorage(CODEX_MODEL_KEY, model)
+  for (const l of codexModelListeners) {
+    try { l(model) } catch {}
+  }
+  notifyOtherWindows({ type: 'hq:sync', reason: 'ai-model', provider: 'codex', model })
+}
+
+export function onCodexModelChange(listener: (model: CodexModel) => void): () => void {
+  codexModelListeners.add(listener)
+  return () => codexModelListeners.delete(listener)
+}
+
+export function notifyCodexModelSync(model?: CodexModel): void {
+  const resolved = model && isCodexModel(model) ? model : getCodexModel()
+  for (const l of codexModelListeners) {
+    try { l(resolved) } catch {}
+  }
+}
+
+export function getAiModelForProvider(tool: AiCliTool): string {
+  if (tool === 'claude')
+    return getClaudeModel()
+  if (tool === 'codex')
+    return getCodexModel()
+  return getAntigravityModel()
+}
 
 function isAiCliTool(value: unknown): value is AiCliTool {
   return value === 'agy' || value === 'claude' || value === 'codex'
@@ -727,7 +851,7 @@ export async function fetchLocalCapabilities(force = false): Promise<LocalDeskto
 export async function launchLocalAiCli(input: {
   tool: AiCliTool
   prompt: string
-  model?: AntigravityNeonModel
+  model?: AntigravityNeonModel | ClaudeModel | CodexModel | string
   localPath?: string
 }): Promise<{ ok: boolean, mode?: 'terminal' | 'app', terminal?: string, app?: string, model?: string, error?: string }> {
   if (!canCallLocalDesktopEndpoints())
@@ -758,6 +882,90 @@ export async function launchLocalAiCli(input: {
   }
   catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Could not launch AI CLI.' }
+  }
+}
+
+export async function startAiCouncilSession(input: {
+  issueId: string
+  issueTitle: string
+  contextPrompt: string
+  localPath?: string
+  proposer?: AiCliTool
+  reviewers?: AiCliTool[]
+  models?: Partial<Record<AiCliTool, string>>
+  maxRounds?: number
+}): Promise<{ ok: boolean, session?: AiCouncilSession, error?: string }> {
+  if (!canCallLocalDesktopEndpoints())
+    return { ok: false, error: 'Local desktop agent unavailable.' }
+  try {
+    const res = await fetch('/__desktop/ai/council/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    const body = await res.json().catch(() => null) as { ok?: boolean, session?: AiCouncilSession, error?: string } | null
+    if (!res.ok || !body?.ok || !body.session)
+      return { ok: false, error: body?.error || `HTTP ${res.status}` }
+    return { ok: true, session: body.session }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not start AI council.' }
+  }
+}
+
+export async function fetchAiCouncilSession(id: string): Promise<AiCouncilSession | null> {
+  if (!id || !canCallLocalDesktopEndpoints())
+    return null
+  try {
+    const res = await fetch(`/__desktop/ai/council/${encodeURIComponent(id)}`, {
+      headers: { Accept: 'application/json' },
+    })
+    if (!res.ok)
+      return null
+    const body = await res.json().catch(() => null) as { ok?: boolean, session?: AiCouncilSession } | null
+    return body?.ok && body.session ? body.session : null
+  }
+  catch {
+    return null
+  }
+}
+
+export async function submitAiCouncilReply(id: string, input: {
+  turnId?: string
+  provider?: AiCliTool | 'user'
+  content: string
+}): Promise<{ ok: boolean, session?: AiCouncilSession, error?: string }> {
+  if (!id || !canCallLocalDesktopEndpoints())
+    return { ok: false, error: 'Local desktop agent unavailable.' }
+  try {
+    const res = await fetch(`/__desktop/ai/council/${encodeURIComponent(id)}/reply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify(input),
+    })
+    const body = await res.json().catch(() => null) as { ok?: boolean, session?: AiCouncilSession, error?: string } | null
+    if (!res.ok || !body?.ok || !body.session)
+      return { ok: false, error: body?.error || `HTTP ${res.status}` }
+    return { ok: true, session: body.session }
+  }
+  catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not submit council reply.' }
+  }
+}
+
+export async function cancelAiCouncilSession(id: string): Promise<AiCouncilSession | null> {
+  if (!id || !canCallLocalDesktopEndpoints())
+    return null
+  try {
+    const res = await fetch(`/__desktop/ai/council/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    })
+    const body = await res.json().catch(() => null) as { ok?: boolean, session?: AiCouncilSession } | null
+    return body?.ok && body.session ? body.session : null
+  }
+  catch {
+    return null
   }
 }
 

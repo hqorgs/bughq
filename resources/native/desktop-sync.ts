@@ -327,6 +327,7 @@ export async function saveDesktopDiscoverySettings(input: {
   scanRoots?: string[]
   refreshIntervalSec?: number
   resetRoots?: boolean
+  geminiApiKey?: string
 }): Promise<LocalDiscoverySnapshot> {
   if (typeof input.refreshIntervalSec === 'number')
     setRefreshIntervalSec(input.refreshIntervalSec)
