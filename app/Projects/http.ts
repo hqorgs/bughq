@@ -250,6 +250,7 @@ async function deleteProject(request: any): Promise<Response> {
   // longer exists must not stay live in the framework's token table.
   await revokeProjectTokens(projectId, PROJECT_SCOPES.read)
   await revokeProjectTokens(projectId, PROJECT_SCOPES.upload)
+  await revokeProjectTokens(projectId, PROJECT_SCOPES.report)
   await db.unsafe('DELETE FROM project_principals WHERE project_id = $1', [projectId])
   await db.unsafe('DELETE FROM error_events WHERE project_id = $1', [projectId])
   await db.unsafe('DELETE FROM autofix_runs WHERE project_id = $1', [projectId])

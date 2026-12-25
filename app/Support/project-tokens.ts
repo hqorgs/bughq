@@ -2,7 +2,7 @@ import { createToken, findToken, revokeTokenById, tokens } from '@stacksjs/auth'
 import { db } from '@stacksjs/database'
 
 /**
- * Tokens that act for a project: its read keys and its upload tokens.
+ * Tokens that act for a project: its read keys, upload tokens and browser keys.
  *
  * They are Stacks personal access tokens owned by the project's principal
  * (app/Models/ProjectPrincipal.ts) instead of by a user. Everything about the
@@ -26,6 +26,12 @@ export const PROJECT_SCOPES = {
   read: 'project:read',
   /** Upload this project's debug files: what an upload token carries. */
   upload: 'project:upload',
+  /**
+   * Send this project error reports, and nothing else: what a browser key
+   * carries. The one project token that is not a secret, since every page of
+   * the site shows it (app/Errors/ingest.ts).
+   */
+  report: 'project:report',
 } as const
 
 export type ProjectScope = typeof PROJECT_SCOPES[keyof typeof PROJECT_SCOPES]

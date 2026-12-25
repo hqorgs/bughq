@@ -32,6 +32,20 @@ bughq.init({
 })
 ```
 
+## A key of its own for the browser
+
+A project's ingest key is safe to ship in a page. If the same project also reports from a server, give the pages a browser key instead. It can only send error reports, it has its own rate limit, so nobody who copies it from a page can use up the server's, and you can revoke it without changing the server.
+
+Create one on the machine that runs BugHQ:
+
+```bash
+./buddy project:token your-project-id --scope browser --name "Website"
+```
+
+To replace it, create another, then run the command with `--list` to see the ids and `--revoke <id>` to end the old one.
+
+Use it as `key`. `POST /api/errors` and `POST /api/errors/batch` accept it; no other endpoint does.
+
 ## Manual capture
 
 ```ts

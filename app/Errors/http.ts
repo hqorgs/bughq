@@ -8,6 +8,7 @@
  */
 
 import { currentUser, projectReadAccess, projectTriageAccess } from '../Support/access'
+import { PROJECT_SCOPES, projectForToken } from '../Support/project-tokens'
 import { db } from '@stacksjs/database'
 import { sameOrigin } from '../Support/origin'
 import { USAGE_HEADER } from '@stacksjs/hq/meter'
@@ -18,7 +19,7 @@ import { dispatchAlerts } from '../Errors/alerts'
 import { evaluateAndDispatchAlertRules } from '../Errors/alert-rules'
 import { categorize, culprit, fingerprint, fingerprintFromParts, issueTitle, randomId } from '../Errors/fingerprint'
 import { applyServerPiiRules, checkSpikeProtection, evaluateFingerprintRules, evaluateInboundFilter, parseProjectIngestRules } from '../Errors/inbound-filters'
-import { authorizeIngest } from '../Errors/ingest'
+import { authorizeIngest, identifyReporter, reportQuotaKey } from '../Errors/ingest'
 import { allowAlert, rateLimit } from '../Errors/limits'
 import { isDesktopPlatform, isNativePlatform, nativeCulprit, nativeFingerprintParts, parseNativeException, renderNativeStack } from '../Errors/native'
 import { buildMetadata, clip, col255, headerIngestKey, MAX_MESSAGE, MAX_STACK, parseBatchEnvelope, parseIngestEnvelope } from '../Errors/payload'
@@ -137,6 +138,15 @@ async function lookupIngestProject(requestedProject: string | null, providedKey:
     ))?.[0] ?? null
   }
   return null
+}
+
+/** A report's project, by its ingest key or a browser key (app/Errors/ingest.ts). */
+function reporterOf(requestedProject: string | null, providedKey: string | null) {
+  return identifyReporter<Record<string, any> & { id: string, ingest_key: string | null, is_active: boolean | null }>(requestedProject, providedKey, {
+    byId: id => lookupIngestProject(id, null),
+    byKey: key => lookupIngestProject(null, key),
+    byBrowserKey: async key => (await projectForToken(key, PROJECT_SCOPES.report))?.projectId ?? null,
+  })
 }
 
 interface BatchMeta {
@@ -438,13 +448,13 @@ async function errorIngest(request: any): Promise<Response> {
     return json({ error: 'rate limited' }, 429, { 'Retry-After': String(ipLimit.retryAfter) })
 
   const { providedKey, requestedProject } = parsed.value
-  const project = await lookupIngestProject(requestedProject, providedKey)
-  const auth = authorizeIngest(project, providedKey)
-  if (!auth.ok)
-    return json({ error: auth.error }, auth.status)
+  const reporter = await reporterOf(requestedProject, providedKey)
+  if (!reporter.ok)
+    return json({ error: reporter.error }, reporter.status)
 
+  const { project } = reporter
   const projectId = String(project.id)
-  const projLimit = await rateLimit(`proj:${projectId}`, PROJECT_LIMIT, RATE_WINDOW_MS)
+  const projLimit = await rateLimit(reportQuotaKey(projectId, reporter.credential), PROJECT_LIMIT, RATE_WINDOW_MS)
   if (!projLimit.ok)
     return json({ error: 'rate limited' }, 429, { 'Retry-After': String(projLimit.retryAfter) })
 
@@ -478,13 +488,13 @@ async function errorBatchIngest(request: any): Promise<Response> {
     return json({ error: 'rate limited' }, 429, { 'Retry-After': String(ipLimit.retryAfter) })
 
   const { providedKey, requestedProject, events } = parsed.value
-  const project = await lookupIngestProject(requestedProject, providedKey)
-  const auth = authorizeIngest(project, providedKey)
-  if (!auth.ok)
-    return json({ error: auth.error }, auth.status)
+  const reporter = await reporterOf(requestedProject, providedKey)
+  if (!reporter.ok)
+    return json({ error: reporter.error }, reporter.status)
 
+  const { project } = reporter
   const projectId = String(project.id)
-  const projLimit = await rateLimit(`proj:${projectId}`, PROJECT_LIMIT, RATE_WINDOW_MS)
+  const projLimit = await rateLimit(reportQuotaKey(projectId, reporter.credential), PROJECT_LIMIT, RATE_WINDOW_MS)
   if (!projLimit.ok)
     return json({ error: 'rate limited' }, 429, { 'Retry-After': String(projLimit.retryAfter) })
 
