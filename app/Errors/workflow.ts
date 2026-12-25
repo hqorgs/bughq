@@ -28,6 +28,12 @@ export interface OwnershipMatchContext {
 
 const VALID_PRIORITIES = new Set<IssuePriority>(['low', 'medium', 'high', 'critical'])
 
+const VALID_MATCHERS = new Set<OwnershipMatcherType>(['path', 'tag', 'url', 'type', 'module'])
+
+export function isOwnershipMatcher(value: unknown): value is OwnershipMatcherType {
+  return typeof value === 'string' && VALID_MATCHERS.has(value as OwnershipMatcherType)
+}
+
 export function isIssuePriority(value: unknown): value is IssuePriority {
   return typeof value === 'string' && VALID_PRIORITIES.has(value as IssuePriority)
 }
