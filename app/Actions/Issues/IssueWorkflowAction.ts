@@ -5,11 +5,12 @@ import { sameOrigin } from '../../Support/origin'
 import { randomId } from '../../Errors/fingerprint'
 import {
   computeTagDistributions,
-  isIssuePriority,
+  type IssuePriority,
   type OwnershipMatcherType,
   parseCodeowners,
   recordIssueActivity,
 } from '../../Errors/workflow'
+import { checkInput } from '../../Support/action-input'
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -32,7 +33,6 @@ async function issueForUser(request: any, issueId: string, requireWrite = false)
   return { issue, user }
 }
 
-const VALID_MATCHERS = new Set<OwnershipMatcherType>(['path', 'tag', 'url', 'type', 'module'])
 
 export type IssueWorkflowOperation =
   | 'issue.update'
@@ -73,11 +73,12 @@ export async function handleIssueWorkflow(request: any, op: IssueWorkflowOperati
       changes.assignee_email = email
     }
     if ('priority' in body) {
-      if (!isIssuePriority(body.priority))
-        return json({ error: 'invalid priority (low, medium, high, critical)' }, 400)
-      params.push(body.priority)
+      const checked = await checkInput<{ priority: IssuePriority }>({ priority: body.priority }, { priority: 'IssuePriority' })
+      if (!checked.ok)
+        return json({ error: checked.message }, 400)
+      params.push(checked.value.priority)
       sets.push(`priority = $${params.length}`)
-      changes.priority = body.priority
+      changes.priority = checked.value.priority
     }
     if ('resolved_in_release' in body) {
       const rel = body.resolved_in_release === null || String(body.resolved_in_release).trim() === ''
@@ -280,9 +281,13 @@ export async function handleIssueWorkflow(request: any, op: IssueWorkflowOperati
     if (!access.ok)
       return json({ error: access.error }, access.status)
     const body = request.jsonBody ?? {}
-    const matcherType = String(body.matcher_type ?? body.matcherType ?? 'path') as OwnershipMatcherType
-    if (!VALID_MATCHERS.has(matcherType))
-      return json({ error: 'invalid matcher_type' }, 400)
+    const matcher = await checkInput<{ matcher_type: OwnershipMatcherType }>(
+      { matcher_type: body.matcher_type ?? body.matcherType ?? 'path' },
+      { matcher_type: 'OwnershipMatcher' },
+    )
+    if (!matcher.ok)
+      return json({ error: matcher.message }, 400)
+    const matcherType = matcher.value.matcher_type
     const pattern = String(body.pattern ?? '').trim().slice(0, 255)
     const ownerEmail = String(body.owner_email ?? body.ownerEmail ?? '').trim().slice(0, 255)
     if (!pattern || !ownerEmail)

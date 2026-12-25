@@ -6,8 +6,9 @@ import { sameOrigin } from '../../Support/origin'
 import { randomId } from '../../Errors/fingerprint'
 import { isAlertTriggerType, validateAlertActionUrl } from '../../Errors/alert-rules'
 import { findSuspectCommitsForStack, type RegisteredCommit } from '../../Releases/registry'
-import { isTrackerProvider, parseTrackerWebhook, verifyTrackerWebhookSignature } from '../../Integrations/trackers'
+import { isTrackerProvider, parseTrackerWebhook, type TrackerProvider, verifyTrackerWebhookSignature } from '../../Integrations/trackers'
 import { recordIssueActivity } from '../../Errors/workflow'
+import { checkInput } from '../../Support/action-input'
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } })
@@ -290,8 +291,9 @@ export async function handlePlatform(request: any, op: PlatformOperation): Promi
     if (!issue)
       return json({ error: 'not found' }, 404)
     const body = request.jsonBody ?? {}
-    if (!isTrackerProvider(body.provider))
-      return json({ error: 'provider must be github, linear, or jira' }, 400)
+    const tracker = await checkInput<{ provider: TrackerProvider }>({ provider: body.provider }, { provider: 'TrackerProvider' })
+    if (!tracker.ok)
+      return json({ error: tracker.message }, 400)
     const externalId = String(body.external_id ?? body.externalId ?? '').trim().slice(0, 128)
     if (!externalId)
       return json({ error: 'external_id is required' }, 400)
@@ -300,7 +302,7 @@ export async function handlePlatform(request: any, op: PlatformOperation): Promi
     await db.unsafe(
       `INSERT INTO issue_external_links (id, issue_id, project_id, provider, external_id, external_key, external_url, status)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [id, issueId, String(issue.project_id), body.provider, externalId, body.external_key ?? null, body.external_url ?? null, String(body.status ?? 'open').slice(0, 32)],
+      [id, issueId, String(issue.project_id), tracker.value.provider, externalId, body.external_key ?? null, body.external_url ?? null, String(body.status ?? 'open').slice(0, 32)],
     )
     await recordIssueActivity({
       issueId,
@@ -308,7 +310,7 @@ export async function handlePlatform(request: any, op: PlatformOperation): Promi
       actorId: user?.id ? Number(user.id) : null,
       actorEmail: user?.email ?? null,
       type: 'linked_tracker',
-      data: { provider: body.provider, external_id: externalId, external_url: body.external_url ?? null },
+      data: { provider: tracker.value.provider, external_id: externalId, external_url: body.external_url ?? null },
     })
     return json({ ok: true, id }, 201)
   }
