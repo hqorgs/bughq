@@ -1801,7 +1801,7 @@ onMount(() => {
       <DesktopSidebarList testID="sidebar-navigation" class="overflow-visible flex-1">
         <DesktopNavItem :for="item in navigation()" :key="item.id" :item="item" :theme="theme()" @select="navigateTo(item.id)" />
       </DesktopSidebarList>
-      <DesktopSidebarFooter style="margin-right: -1px">
+      <DesktopSidebarFooter class="mr-[-1px]">
         <DesktopToolbarButton testID="nav-settings" size="large" title="Settings" symbol="line.3.horizontal.circle" class="text-[15px]" :style="theme().sidebarText" @click="openSettings(hasPendingUpdate() ? 'general' : 'interface')" />
         <Text :if="showShortcutHints()" testID="hint-settings" class="text-[11px]" :style="theme().secondary" :text="'⌘,'" />
         <View :if="hasPendingUpdate()" class="h-[6px] w-[6px] rounded-full" :style="{ backgroundColor: theme().accent }" />
