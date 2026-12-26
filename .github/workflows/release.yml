@@ -2,6 +2,9 @@ name: Release
 
 # Unified macOS desktop, iOS mobile, Pantry binary registry, TestFlight, and
 # GitHub Release pipeline powered by Pantry (pantry-pm/pantry/packages/action).
+#
+# The signing keys live encrypted in .env.production (scripts/release-keys.ts), and
+# DOTENV_PRIVATE_KEY_PRODUCTION opens it. Without all of them nothing is released.
 on:
   push:
     tags:
@@ -93,39 +96,29 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect macOS signing and registry capabilities
-        id: flags
-        env:
-          DEV_ID_CERT: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          APP_STORE_CERT: ${{ secrets.APPLE_APP_CERTIFICATE_BASE64 || secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          INSTALLER_CERT: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_BASE64 }}
-          MAC_PROFILE: ${{ secrets.APPLE_MACOS_PROVISIONING_PROFILE_BASE64 || secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
-          PANTRY_TOKEN: ${{ secrets.PANTRY_TOKEN }}
-        run: |
-          if [ -n "$DEV_ID_CERT" ]; then echo "has_dev_id=true" >> "$GITHUB_OUTPUT"; else echo "has_dev_id=false" >> "$GITHUB_OUTPUT"; fi
-          if [ -n "$APP_STORE_CERT" ] && [ -n "$INSTALLER_CERT" ] && [ -n "$MAC_PROFILE" ]; then echo "has_store_signing=true" >> "$GITHUB_OUTPUT"; else echo "has_store_signing=false" >> "$GITHUB_OUTPUT"; fi
-          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_PRIVATE_KEY" ]; then echo "has_asc=true" >> "$GITHUB_OUTPUT"; else echo "has_asc=false" >> "$GITHUB_OUTPUT"; fi
-          if [ -n "$PANTRY_TOKEN" ]; then echo "has_pantry_token=true" >> "$GITHUB_OUTPUT"; else echo "has_pantry_token=false" >> "$GITHUB_OUTPUT"; fi
-
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+
+      - name: Install Dependencies
+        run: bun install --frozen-lockfile
+
+      # A key that is missing stops the job, so nothing goes out unsigned.
+      - name: Read the signing keys from .env.production
+        id: keys
+        env:
+          DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
+        run: bun scripts/release-keys.ts macos
 
       - name: Setup Pantry and Developer ID signing
         id: pantry_dev
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
-          apple-signing: ${{ steps.flags.outputs.has_dev_id }}
-          apple-signing-application-certificate: ${{ secrets.DEVELOPER_ID_CERTIFICATE_BASE64 }}
-          apple-signing-certificate-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
+          apple-signing: 'true'
+          apple-signing-application-certificate: ${{ steps.keys.outputs.DEVELOPER_ID_CERTIFICATE_BASE64 }}
+          apple-signing-certificate-password: ${{ steps.keys.outputs.APPLE_CERTIFICATE_PASSWORD }}
 
       - name: Checkout slim zig-js (v0.2.5) for compact Craft AppKit host
         run: |
@@ -157,8 +150,8 @@ jobs:
         env:
           MACOS_APP_VERSION: ${{ needs.meta.outputs.version }}
           APPLE_BUILD_NUMBER: ${{ needs.meta.outputs.build_number }}
-          DESKTOP_DISTRIBUTION: ${{ steps.flags.outputs.has_dev_id == 'true' && 'developer-id' || 'development' }}
-          DESKTOP_SIGNING_IDENTITY: ${{ steps.pantry_dev.outputs.apple-signing-identity || '' }}
+          DESKTOP_DISTRIBUTION: developer-id
+          DESKTOP_SIGNING_IDENTITY: ${{ steps.pantry_dev.outputs.apple-signing-identity }}
           CRAFT_ZIG_JS_SOURCE: ${{ runner.temp }}/zig-js-slim
         run: bun scripts/build-desktop-home.ts
 
@@ -166,12 +159,10 @@ jobs:
         id: package_macos
         env:
           VERSION: ${{ needs.meta.outputs.version }}
-          SIGN_ID: ${{ steps.pantry_dev.outputs.apple-signing-identity || '' }}
-          HAS_DEV_ID: ${{ steps.flags.outputs.has_dev_id }}
-          HAS_ASC: ${{ steps.flags.outputs.has_asc }}
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
+          SIGN_ID: ${{ steps.pantry_dev.outputs.apple-signing-identity }}
+          ASC_KEY_ID: ${{ steps.keys.outputs.APP_STORE_CONNECT_API_KEY_ID }}
+          ASC_ISSUER_ID: ${{ steps.keys.outputs.APP_STORE_CONNECT_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ steps.keys.outputs.APP_STORE_CONNECT_PRIVATE_KEY }}
         run: |
           set -euo pipefail
           mkdir -p release-macos
@@ -185,15 +176,13 @@ jobs:
           dmg_out="release-macos/BugHQ-${VERSION}-darwin-${arch}.dmg"
 
           ditto -c -k --keepParent "$app_path" "$zip_out"
-          if [ "$HAS_DEV_ID" = "true" ] && [ "$HAS_ASC" = "true" ]; then
-            key_file="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
-            printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
-            chmod 600 "$key_file"
-            xcrun notarytool submit "$zip_out" --key "$key_file" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
-            xcrun stapler staple "$app_path"
-            rm -f "$zip_out"
-            ditto -c -k --keepParent "$app_path" "$zip_out"
-          fi
+          key_file="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$key_file"
+          chmod 600 "$key_file"
+          xcrun notarytool submit "$zip_out" --key "$key_file" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple "$app_path"
+          rm -f "$zip_out"
+          ditto -c -k --keepParent "$app_path" "$zip_out"
 
           staging="$RUNNER_TEMP/dmg-stage"
           rm -rf "$staging"
@@ -202,24 +191,20 @@ jobs:
           ln -s /Applications "$staging/Applications"
           dmg_mb=$(du -sm "$staging" | awk '{print $1 + 32}')
           hdiutil create -volname "BugHQ ${VERSION}" -srcfolder "$staging" -size "${dmg_mb}m" -ov -format UDZO "$dmg_out"
-          if [ "$HAS_DEV_ID" = "true" ] && [ -n "$SIGN_ID" ]; then
-            codesign --force --timestamp --sign "$SIGN_ID" "$dmg_out"
-          fi
-          if [ "$HAS_DEV_ID" = "true" ] && [ "$HAS_ASC" = "true" ]; then
-            xcrun notarytool submit "$dmg_out" --key "$key_file" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
-            xcrun stapler staple "$dmg_out"
-            rm -f "$key_file"
-          fi
+          codesign --force --timestamp --sign "$SIGN_ID" "$dmg_out"
+          xcrun notarytool submit "$dmg_out" --key "$key_file" --key-id "$ASC_KEY_ID" --issuer "$ASC_ISSUER_ID" --wait
+          xcrun stapler staple "$dmg_out"
+          rm -f "$key_file"
 
           echo "dmg=$dmg_out" >> "$GITHUB_OUTPUT"
           echo "zip=$zip_out" >> "$GITHUB_OUTPUT"
 
       - name: Publish signed macOS app to Pantry binary registry
-        if: steps.flags.outputs.has_dev_id == 'true' && steps.flags.outputs.has_asc == 'true' && steps.flags.outputs.has_pantry_token == 'true' && needs.meta.outputs.publish_pantry == 'true'
+        if: needs.meta.outputs.publish_pantry == 'true'
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
-          token: ${{ secrets.PANTRY_TOKEN }}
+          token: ${{ steps.keys.outputs.PANTRY_TOKEN }}
           release-pantry: 'true'
           release-pantry-domain: bughq.org
           release-pantry-artifact: ${{ steps.package_macos.outputs.dmg }}
@@ -228,19 +213,17 @@ jobs:
 
       - name: Setup Mac App Store signing via Pantry
         id: pantry_mas
-        if: steps.flags.outputs.has_store_signing == 'true'
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
           apple-signing: 'true'
-          apple-signing-application-certificate: ${{ secrets.APPLE_APP_CERTIFICATE_BASE64 || secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          apple-signing-installer-certificate: ${{ secrets.APPLE_INSTALLER_CERTIFICATE_BASE64 }}
-          apple-signing-certificate-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          apple-signing-provisioning-profile: ${{ secrets.APPLE_MACOS_PROVISIONING_PROFILE_BASE64 || secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+          apple-signing-application-certificate: ${{ steps.keys.outputs.APPLE_APP_CERTIFICATE_BASE64 }}
+          apple-signing-installer-certificate: ${{ steps.keys.outputs.APPLE_INSTALLER_CERTIFICATE_BASE64 }}
+          apple-signing-certificate-password: ${{ steps.keys.outputs.APPLE_CERTIFICATE_PASSWORD }}
+          apple-signing-provisioning-profile: ${{ steps.keys.outputs.APPLE_MACOS_PROVISIONING_PROFILE_BASE64 }}
 
       - name: Package Mac App Store .pkg
         id: mas_pkg
-        if: steps.flags.outputs.has_store_signing == 'true'
         env:
           DESKTOP_DISTRIBUTION: app-store
           VERSION: ${{ needs.meta.outputs.version }}
@@ -263,7 +246,7 @@ jobs:
           echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
 
       - name: Deliver macOS .pkg to App Store Connect & TestFlight via Pantry
-        if: steps.mas_pkg.outputs.pkg != '' && steps.flags.outputs.has_asc == 'true' && needs.meta.outputs.upload_stores == 'true'
+        if: needs.meta.outputs.upload_stores == 'true'
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
@@ -276,9 +259,9 @@ jobs:
           release-app-store-validate-only: 'false'
           release-app-store-testflight-group: Team
           release-app-store-whats-new: 'BugHQ ${{ needs.meta.outputs.version }} (build ${{ needs.meta.outputs.build_number }})'
-          release-app-store-api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          release-app-store-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          release-app-store-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
+          release-app-store-api-key-id: ${{ steps.keys.outputs.APP_STORE_CONNECT_API_KEY_ID }}
+          release-app-store-issuer-id: ${{ steps.keys.outputs.APP_STORE_CONNECT_ISSUER_ID }}
+          release-app-store-private-key: ${{ steps.keys.outputs.APP_STORE_CONNECT_PRIVATE_KEY }}
 
       - name: Stage macOS release artifacts
         uses: actions/upload-artifact@v4
@@ -298,36 +281,31 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Detect iOS signing capabilities
-        id: flags
-        env:
-          CERT: ${{ secrets.APPLE_IOS_CERTIFICATE_BASE64 || secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          PROFILE: ${{ secrets.APPLE_IOS_PROVISIONING_PROFILE_BASE64 }}
-          ASC_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
-        run: |
-          if [ -n "$CERT" ] && [ -n "$PROFILE" ]; then echo "has_signing=true" >> "$GITHUB_OUTPUT"; else echo "has_signing=false" >> "$GITHUB_OUTPUT"; fi
-          if [ -n "$ASC_KEY_ID" ] && [ -n "$ASC_ISSUER_ID" ] && [ -n "$ASC_PRIVATE_KEY" ]; then echo "has_asc=true" >> "$GITHUB_OUTPUT"; else echo "has_asc=false" >> "$GITHUB_OUTPUT"; fi
-
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
+
+      - name: Install Dependencies
+        run: bun install --frozen-lockfile
+
+      # A key that is missing stops the job, so nothing goes out unsigned.
+      - name: Read the signing keys from .env.production
+        id: keys
+        env:
+          DOTENV_PRIVATE_KEY_PRODUCTION: ${{ secrets.DOTENV_PRIVATE_KEY_PRODUCTION }}
+        run: bun scripts/release-keys.ts ios
 
       - name: Setup Pantry and iOS signing
         id: pantry
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
-          apple-signing: ${{ steps.flags.outputs.has_signing }}
-          apple-signing-application-certificate: ${{ secrets.APPLE_IOS_CERTIFICATE_BASE64 || secrets.APPLE_DISTRIBUTION_CERTIFICATE_BASE64 }}
-          apple-signing-certificate-password: ${{ secrets.APPLE_IOS_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
-          apple-signing-provisioning-profile: ${{ secrets.APPLE_IOS_PROVISIONING_PROFILE_BASE64 }}
+          apple-signing: 'true'
+          apple-signing-application-certificate: ${{ steps.keys.outputs.APPLE_IOS_CERTIFICATE_BASE64 }}
+          apple-signing-certificate-password: ${{ steps.keys.outputs.APPLE_IOS_CERTIFICATE_PASSWORD }}
+          apple-signing-provisioning-profile: ${{ steps.keys.outputs.APPLE_IOS_PROVISIONING_PROFILE_BASE64 }}
           apple-signing-install-profile: 'true'
-
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
 
       - name: Install XcodeGen via Pantry
         run: ./buddy setup:ios
@@ -340,9 +318,8 @@ jobs:
 
       - name: Archive and export signed iOS IPA
         id: archive
-        if: steps.flags.outputs.has_signing == 'true'
         env:
-          TEAM_ID: ${{ secrets.APPLE_TEAM_ID || '3JJRNQW6B7' }}
+          TEAM_ID: 3JJRNQW6B7
           SIGN_ID: ${{ steps.pantry.outputs.apple-signing-identity }}
           PROFILE_PATH: ${{ steps.pantry.outputs.apple-signing-provisioning-profile }}
           VERSION: ${{ needs.meta.outputs.version }}
@@ -404,7 +381,7 @@ jobs:
           echo "ipa=$dest" >> "$GITHUB_OUTPUT"
 
       - name: Deliver iOS IPA to App Store Connect & TestFlight via Pantry
-        if: steps.archive.outputs.ipa != '' && steps.flags.outputs.has_asc == 'true' && needs.meta.outputs.upload_stores == 'true'
+        if: needs.meta.outputs.upload_stores == 'true'
         uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
         with:
           install: 'false'
@@ -417,12 +394,11 @@ jobs:
           release-app-store-validate-only: 'false'
           release-app-store-testflight-group: Team
           release-app-store-whats-new: 'BugHQ ${{ needs.meta.outputs.version }} (build ${{ needs.meta.outputs.build_number }})'
-          release-app-store-api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          release-app-store-issuer-id: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          release-app-store-private-key: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY || secrets.APP_STORE_CONNECT_API_KEY }}
+          release-app-store-api-key-id: ${{ steps.keys.outputs.APP_STORE_CONNECT_API_KEY_ID }}
+          release-app-store-issuer-id: ${{ steps.keys.outputs.APP_STORE_CONNECT_ISSUER_ID }}
+          release-app-store-private-key: ${{ steps.keys.outputs.APP_STORE_CONNECT_PRIVATE_KEY }}
 
       - name: Stage iOS release artifacts
-        if: steps.archive.outputs.ipa != ''
         uses: actions/upload-artifact@v4
         with:
           name: release-ios
@@ -433,7 +409,6 @@ jobs:
   publish:
     name: Publish GitHub Release via Pantry
     needs: [meta, macos, ios]
-    if: always() && needs.meta.result == 'success' && (needs.macos.result == 'success' || needs.ios.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -450,14 +425,12 @@ jobs:
         with:
           name: release-macos
           path: release-artifacts
-        continue-on-error: true
 
       - name: Download iOS artifacts
         uses: actions/download-artifact@v4
         with:
           name: release-ios
           path: release-artifacts
-        continue-on-error: true
 
       - name: List staged release artifacts
         run: ls -la release-artifacts || true

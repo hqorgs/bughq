@@ -816,7 +816,21 @@ export const tsCloud: TsCloudConfig = {
 
 // Stacks cloud configuration (for existing Stacks cloud features)
 const config: CloudConfig = {
-  // Add Stacks-specific cloud config here if needed
+  // These sit in .env.production for the release workflow. No server signs an
+  // app, so the deploy leaves them out of the environment it writes there.
+  deployOnlyEnv: [
+    'DEVELOPER_ID_CERTIFICATE_BASE64',
+    'APPLE_APP_CERTIFICATE_BASE64',
+    'APPLE_INSTALLER_CERTIFICATE_BASE64',
+    'APPLE_CERTIFICATE_PASSWORD',
+    'APPLE_MACOS_PROVISIONING_PROFILE_BASE64',
+    'APPLE_IOS_CERTIFICATE_BASE64',
+    'APPLE_IOS_CERTIFICATE_PASSWORD',
+    'APPLE_IOS_PROVISIONING_PROFILE_BASE64',
+    'APP_STORE_CONNECT_API_KEY_ID',
+    'APP_STORE_CONNECT_ISSUER_ID',
+    'APP_STORE_CONNECT_PRIVATE_KEY',
+  ],
 }
 
 export default config
