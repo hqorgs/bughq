@@ -1,5 +1,196 @@
 # Stacks Changelog
 
+[Compare changes](https://github.com/hqorgs/bughq/compare/v1.0.0...v1.1.0)
+
+## ✨ Features
+
+- **validators**: run validators inside handle() with checkInput ([1af9556](https://github.com/hqorgs/bughq/commit/1af9556)) _(by glennmichael123)_
+- **validators**: add email, priority, tracker and matcher validators ([e5d200c](https://github.com/hqorgs/bughq/commit/e5d200c)) _(by glennmichael123)_
+- **ingest**: give a project a browser key of its own ([c15886d](https://github.com/hqorgs/bughq/commit/c15886d)) _(by Chris)_ ([hqorgs/mapshq#101](https://github.com/hqorgs/mapshq/issues/101))
+- **account**: pick a Rex theme for the web dashboard (#78) ([fceb927](https://github.com/hqorgs/bughq/commit/fceb927)) _(by Glenn Michael Torregosa)_ ([#77](https://github.com/hqorgs/bughq/issues/77), [#78](https://github.com/hqorgs/bughq/issues/78))
+- **desktop**: add 3-AI model pickers, council client APIs, and live team debate UI ([837308b](https://github.com/hqorgs/bughq/commit/837308b)) _(by Chris)_
+- **desktop**: add live 3-AI teamwork council engine for Gemini, Claude, and ChatGPT ([942d95a](https://github.com/hqorgs/bughq/commit/942d95a)) _(by Chris)_
+- **desktop**: polish Overview, Hotspots, and Quotas with KPI icon wells and richer controls ([9a68e30](https://github.com/hqorgs/bughq/commit/9a68e30)) _(by Chris)_
+- **desktop**: upgrade Observability with latency bars, status dots, and unified toasts ([2e7d2ba](https://github.com/hqorgs/bughq/commit/2e7d2ba)) _(by Chris)_
+- **desktop**: upgrade Issues list, filter pills, detail triage bar, and empty state ([87e8573](https://github.com/hqorgs/bughq/commit/87e8573)) _(by Chris)_
+- **desktop**: redesign Quotas page with usage KPIs, interactive filters, and masked DSN ([ea823d7](https://github.com/hqorgs/bughq/commit/ea823d7)) _(by Chris)_
+- **desktop**: redesign Hotspots page with KPI strip, aligned cards, and rich culprits ([036d8e5](https://github.com/hqorgs/bughq/commit/036d8e5)) _(by Chris)_
+- **desktop**: elevate Overview page layout, hierarchy, and quick triage ([dc4224f](https://github.com/hqorgs/bughq/commit/dc4224f)) _(by Chris)_
+- **desktop**: add Rex's interface settings and a movable toolbar ([fc7cc84](https://github.com/hqorgs/bughq/commit/fc7cc84)) _(by Chris)_
+- **desktop**: match Rex's look and density in the BugHQ colors ([f9af15a](https://github.com/hqorgs/bughq/commit/f9af15a)) _(by Chris)_
+- **account**: upload a profile photo (#73) ([89f0621](https://github.com/hqorgs/bughq/commit/89f0621)) _(by Glenn Michael Torregosa)_ ([#73](https://github.com/hqorgs/bughq/issues/73))
+- **issue**: redesign the issue page as design G (#72) ([95de329](https://github.com/hqorgs/bughq/commit/95de329)) _(by Glenn Michael Torregosa)_ ([#72](https://github.com/hqorgs/bughq/issues/72))
+- **dashboard**: app switcher dropdown in place of the native select (#70) ([f7036a3](https://github.com/hqorgs/bughq/commit/f7036a3)) _(by Glenn Michael Torregosa)_ ([#70](https://github.com/hqorgs/bughq/issues/70))
+- **dashboard**: needs-attention strip, trend cards and the site footer (#69) ([72a67e4](https://github.com/hqorgs/bughq/commit/72a67e4)) _(by Glenn Michael Torregosa)_ ([#69](https://github.com/hqorgs/bughq/issues/69))
+- **splash**: adopt shared stx NativeLaunchSplash transition ([feb8336](https://github.com/hqorgs/bughq/commit/feb8336)) _(by Chris)_
+- **splash**: match Polymarket left-to-right color gradient and faster sweep ([c52290f](https://github.com/hqorgs/bughq/commit/c52290f)) _(by Chris)_
+- **splash**: add Polymarket-style zoom-dissolve exit transition ([5e0b2ab](https://github.com/hqorgs/bughq/commit/5e0b2ab)) _(by Chris)_
+- **splash**: match Polymarket sliding-icon wipe choreography ([60a71a5](https://github.com/hqorgs/bughq/commit/60a71a5)) _(by Chris)_
+- **settings**: use real AppIcon in Workspaces header and widen theme swatches ([5d3ae9a](https://github.com/hqorgs/bughq/commit/5d3ae9a)) _(by Chris)_
+- **desktop**: redesign Overview, eliminate layout shifts, and upgrade launch splash ([2c828cc](https://github.com/hqorgs/bughq/commit/2c828cc)) _(by Chris Breuer)_
+- **ai**: add single-provider selector and multi-provider cross-check review flow ([84dd1fd](https://github.com/hqorgs/bughq/commit/84dd1fd)) _(by Chris Breuer)_
+- **branding**: refresh BugHQ app icon in Rex-inspired oxblood halftone style ([af5f05e](https://github.com/hqorgs/bughq/commit/af5f05e)) _(by Chris Breuer)_
+- **desktop**: redesign Observability page with honest empty states and balanced layout ([e6a411e](https://github.com/hqorgs/bughq/commit/e6a411e)) _(by Chris)_
+- **desktop**: switch BugHQ to crimson-red icons and simplify issue detail UI ([48e7e49](https://github.com/hqorgs/bughq/commit/48e7e49)) _(by Chris)_
+- **desktop**: upgrade BugHQ to ivory-gallery, Rex swatch Themes & Interface panes, and stx 0.2.1070 ([6cee126](https://github.com/hqorgs/bughq/commit/6cee126)) _(by Chris)_
+- **desktop**: render Rex sidebar icons as live inline SVGs ([63a1aa0](https://github.com/hqorgs/bughq/commit/63a1aa0)) _(by Chris)_
+- **desktop**: bump stx to 0.2.1067 and wire live sidebar icon mode picker ([5772a0e](https://github.com/hqorgs/bughq/commit/5772a0e)) _(by Chris)_
+- **issues**: filter the issues list by an event tag (#62) ([ffbef51](https://github.com/hqorgs/bughq/commit/ffbef51)) _(by Chris)_ ([#61](https://github.com/hqorgs/bughq/issues/61), [#62](https://github.com/hqorgs/bughq/issues/62))
+- **desktop**: tint sidebar icons to BugHQ terracotta theme and refine footer globe badge ([ffe6752](https://github.com/hqorgs/bughq/commit/ffe6752)) _(by Chris)_
+- **desktop**: use shared 41-theme Rex catalog with red-ish BugHQ defaults ([28dbcbf](https://github.com/hqorgs/bughq/commit/28dbcbf)) _(by Chris)_
+- add a branded intro on fresh app launches (#63) ([1f8ff79](https://github.com/hqorgs/bughq/commit/1f8ff79)) _(by Glenn Michael Torregosa)_ ([#63](https://github.com/hqorgs/bughq/issues/63))
+- **desktop**: bundle ten matching vector tiles for navigation and settings ([c18e0b7](https://github.com/hqorgs/bughq/commit/c18e0b7)) _(by Chris)_
+- **desktop**: carry workspace colors through issue details and fit narrow inspectors ([e7f359a](https://github.com/hqorgs/bughq/commit/e7f359a)) _(by Chris)_
+- **desktop**: share Rex window geometry across Overview, navigation and Settings ([f1ba2f8](https://github.com/hqorgs/bughq/commit/f1ba2f8)) _(by Chris)_
+- **desktop**: use Rex Display P3 palettes and remember each macOS appearance ([82d4b75](https://github.com/hqorgs/bughq/commit/82d4b75)) _(by Chris)_
+- **migrations**: define all tables via app/Models and enforce no-handrolled-migrations ([2661931](https://github.com/hqorgs/bughq/commit/2661931)) _(by Chris)_
+- offer the Stacks bundle check after Buddy approval ([34e4d26](https://github.com/hqorgs/bughq/commit/34e4d26)) _(by Chris)_
+- issue private bundle links to the connected account inbox ([70f6dfa](https://github.com/hqorgs/bughq/commit/70f6dfa)) _(by Chris)_
+- **pricing**: link to the Stacks monthly bundle ([acd2f9b](https://github.com/hqorgs/bughq/commit/acd2f9b)) _(by Chris)_
+- **marketing**: add dashboard previews to frontend, mobile and on-call ([fe6d2df](https://github.com/hqorgs/bughq/commit/fe6d2df)) _(by glennmichael123)_
+- **marketing**: add dashboard previews to use-cases, agencies and backend ([c60e8af](https://github.com/hqorgs/bughq/commit/c60e8af)) _(by glennmichael123)_
+- **marketing**: add dashboard previews to releases, self-host and stack-traces ([69a67f6](https://github.com/hqorgs/bughq/commit/69a67f6)) _(by glennmichael123)_
+- **marketing**: add dashboard previews to alerts, capture and grouping ([f38c864](https://github.com/hqorgs/bughq/commit/f38c864)) _(by glennmichael123)_
+- **marketing**: add dashboard previews to honeybadger, raygun, rollbar and sentry ([aab3683](https://github.com/hqorgs/bughq/commit/aab3683)) _(by glennmichael123)_
+- **marketing**: add dashboard previews to compare, airbrake, bugsnag, datadog and glitchtip ([870cf3c](https://github.com/hqorgs/bughq/commit/870cf3c)) _(by glennmichael123)_
+- **marketing**: showcase the dashboard on core pages ([6147df5](https://github.com/hqorgs/bughq/commit/6147df5)) _(by glennmichael123)_
+
+## 🐛 Bug Fixes
+
+- **release**: build iOS with an Xcode that Apple accepts ([2edb116](https://github.com/hqorgs/bughq/commit/2edb116)) _(by Chris)_
+- **release**: read the signing keys from .env.production ([261acd9](https://github.com/hqorgs/bughq/commit/261acd9)) _(by Chris)_
+- **desktop**: run the apps on the single home binary ([feb1713](https://github.com/hqorgs/bughq/commit/feb1713)) _(by Chris)_
+- **desktop**: build the Mac host from the engine's own source ([c0dc04f](https://github.com/hqorgs/bughq/commit/c0dc04f)) _(by Chris)_
+- **desktop**: set the sidebar footer's margin with a class ([635b700](https://github.com/hqorgs/bughq/commit/635b700)) _(by Chris)_
+- **desktop**: read git without taking the index lock ([d959211](https://github.com/hqorgs/bughq/commit/d959211)) _(by Chris)_
+- **desktop**: make the Settings window pass the stx typecheck and script rules ([d4a0a5d](https://github.com/hqorgs/bughq/commit/d4a0a5d)) _(by Chris)_
+- **desktop**: harden Settings rows and add event-stepper clipping guard ([be074ff](https://github.com/hqorgs/bughq/commit/be074ff)) _(by Chris)_
+- **desktop**: harden grids, drawers, and pills across dashboard pages ([1379d34](https://github.com/hqorgs/bughq/commit/1379d34)) _(by Chris)_
+- **desktop**: prevent overflow in BugAiAssist, BugStackTrace, and BugIssueMeta ([4efb43f](https://github.com/hqorgs/bughq/commit/4efb43f)) _(by Chris)_
+- **desktop**: eliminate Issue Detail header, triage bar, and toast clipping ([965ffee](https://github.com/hqorgs/bughq/commit/965ffee)) _(by Chris)_
+- **desktop**: keep the Issues list filled after a refresh ([4930aaf](https://github.com/hqorgs/bughq/commit/4930aaf)) _(by Chris)_
+- **desktop**: make the launch at login switch work ([20d4955](https://github.com/hqorgs/bughq/commit/20d4955)) _(by Chris)_
+- **deploy**: serve check expects the guest redirect on issue pages (#76) ([2934ff4](https://github.com/hqorgs/bughq/commit/2934ff4)) _(by Glenn Michael Torregosa)_ ([#76](https://github.com/hqorgs/bughq/issues/76), [#75](https://github.com/hqorgs/bughq/issues/75))
+- **auth**: redirect signed-in visitors off sign-in, guests off app pages (#75) ([c363273](https://github.com/hqorgs/bughq/commit/c363273)) _(by Glenn Michael Torregosa)_ ([#75](https://github.com/hqorgs/bughq/issues/75))
+- **projects**: space the Create app button off the platform select (#74) ([de6832e](https://github.com/hqorgs/bughq/commit/de6832e)) _(by Glenn Michael Torregosa)_ ([#74](https://github.com/hqorgs/bughq/issues/74))
+- **ci**: clear main's lint, typecheck, test and copy failures (#71) ([cd34127](https://github.com/hqorgs/bughq/commit/cd34127)) _(by Glenn Michael Torregosa)_ ([#71](https://github.com/hqorgs/bughq/issues/71))
+- **splash**: lock CoreText glyph kerning and add velvety Polymarket letter fade ([d94cfd5](https://github.com/hqorgs/bughq/commit/d94cfd5)) _(by Chris)_
+- **splash**: hide sweep and exit layers statically to prevent frame-0 triple-branch overlap ([0bd5250](https://github.com/hqorgs/bughq/commit/0bd5250)) _(by Chris)_
+- **splash**: render atomic Retina launch-lockup.png on frame 0 ([94ddb5b](https://github.com/hqorgs/bughq/commit/94ddb5b)) _(by Chris)_
+- **splash**: use non-overlapping flex-row lockup on frame 0 ([5c8394f](https://github.com/hqorgs/bughq/commit/5c8394f)) _(by Chris)_
+- **splash**: give launch stage and wordmark static widths for frame-0 paint ([2e907d2](https://github.com/hqorgs/bughq/commit/2e907d2)) _(by Chris)_
+- **splash**: render static BugHQ glyphs on frame 0 next to AppIcon ([f3670cf](https://github.com/hqorgs/bughq/commit/f3670cf)) _(by Chris)_
+- **splash**: eliminate pre-splash flash and lengthen exit zoom by ~20% ([9b95d9e](https://github.com/hqorgs/bughq/commit/9b95d9e)) _(by Chris)_
+- **splash**: center exit zoom symmetrically and darken into active theme bg ([4b0ee94](https://github.com/hqorgs/bughq/commit/4b0ee94)) _(by Chris)_
+- **sidebar**: match Rex liquid-glass pill and high-contrast mini-screen badges ([3c74e99](https://github.com/hqorgs/bughq/commit/3c74e99)) _(by Chris)_
+- **splash**: center Shot 1 AppIcon mathematically and animate 3-shot reveal smoothly ([3f36ad7](https://github.com/hqorgs/bughq/commit/3f36ad7)) _(by Chris Breuer)_
+- **desktop**: match Rex 22x18 beveled mini-screen sidebar icons ([055049b](https://github.com/hqorgs/bughq/commit/055049b)) _(by Chris)_
+- **desktop**: calm button hierarchy, abbreviate stack paths, and mute zero states ([531c978](https://github.com/hqorgs/bughq/commit/531c978)) _(by Chris)_
+- drop the nested Stacks copies under @stacksjs/defaults (#67) ([af2e3c0](https://github.com/hqorgs/bughq/commit/af2e3c0)) _(by Glenn Michael Torregosa)_ ([#67](https://github.com/hqorgs/bughq/issues/67), [stacksjs/hq.training#491](https://github.com/stacksjs/hq.training/issues/491))
+- run hosted Autofix on a dedicated worker with a scoped upstream (#54) ([063f979](https://github.com/hqorgs/bughq/commit/063f979)) _(by Glenn Michael Torregosa)_ ([#54](https://github.com/hqorgs/bughq/issues/54))
+- match the lockfile to the stx version package.json asks for (#66) ([66bd2ce](https://github.com/hqorgs/bughq/commit/66bd2ce)) _(by Glenn Michael Torregosa)_ ([#66](https://github.com/hqorgs/bughq/issues/66))
+- **desktop**: add accessibility labels to icon-only buttons ([1e6cd29](https://github.com/hqorgs/bughq/commit/1e6cd29)) _(by Chris)_
+- restore the four applied migrations blocking production verification (#64) ([4a1e9bc](https://github.com/hqorgs/bughq/commit/4a1e9bc)) _(by Glenn Michael Torregosa)_ ([#64](https://github.com/hqorgs/bughq/issues/64))
+- **desktop**: allow active row shadows to extend beyond both sidebar lists ([7276575](https://github.com/hqorgs/bughq/commit/7276575)) _(by Chris)_
+- **desktop**: let sidebar selections cast their shadows outside the navigation list ([c73138f](https://github.com/hqorgs/bughq/commit/c73138f)) _(by Chris)_
+- **desktop**: float the searchable project switcher above stable sidebar rows ([d65fad3](https://github.com/hqorgs/bughq/commit/d65fad3)) _(by Chris)_
+- **desktop**: match Rex pane and selection lighting in both appearances ([b00746d](https://github.com/hqorgs/bughq/commit/b00746d)) _(by Chris)_
+- **desktop**: draw the Rex pane outline outside the shared content bounds ([b639093](https://github.com/hqorgs/bughq/commit/b639093)) _(by Chris)_
+- **desktop**: match Rex window styling and keep issue actions visible at minimum width ([a43f517](https://github.com/hqorgs/bughq/commit/a43f517)) _(by Chris)_
+- **desktop**: preserve native traffic light spacing in the pinned Craft host ([6ba0bd4](https://github.com/hqorgs/bughq/commit/6ba0bd4)) _(by Chris)_
+- **ui**: show current triage controls and improve mobile docs and snippets ([06696c2](https://github.com/hqorgs/bughq/commit/06696c2)) _(by glennmichael123)_
+- **ci**: check browser readiness before scoring Lighthouse runs ([c59bf4f](https://github.com/hqorgs/bughq/commit/c59bf4f)) _(by glennmichael123)_
+- **ci**: run the BugHQ labeler on upstream pull requests ([f50a61c](https://github.com/hqorgs/bughq/commit/f50a61c)) _(by glennmichael123)_
+- **dashboard**: make issue actions accessible on desktop and mobile ([7552aaa](https://github.com/hqorgs/bughq/commit/7552aaa)) _(by glennmichael123)_
+- **marketing**: align navigation and social metadata with BugHQ ([6ab5994](https://github.com/hqorgs/bughq/commit/6ab5994)) _(by glennmichael123)_
+- **ui**: satisfy contrast on primary gradient and dark accent buttons ([54f757a](https://github.com/hqorgs/bughq/commit/54f757a)) _(by glennmichael123)_
+- **desktop**: polish quota ring, monitor cta, and button alignment ([211d21c](https://github.com/hqorgs/bughq/commit/211d21c)) _(by glennmichael123)_
+- **ui**: align BugHQ native Overview and all sidebar tiles strictly to Red horizon palette ([2c492e3](https://github.com/hqorgs/bughq/commit/2c492e3)) _(by Chris Breuer)_
+- restore BugHQ issue details for signed-in users (#53) ([6bb04bd](https://github.com/hqorgs/bughq/commit/6bb04bd)) _(by Glenn Michael Torregosa)_ ([#53](https://github.com/hqorgs/bughq/issues/53))
+
+## ⚡ Performance Improvements
+
+- **desktop**: vectorize sparklines, window issue list, fix Quotas endpoint, and polish Main.stx ([80864f7](https://github.com/hqorgs/bughq/commit/80864f7)) _(by Chris)_
+- **desktop**: eliminate BugStackTrace/BugAiAssist/BugIssueMeta flashes, NSView bloat, and path gaps ([6d1bf89](https://github.com/hqorgs/bughq/commit/6d1bf89)) _(by Chris)_
+- **desktop**: memoize stack/context parsing, fold recursive frames, and add snippet cache peek ([d072d4c](https://github.com/hqorgs/bughq/commit/d072d4c)) _(by Chris)_
+- **desktop**: accelerate local project discovery 11x and cache git branch lookups ([741774e](https://github.com/hqorgs/bughq/commit/741774e)) _(by Chris)_
+- **desktop**: lazy-mount Settings visuals, vectorize theme swatches, and align UI with Rex ([3ad68e0](https://github.com/hqorgs/bughq/commit/3ad68e0)) _(by Chris)_
+- **desktop**: cache local capabilities across windows for instant Settings hydration ([d306b40](https://github.com/hqorgs/bughq/commit/d306b40)) _(by Chris)_
+- **desktop**: add chrome health dot, batch window sync, and polish Settings ([a620f91](https://github.com/hqorgs/bughq/commit/a620f91)) _(by Chris)_
+- **desktop**: polish Observability, Settings, and component responsiveness ([f9b3daf](https://github.com/hqorgs/bughq/commit/f9b3daf)) _(by Chris)_
+- **desktop**: eliminate page rebuilds, idle pointermove IPC, and reactive churn ([a128289](https://github.com/hqorgs/bughq/commit/a128289)) _(by Chris)_
+- **desktop**: add stale-while-revalidate caches, request deduping, and masked DSN helper ([6269854](https://github.com/hqorgs/bughq/commit/6269854)) _(by Chris)_
+- **desktop**: cache local source snippets, git metadata, and agent roots ([6cf693d](https://github.com/hqorgs/bughq/commit/6cf693d)) _(by Chris)_
+- **desktop**: memoize theme surfaces, icon styles, and parsed search queries ([c718876](https://github.com/hqorgs/bughq/commit/c718876)) _(by Chris)_
+- **desktop**: add persistent scan cache, git file context, and AI terminal launch ([2e1ab7f](https://github.com/hqorgs/bughq/commit/2e1ab7f)) _(by Chris)_
+
+## ♻️ Code Refactoring
+
+- **desktop**: use the shared stx shell for the sidebar and toolbar ([cb51873](https://github.com/hqorgs/bughq/commit/cb51873)) _(by Chris)_
+- **routes**: move InfraHQ deploy handlers into actions ([96a7ba3](https://github.com/hqorgs/bughq/commit/96a7ba3)) _(by glennmichael123)_
+- **routes**: move HQ provisioning handlers into actions ([c01c14f](https://github.com/hqorgs/bughq/commit/c01c14f)) _(by glennmichael123)_
+- **actions**: check reset email, priority, matcher and tracker ([8d6bfac](https://github.com/hqorgs/bughq/commit/8d6bfac)) _(by glennmichael123)_
+- **desktop**: use the shared STX layout and pane theme across screens ([86d755b](https://github.com/hqorgs/bughq/commit/86d755b)) _(by Chris)_
+
+## 💄 Styles
+
+- **desktop**: align BugAiAssist, BugStackTrace, and BugIssueMeta with borderless Rex UI ([7ce79f4](https://github.com/hqorgs/bughq/commit/7ce79f4)) _(by Chris)_
+- **desktop**: refresh sidebar SVGs with v4 Rex glass bevels ([8a21787](https://github.com/hqorgs/bughq/commit/8a21787)) _(by Chris)_
+- **ui**: drop the coloured side bars (#68) ([8a041e9](https://github.com/hqorgs/bughq/commit/8a041e9)) _(by Glenn Michael Torregosa)_ ([#68](https://github.com/hqorgs/bughq/issues/68))
+- **desktop**: adapt the vector tile rims to light and dark appearances ([ffdbb4f](https://github.com/hqorgs/bughq/commit/ffdbb4f)) _(by Chris)_
+
+## ✅ Tests
+
+- **release**: ignore the checkout's own env keys ([452dd0b](https://github.com/hqorgs/bughq/commit/452dd0b)) _(by Chris)_
+- **e2e**: match the Mac tests to the current app ([ac1e39b](https://github.com/hqorgs/bughq/commit/ac1e39b)) _(by Chris)_
+- **desktop**: find sidebar badges and counts by their row ([a77bb4f](https://github.com/hqorgs/bughq/commit/a77bb4f)) _(by Chris)_
+- **desktop**: add unit and regression coverage for 3-AI teamwork council ([f94650f](https://github.com/hqorgs/bughq/commit/f94650f)) _(by Chris)_
+- **desktop**: add regression guards for Rex Settings layout and lazy swatch rendering ([fe754b2](https://github.com/hqorgs/bughq/commit/fe754b2)) _(by Chris)_
+- **desktop**: add regression coverage for formatting, caching, and UI rules ([94140a7](https://github.com/hqorgs/bughq/commit/94140a7)) _(by Chris)_
+- **desktop**: verify native shortcuts and narrow issue controls ([75b3edc](https://github.com/hqorgs/bughq/commit/75b3edc)) _(by Chris)_
+- **desktop**: verify shared pane geometry, shortcut visibility and live theme updates ([d5a2c7c](https://github.com/hqorgs/bughq/commit/d5a2c7c)) _(by Chris)_
+- exercise name recovery independently of Bun source map output ([f55ed13](https://github.com/hqorgs/bughq/commit/f55ed13)) _(by Chris)_
+
+## 👷 Build System
+
+- **desktop**: use the released Craft 0.0.599 focus behavior ([f19b7c1](https://github.com/hqorgs/bughq/commit/f19b7c1)) _(by Chris)_
+- **desktop**: use the published STX 0.2.1057 packages without patches or overrides ([43c1a2d](https://github.com/hqorgs/bughq/commit/43c1a2d)) _(by Chris)_
+- **native**: replace the Craft patch with craft-native 0.0.598 ([e00e269](https://github.com/hqorgs/bughq/commit/e00e269)) _(by Chris)_
+- **native**: resolve the STX compiler and Craft builders through public package exports ([0484d70](https://github.com/hqorgs/bughq/commit/0484d70)) _(by Chris)_
+- update the Stacks framework to 0.75.883 ([facf217](https://github.com/hqorgs/bughq/commit/facf217)) _(by Chris)_
+- **desktop**: pin upstream STX window components and Craft blend modes ([6c0594d](https://github.com/hqorgs/bughq/commit/6c0594d)) _(by Chris)_
+- **desktop**: pin the upstream STX and Craft shadow implementations ([a1ab549](https://github.com/hqorgs/bughq/commit/a1ab549)) _(by Chris)_
+- **desktop**: pin modifier-aware STX and Craft and resolve the host from BugHQ ([29e67d3](https://github.com/hqorgs/bughq/commit/29e67d3)) _(by Chris)_
+
+## 💚 Continuous Integration
+
+- **release**: package macOS DMG and Pantry releases with Craft AppKit and Home runtime ([b74c10a](https://github.com/hqorgs/bughq/commit/b74c10a)) _(by Chris)_
+
+## 🔧 Chores
+
+- **release**: add the encrypted Apple signing keys ([4b0514f](https://github.com/hqorgs/bughq/commit/4b0514f)) _(by Chris)_
+- **deps**: bump craft-native to 0.0.610 ([76e1be1](https://github.com/hqorgs/bughq/commit/76e1be1)) _(by Chris)_
+- **deps**: bump stx packages to 0.2.1084 ([a13285d](https://github.com/hqorgs/bughq/commit/a13285d)) _(by Chris)_
+- **deps**: move the framework to 0.76.10 ([ec67489](https://github.com/hqorgs/bughq/commit/ec67489)) _(by glennmichael123)_
+- **splash**: halve icon hold before exit zoom-dissolve ([551f2fb](https://github.com/hqorgs/bughq/commit/551f2fb)) _(by Chris)_
+- **deps**: bump stx packages to 0.2.1073 ([a4873d3](https://github.com/hqorgs/bughq/commit/a4873d3)) _(by Chris)_
+- **deps**: bump stx packages to 0.2.1071 for theme-matched Settings pill ([f3be1af](https://github.com/hqorgs/bughq/commit/f3be1af)) _(by Chris Breuer)_
+- wip ([293d681](https://github.com/hqorgs/bughq/commit/293d681)) _(by Chris)_
+
+## 🎉 Miscellaneous
+
+- Merge pull request #60 from hqorgs/fix/responsive-docs-marketing ([f450fab](https://github.com/hqorgs/bughq/commit/f450fab)) _(by Glenn Michael Torregosa)_ ([#60](https://github.com/hqorgs/bughq/issues/60))
+- Merge pull request #59 from hqorgs/fix/upstream-pr-labeler ([0296988](https://github.com/hqorgs/bughq/commit/0296988)) _(by Glenn Michael Torregosa)_ ([#59](https://github.com/hqorgs/bughq/issues/59))
+- Merge pull request #58 from hqorgs/fix/issue-action-toolbar ([c39e425](https://github.com/hqorgs/bughq/commit/c39e425)) _(by Glenn Michael Torregosa)_ ([#58](https://github.com/hqorgs/bughq/issues/58))
+- Merge pull request #57 from hqorgs/design/branded-docs ([946e2d3](https://github.com/hqorgs/bughq/commit/946e2d3)) _(by Glenn Michael Torregosa)_ ([#57](https://github.com/hqorgs/bughq/issues/57))
+
+## Contributors
+
+- _Chris_
+- _Chris Breuer_
+- _Glenn Michael Torregosa_
+- _glennmichael123_
+
 ## v0.1.0
 
 ## v0.70.53

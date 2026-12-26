@@ -1,9 +1,9 @@
 {
   "name": "bughq",
   "type": "module",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "BugHQ \u2014 error tracking and AI-assisted triage built with Stacks",
+  "description": "BugHQ — error tracking and AI-assisted triage built with Stacks",
   "author": "Chris Breuer <chris@stacksjs.com>",
   "contributors": [
     "Chris Breuer <chris@stacksjs.com>"
