@@ -37,6 +37,10 @@ const autofixEnabled = env.APP_ENV === 'production'
   && !!process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN
   && !!process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY
 
+// Outside the releases a deploy replaces. The Mac app's updates are published here,
+// under storage/app/desktop-updates.
+const storageRoot = '/var/lib/bughq'
+
 // ts-cloud configuration for deployment
 export const tsCloud: TsCloudConfig = {
   /**
@@ -777,6 +781,7 @@ export const tsCloud: TsCloudConfig = {
       env: {
         APP_URL: 'https://bughq.org',
         API_URL: 'http://127.0.0.1:3023',
+        STORAGE_ROOT: storageRoot,
         ...productionSmtpEnv,
       },
     },
@@ -797,6 +802,7 @@ export const tsCloud: TsCloudConfig = {
       ] : [],
       env: {
         HOST: '127.0.0.1',
+        STORAGE_ROOT: storageRoot,
         BUGHQ_AUTOFIX_ENABLED: String(autofixEnabled),
         BUGHQ_AUTOFIX_GITHUB_TOKEN: autofixEnabled ? process.env.BUGHQ_AUTOFIX_GITHUB_TOKEN! : '',
         BUGHQ_AUTOFIX_OPENAI_API_KEY: autofixEnabled ? process.env.BUGHQ_AUTOFIX_OPENAI_API_KEY! : '',
