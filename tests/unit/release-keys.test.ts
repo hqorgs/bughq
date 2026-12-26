@@ -14,7 +14,12 @@ const ALL = [...new Set([...RELEASE_KEYS.macos, ...RELEASE_KEYS.ios])]
 const dir = mkdtempSync(join(tmpdir(), 'bughq-keys-'))
 let privateKey = ''
 
+// A checkout's own .env holds keys, and setEnv would use them instead of making new ones.
+const ownKeys = Object.entries(process.env).filter(([name]) => name.startsWith('DOTENV_'))
+
 beforeAll(() => {
+  for (const [name] of ownKeys)
+    delete process.env[name]
   writeFileSync(join(dir, '.env.production'), '')
   const values: Record<string, string> = { APP_KEY: 'not for the release' }
   for (const name of ALL)
@@ -24,7 +29,10 @@ beforeAll(() => {
   privateKey = readFileSync(join(dir, '.env.keys'), 'utf8').match(/^DOTENV_PRIVATE_KEY_PRODUCTION="?([^"\n]+)/m)![1]!
   rmSync(join(dir, '.env.keys'))
 })
-afterAll(() => rmSync(dir, { recursive: true, force: true }))
+afterAll(() => {
+  Object.assign(process.env, Object.fromEntries(ownKeys))
+  rmSync(dir, { recursive: true, force: true })
+})
 
 function run(platform: string, key?: string) {
   const output = join(dir, 'output')
