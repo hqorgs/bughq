@@ -2,7 +2,7 @@
 /**
  * Build BugHQ.app for macOS using:
  *   1. Craft pure native AppKit host (`craft-runtime`, ZERO WebView / WebKit)
- *   2. Home standalone runtime (`home-app` v0.3.6 from `~/Code/Home/lang`, 5.27 MB, ZERO Bun)
+ *   2. Home runtime (the single `home` binary from `home-lang/home`, ZERO Bun)
  *   3. Zstd-compressed sibling agent bundle (`Contents/Resources/launcher.bundle.js.zst`)
  *   4. Optimized Retina `AppIcon.icns`
  *
@@ -52,8 +52,8 @@ import {
   compileThinMacosLauncher,
   compressHomeAppBundleZstd,
   ensurePackagedApiUrl,
-  HOME_APP_VERSION,
-  resolveHomeAppRuntime,
+  HOME_VERSION,
+  resolveHomeRuntime,
 } from './home-app-bundle'
 import { resolveSlimZigJs } from './slim-zig-js'
 
@@ -103,7 +103,7 @@ function assertNoWebKitOrBun(appPath: string, executableName: string): void {
   const agentBin = join(appPath, 'Contents/MacOS', executableName)
   const hostBin = join(appPath, 'Contents/MacOS/craft-runtime')
   if (looksLikeBunExecutable(agentBin))
-    throw new Error(`${agentBin} embeds the Bun runtime; expected slim home-app binary.`)
+    throw new Error(`${agentBin} embeds the Bun runtime; expected the home binary.`)
   if (existsSync(hostBin) && looksLikeBunExecutable(hostBin))
     throw new Error(`${hostBin} embeds the Bun runtime; expected pure Craft AppKit host.`)
 
@@ -197,21 +197,21 @@ async function main(): Promise<void> {
     console.log(`[home-desktop] Reusing cached Craft AppKit host (${formatMB(statSync(hostBinary).size)})`)
   }
 
-  // 3. Resolve slim `home-app` v0.3.6 runtime (5.27 MB, ZERO Bun) or fall back to
+  // 3. Resolve the `home` runtime (ZERO Bun) or fall back to
   //    a ~33 KB native Mach-O thin launcher during local development builds.
   const target = process.arch === 'arm64' ? 'darwin-arm64' : 'darwin-arm64'
-  let launcherRuntime: 'home-app' | 'thin-bun' = 'home-app'
+  let launcherRuntime: 'home' | 'thin-bun' = 'home'
   let launcherBinary: string
   try {
-    launcherBinary = await resolveHomeAppRuntime(target, { root })
-    console.log(`[home-desktop] Using Home runtime v${HOME_APP_VERSION}: ${basename(launcherBinary)} (${formatMB(statSync(launcherBinary).size)})`)
+    launcherBinary = await resolveHomeRuntime(target, { root })
+    console.log(`[home-desktop] Using Home runtime v${HOME_VERSION}: ${basename(launcherBinary)} (${formatMB(statSync(launcherBinary).size)})`)
   }
   catch (err) {
     if (distribution === 'developer-id' && process.env.BUGHQ_DESKTOP_ALLOW_THIN_LAUNCHER !== '1')
       throw err
     launcherRuntime = 'thin-bun'
     launcherBinary = compileThinMacosLauncher(join(work, 'bughq-thin-launcher'), join(work, 'launcher-src'), config.minimumSystemVersion)
-    console.log(`[home-desktop] home-app unavailable locally; compiled ~${formatKB(statSync(launcherBinary).size)} native Mach-O thin launcher.`)
+    console.log(`[home-desktop] home unavailable locally; compiled ~${formatKB(statSync(launcherBinary).size)} native Mach-O thin launcher.`)
   }
 
   // 4. Bundle NativeAgent.ts + desktop-build launcher
@@ -240,7 +240,7 @@ async function main(): Promise<void> {
   const virtualExe = join(output, `${config.appName}.app`, 'Contents', 'MacOS', config.executable)
   let bundleZst: Uint8Array | null = null
   let thinAgentJs: string | null = null
-  if (launcherRuntime === 'home-app') {
+  if (launcherRuntime === 'home') {
     const bundleJs = await bundleForHomeApp(agentHomeEntry, virtualExe, { root, minify: true })
     bundleZst = compressHomeAppBundleZstd(bundleJs)
     console.log(`[home-desktop] Bundled NativeAgent: ${formatKB(Buffer.byteLength(bundleJs))} JS -> ${formatKB(bundleZst.byteLength)} zstd`)
@@ -289,7 +289,7 @@ async function main(): Promise<void> {
     appRoutes: false,
   }
 
-  // 7. Assemble BugHQ.app using home-app as Contents/MacOS/BugHQ + Craft as craft-runtime
+  // 7. Assemble BugHQ.app using home as Contents/MacOS/BugHQ + Craft as craft-runtime
   const sandboxed = distribution === 'development' && process.env.DESKTOP_SANDBOX === '1'
   const assembled = assembleMacosApp({
     config: effectiveConfig,
@@ -307,7 +307,7 @@ async function main(): Promise<void> {
     rehearsal,
   })
 
-  // 8. Stage agent bundle (zstd for home-app or ESM agent.js for thin launcher)
+  // 8. Stage agent bundle (zstd for home or ESM agent.js for thin launcher)
   let stagedAgentPath: string
   if (bundleZst) {
     stagedAgentPath = join(assembled.appPath, 'Contents/Resources/launcher.bundle.js.zst')
@@ -367,7 +367,7 @@ async function main(): Promise<void> {
     url: null,
     agent: true,
     runtime: launcherRuntime,
-    ...(launcherRuntime === 'home-app' ? { homeAppVersion: HOME_APP_VERSION } : {}),
+    ...(launcherRuntime === 'home' ? { homeVersion: HOME_VERSION } : {}),
     webkit: false,
     assets: assembled.bundledAssets,
     host: {
@@ -400,7 +400,7 @@ async function main(): Promise<void> {
   })()
 
   console.log(`\n[home-desktop] Built ${assembled.appPath} (${formatMB(totalBytes)} total, ZERO Bun, ZERO WebKit):`)
-  console.log(`  Contents/MacOS/${config.executable}: ${formatMB(statSync(join(assembled.appPath, 'Contents/MacOS', config.executable)).size)} (${launcherRuntime === 'home-app' ? `home-app ${HOME_APP_VERSION}` : 'thin Mach-O launcher'})`)
+  console.log(`  Contents/MacOS/${config.executable}: ${formatMB(statSync(join(assembled.appPath, 'Contents/MacOS', config.executable)).size)} (${launcherRuntime === 'home' ? `home ${HOME_VERSION}` : 'thin Mach-O launcher'})`)
   console.log(`  Contents/MacOS/craft-runtime: ${formatMB(statSync(join(assembled.appPath, 'Contents/MacOS/craft-runtime')).size)} (Craft AppKit + zig-js)`)
   console.log(`  Contents/Resources/${basename(stagedAgentPath)}: ${formatKB(statSync(stagedAgentPath).size)}`)
   console.log(`  Contents/Resources/native-screen.js: ${formatMB(statSync(join(assembled.appPath, 'Contents/Resources/native-screen.js')).size)}`)

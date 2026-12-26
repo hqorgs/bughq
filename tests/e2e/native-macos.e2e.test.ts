@@ -114,7 +114,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     }
   }, 15_000)
 
-  it('produces a tiny pure-Craft + Home BugHQ.app bundle (< 15 MB, zero Bun, zero WebKit)', () => {
+  it('produces a compact pure-Craft + Home BugHQ.app bundle (< 30 MB, zero Bun, zero WebKit)', () => {
     expect(existsSync(E2E_APP_PATH)).toBe(true)
     const sidebar = join(E2E_APP_PATH, 'Contents/Resources/sidebar')
     const icons = ['overview', 'issues', 'hotspots', 'observability', 'quotas', 'workspaces', 'connect', 'discovery', 'editor-ai', 'general']
@@ -123,16 +123,17 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
     const agentMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/BugHQ')).size / (1024 * 1024)
     const hostMb = statSync(join(E2E_APP_PATH, 'Contents/MacOS/craft-runtime')).size / (1024 * 1024)
     const agentBundle = join(E2E_APP_PATH, 'Contents/Resources/launcher.bundle.js.zst')
-    expect(existsSync(agentBundle), 'built with the thin fallback launcher: get home-app, then rerun with BUGHQ_E2E_REBUILD=1').toBe(true)
+    expect(existsSync(agentBundle), 'built with the thin fallback launcher: get home, then rerun with BUGHQ_E2E_REBUILD=1').toBe(true)
     const bundleKb = statSync(agentBundle).size / 1024
 
-    expect(totalMb).toBeLessThan(15)
-    expect(agentMb).toBeLessThan(6.5)
+    // `home` is one binary for the runtime and the compiler, about 20 MB.
+    expect(totalMb).toBeLessThan(30)
+    expect(agentMb).toBeLessThan(22)
     expect(hostMb).toBeLessThan(6.5)
     expect(bundleKb).toBeLessThan(40)
   })
 
-  it('verifies home-app /native/session launch-token security, fast scan cache, git blame, and capabilities E2E', async () => {
+  it('verifies home /native/session launch-token security, fast scan cache, git blame, and capabilities E2E', async () => {
     const agent = await craft.probeAgent({ appPath: E2E_APP_PATH, timeout: 15_000 })
     try {
       // Unauthenticated requests must be rejected
@@ -267,7 +268,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
             '    at processTicksAndRejections (node:internal/process/task_queues:95:5)',
           ].join('\n'),
           metadata: {
-            tags: { runtime: 'home-app', region: 'us-west-2' },
+            tags: { runtime: 'home', region: 'us-west-2' },
             breadcrumbs: [
               { category: 'http', message: 'GET /api/projects/bughq/issues -> 200', level: 'info', timestamp: recentIso },
               { category: 'ui', message: 'Opened issue iss_range', level: 'info', timestamp: nowIso },
@@ -491,7 +492,7 @@ describe.skipIf(process.platform !== 'darwin')('BugHQ Native macOS E2E (Craft Ap
           await app.setAppearance('light')
           await app.waitForNode('workspace')
           await app.waitUntil(() => String(app.node('workspace')?.style?.backgroundColor).startsWith('color(display-p3 0.992 0.992 0.992'), 'light pane')
-          // 2. Overview hydrates live mock issues via the home-app local discovery + API
+          // 2. Overview hydrates live mock issues via the home local discovery + API
           await app.waitForText('BugHQ E2E')
           await app.waitForText('RangeError: Resource serialization exceeded the maximum depth')
 
