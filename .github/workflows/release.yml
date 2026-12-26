@@ -113,7 +113,7 @@ jobs:
 
       - name: Setup Pantry and Developer ID signing
         id: pantry_dev
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           apple-signing: 'true'
@@ -201,7 +201,7 @@ jobs:
 
       - name: Publish signed macOS app to Pantry binary registry
         if: needs.meta.outputs.publish_pantry == 'true'
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           token: ${{ steps.keys.outputs.PANTRY_TOKEN }}
@@ -211,9 +211,27 @@ jobs:
           release-pantry-version: ${{ needs.meta.outputs.version }}
           release-pantry-platform: darwin-arm64
 
+      # The action can finish without publishing, so ask the registry itself.
+      - name: Check that the Pantry registry has this version
+        if: needs.meta.outputs.publish_pantry == 'true'
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          REGISTRY: https://registry.pantry.dev
+          ATTEMPTS: '6'
+        run: |
+          for attempt in $(seq "$ATTEMPTS"); do
+            [ "$attempt" = 1 ] || sleep 10
+            if curl -fsS --max-time 20 "$REGISTRY/binaries/bughq.org/metadata.json?attempt=$attempt" | jq -e --arg version "$VERSION" '.versions[$version].platforms["darwin-arm64"]' > /dev/null; then
+              echo "bughq.org@$VERSION is on the Pantry registry."
+              exit 0
+            fi
+          done
+          echo "::error::bughq.org@$VERSION is not on the Pantry registry."
+          exit 1
+
       - name: Setup Mac App Store signing via Pantry
         id: pantry_mas
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           apple-signing: 'true'
@@ -247,7 +265,7 @@ jobs:
 
       - name: Deliver macOS .pkg to App Store Connect & TestFlight via Pantry
         if: needs.meta.outputs.upload_stores == 'true'
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           release-app-store: 'true'
@@ -299,7 +317,7 @@ jobs:
 
       - name: Setup Pantry and iOS signing
         id: pantry
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           apple-signing: 'true'
@@ -383,7 +401,7 @@ jobs:
 
       - name: Deliver iOS IPA to App Store Connect & TestFlight via Pantry
         if: needs.meta.outputs.upload_stores == 'true'
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           release-app-store: 'true'
@@ -437,7 +455,7 @@ jobs:
         run: ls -la release-artifacts || true
 
       - name: Publish GitHub Release via Pantry
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@ef9d492ee366febb53b100ae6b69af84a805c7a0
         with:
           install: 'false'
           release: 'true'
