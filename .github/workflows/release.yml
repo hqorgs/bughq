@@ -274,7 +274,8 @@ jobs:
   ios:
     name: iOS Mobile (.ipa + TestFlight)
     needs: meta
-    runs-on: macos-15
+    # Apple refuses iOS uploads built with an older Xcode than 26.
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
