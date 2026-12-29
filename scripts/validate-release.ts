@@ -113,10 +113,14 @@ const pageFiles = isSsr
 
 const failures: string[] = []
 if (appName === 'bughq' && !isSsr) {
+  // The homepage's SDK examples render one element per line
+  // (resources/data/home.ts), so minification must keep every line and the
+  // leading spaces inside each one.
   const home = routeArtifact('/')?.html || ''
-  const example = home.match(/<pre\b[^>]*>[\s\S]*?<\/pre>/i)?.[0] || ''
-  if (example.split('\n').length < 5)
-    failures.push('/: the SDK example lost its multiline formatting')
+  const example = home.match(/<div class="term-body term-scroll"[^>]*>([\s\S]*?)<\/div>/)?.[1] || ''
+  const lines = example.match(/<span class="typed"/g)?.length ?? 0
+  if (lines < 5 || !/<span class="typed"[^>]*> {2}\S/.test(example))
+    failures.push('/: the SDK example lost its lines or their indentation')
 }
 if (pageFiles.length < contract.minPages)
   failures.push(`artifact contains ${pageFiles.length} pages; expected at least ${contract.minPages}`)

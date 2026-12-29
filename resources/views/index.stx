@@ -1,39 +1,36 @@
 <script server>
-// The real SDK snippet doubles as the hero visual. Legitimate product content,
-// not a div-based fake screenshot.
-const snippet = `import { bughq } from '@bughq/sdk'
-
-bughq.init({
-  key: 'bughq_your_project_key',
-  release: 'checkout@2.14.0',
-  environment: 'production',
+useSeoMeta({
+  title: "BugHQ - Error tracking for people who ship",
+  description: "Error tracking for people who ship. Capture, group, and triage production errors with automatic fingerprinting. Built on Stacks and Postgres.",
+  canonical: "https://bughq.org/",
 })
 
-// Capture uncaught errors.
-// Group repeats by fingerprint.`
+// Every animated line, tab, step and pillar is plain data in resources/data/home.ts,
+// highlighted on the server and timed on one clock. This page ships no client
+// script: tabs and steps are radios, Play/Pause is a checkbox, the FAQ is details.
+import {
+  breadcrumbs,
+  codeFrame,
+  faqs,
+  frameFn,
+  frameLoc,
+  heroEvents,
+  heroSnippetHtml,
+  integrationTabs,
+  issueCount,
+  issueStatus,
+  phoneAlert,
+  phoneAlertStyle,
+  phoneIssues,
+  pillars,
+  platforms,
+  streamStats,
+  workflowSteps,
+} from '../data/home'
 
-const featureCells = [
-  { slug: 'capture', cls: 'cell', title: 'Automatic capture', body: 'One init call captures every uncaught error with its stack, release, and environment.' },
-  { slug: 'grouping', cls: 'cell tint', title: 'Fingerprint grouping', body: 'Identical errors fold into one issue with a live count and an affected-user tally.' },
-  { slug: 'releases', cls: 'cell', title: 'Releases and environments', body: 'Tag every event with a release and environment so a regression names its own deploy.' },
-  { slug: 'stack-traces', cls: 'cell', title: 'Readable stack traces', body: 'Upload a source map and every frame resolves back to your original file and line.' },
-  { slug: 'alerts', cls: 'cell tint', title: 'Alerts and triage', body: 'Get told when an issue is new or spiking, and stay quiet for the known and handled.' },
-  { slug: 'self-host', cls: 'cell', title: 'Self-hosting', body: 'Open source, on your own Postgres. Sensitive stack data never leaves your servers.' },
-]
-
-const steps = [
-  { num: '01', verb: 'Install', body: 'Drop the SDK into your app. One init call wires up global capture across every runtime.' },
-  { num: '02', verb: 'Capture', body: 'Uncaught errors, stack traces, release, and environment are collected the moment they throw.' },
-  { num: '03', verb: 'Triage', body: 'Identical errors fold into one issue with a live count and affected-user tally, sorted by impact.' },
-]
-
-// Server-decided auth, the same boolean the marketing layout computes.
-//
-// A partial's scope does not reach across an @include, so relying on the
-// layout's `signedIn` meant this condition read an undefined name and was
-// always falsy: a signed-in visitor saw "Log in / Get started" here, never
-// "Dashboard". loghq hit this and each of its partials owns its own copy for
-// exactly this reason.
+// Server-decided auth, the same boolean the marketing layout computes. A
+// partial's scope does not reach across an @include, so this page owns its
+// own copy, as SiteNav and SiteFooter do.
 const signedIn = (() => {
   try {
     return !!(typeof requestContext !== 'undefined' && requestContext.cookie && requestContext.cookie('auth-token'))
@@ -42,112 +39,319 @@ const signedIn = (() => {
     return false
   }
 })()
-// Highlighted on the server (app/Support/highlight.ts), so the page ships no highlighter.
-const { highlightCode } = await import('../../app/Support/highlight')
-const snippetHtml = await highlightCode(snippet, 'typescript')
-</script>
-<script server>
-useSeoMeta({
-  title: "BugHQ - Error tracking for people who ship",
-  description: "Error tracking for people who ship. Capture, group, and triage production errors with automatic fingerprinting. Built on Stacks and Postgres.",
-  canonical: "https://bughq.org/",
-})
 </script>
 
 @extends('marketing')
 
 @section('content')
-    {{-- Bare main element, .shell on each section below: the SPA router keeps
-         this outer element across a fragment swap, so a class here would leak
-         into the next marketing page and nest .shell inside .shell (48px
-         narrower).
-
-         Prose, and an stx comment rather than an HTML one, because the server
-         counts main tags as plain strings when it extracts a fragment and does
-         not skip comments. Naming the tag here made the count 2-open-1-close,
-         and arriving at this page from another marketing page nested a main
-         inside the live one. Caught by tests/unit/view-comments.test.ts, which
-         exists for exactly this and found this instance on its first run. --}}
+    {{-- A bare outer element and no class on it: the SPA router keeps it
+         across a fragment swap, so a class there would leak into the next
+         marketing page. Prose, not the tag's name, for the reason
+         tests/unit/view-comments.test.ts gives. --}}
     <main>
+  @structuredData({
+    '@type': 'FAQPage',
+    mainEntity: faqs.map(item => ({ '@type': 'Question', name: item.q, acceptedAnswer: { '@type': 'Answer', text: item.a } })),
+  })
+  <div class="home-bento">
+    {{-- Band 1: the masthead. The checkbox comes first so the label in the
+        desktop pane can pause the desktop and phone panes in lockstep through
+        sibling selectors, with no script. --}}
+    <section class="home-hero" aria-labelledby="hero-heading">
+      <input type="checkbox" id="hero-pause" class="hero-pause-input" aria-label="Pause the demo animation">
 
-      <section class="hero shell">
-        <div>
-          <h1 class="hero-title">Error tracking for people who ship.</h1>
-          <p class="hero-sub">Capture every production error, fold the duplicates into one issue, and see what is actually breaking. Signal, not a wall of noise.</p>
-          <div class="hero-actions">
+      <div class="bento-pane hero-pitch">
+        <a class="hero-announcement" href="https://github.com/hqorgs/bughq" target="_blank" rel="noopener">
+          <i class="i-hugeicons-github" aria-hidden="true"></i>
+          Open source, MIT licensed
+        </a>
+        <div class="hero-pitch-main">
+          <img class="hero-mark" src="/brand-mark.svg" width="64" height="64" alt="">
+          <h1 id="hero-heading" class="home-title">Error tracking for people who ship.</h1>
+          <p class="hero-lead">Every production error, grouped into one issue, traced to your source, and closed by the release that fixes it.</p>
+          <div class="hero-ctas">
             @if (signedIn)
-              <StxLink class="btn primary" to="/dashboard">Go to dashboard</StxLink>
+              <StxLink class="cta-pill cta-pill--primary" to="/dashboard">
+                Go to dashboard
+                <span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span>
+              </StxLink>
             @else
-              <StxLink class="btn primary" to="/register">Get started</StxLink>
+              <StxLink class="cta-pill cta-pill--primary" to="/register">
+                Get started
+                <span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span>
+              </StxLink>
             @endif
-            <a class="btn ghost" href="https://github.com/hqorgs/bughq">View source</a>
+            <StxLink class="cta-pill cta-pill--ghost" to="/docs">Docs</StxLink>
+          </div>
+          <p class="hero-snippet"><code>{!! heroSnippetHtml !!}</code></p>
+          <div class="hero-platforms-wrap">
+            <p class="hero-platforms-label">Captures from</p>
+            <ul class="hero-platforms">
+              @foreach (platforms as platform)
+                <li title="{{ platform.label }}"><i class="{{ platform.icon }}" aria-hidden="true"></i><span class="home-sr">{{ platform.label }}</span></li>
+              @endforeach
+            </ul>
           </div>
         </div>
+      </div>
 
-        <div class="hero-code">
-          <div class="code-bar gap-[0.55rem] py-[0.8rem]">
-            <span class="dot" aria-hidden="true"></span>
-            <span class="chart-cap">app/error-boundary.ts</span>
+      <div class="bento-pane hero-backdrop hero-desktop-card">
+        <label for="hero-pause" class="hero-pause-btn">
+          <span class="when-playing"><i class="i-hugeicons-pause" aria-hidden="true"></i>Pause</span>
+          <span class="when-paused"><i class="i-hugeicons-play" aria-hidden="true"></i>Play</span>
+        </label>
+        <div class="hero-window term-surface">
+          <div class="hero-window-bar">
+            <img src="/brand-mark.svg" width="16" height="16" alt="">
+            <span class="hero-window-title">BugHQ</span>
+            <span>checkout, production</span>
+            <span class="hero-window-live"><span class="live-pulse" aria-hidden="true"></span>Live</span>
           </div>
-          <pre class="code-body"><code>{!! snippetHtml !!}</code></pre>
+          <div class="hero-window-grid">
+            <div class="hero-pane hero-pane--stream">
+              <div class="hero-pane-head"><span>Event stream</span><span>checkout, last 10 minutes</span></div>
+              <div class="term-body">
+                @foreach (heroEvents as line)
+                  <span class="{{ line.kind }} typed" style="{{ line.style }}">{!! line.html !!}</span>
+                @endforeach
+              </div>
+              <dl class="stream-stats">
+                @foreach (streamStats as stat)
+                  <div class="stream-stat">
+                    <dt class="stream-stat-label">{{ stat.label }}</dt>
+                    <dd class="state-stack stream-stat-value">
+                      @foreach (stat.states as st)
+                        <span class="state {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                      @endforeach
+                    </dd>
+                  </div>
+                @endforeach
+              </dl>
+            </div>
+            <div class="hero-pane-stack">
+              <div class="hero-pane">
+                <div class="hero-pane-head">
+                  <span>Issue</span>
+                  <span class="state-stack">
+                    @foreach (issueCount as st)
+                      <span class="state {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                </div>
+                <p class="issue-title">TypeError</p>
+                <p class="issue-msg">reading 'total' of undefined</p>
+                <div class="issue-frame">
+                  <span class="frame-label">Top frame</span>
+                  <span class="frame-fn state-stack">
+                    @foreach (frameFn as st)
+                      <span class="state {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                  <br>
+                  <span class="frame-loc state-stack">
+                    @foreach (frameLoc as st)
+                      <span class="state {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                </div>
+                <span class="hero-crumb-head">Breadcrumbs</span>
+                <div class="hero-crumbs term-body">
+                  @foreach (breadcrumbs as line)
+                    <span class="{{ line.kind }} typed" style="{{ line.style }}">{!! line.html !!}</span>
+                  @endforeach
+                </div>
+              </div>
+              <div class="hero-pane">
+                <div class="hero-pane-head"><span>checkout.stx:42</span><span>the fix</span></div>
+                <div class="term-body">
+                  @foreach (codeFrame as line)
+                    <span class="{{ line.kind }} typed" style="{{ line.style }}">{!! line.html !!}</span>
+                  @endforeach
+                </div>
+                <div class="issue-meta">
+                  <span class="state-stack">
+                    @foreach (issueStatus as st)
+                      <span class="state status-badge status-badge--{{ st.tone }} {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-      </section>
+      </div>
 
-      @include('ProductPreview')
-
-      <section id="features" class="reveal section shell" aria-labelledby="features-heading">
-        <div class="section-head">
-          <h2 id="features-heading" class="section-title">From throw to triaged, without the noise.</h2>
+      <div class="bento-pane hero-backdrop hero-phone-card">
+        <div class="hero-phone" role="group" aria-label="BugHQ issues on a phone">
+          <div class="hero-phone-screen">
+            <span class="hero-phone-island" aria-hidden="true"></span>
+            <p class="phone-url">bughq.org/issues</p>
+            <p class="phone-site">checkout <span class="phone-live"><span class="live-pulse" aria-hidden="true"></span>Live</span></p>
+            <ul class="phone-issues">
+              @foreach (phoneIssues as issue)
+                <li class="phone-issue">
+                  <span class="phone-issue-title">{{ issue.title }}</span>
+                  <span class="phone-issue-count state-stack">
+                    @foreach (issue.count as st)
+                      <span class="state {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                  <span class="phone-issue-where">{{ issue.where }}</span>
+                  <span class="state-stack status-badge-stack">
+                    @foreach (issue.status as st)
+                      <span class="state status-badge status-badge--{{ st.tone }} {{ st.final ? 'state--final' : '' }}" style="{{ st.style }}" aria-hidden="{{ st.final ? 'false' : 'true' }}">{{ st.label }}</span>
+                    @endforeach
+                  </span>
+                </li>
+              @endforeach
+            </ul>
+            <div class="phone-mail" style="{{ phoneAlertStyle }}">
+              <span class="phone-mail-from"><i class="i-hugeicons-slack" aria-hidden="true"></i>Slack, #oncall</span>
+              @foreach (phoneAlert as line)
+                <span class="{{ line.kind }} typed" style="{{ line.style }}">{{ line.text }}</span>
+              @endforeach
+            </div>
+          </div>
         </div>
-        <div class="bento">
-          @foreach (featureCells as cell)
-            <StxLink class="{{ cell.cls }}" to="/features/{{ cell.slug }}">
-              <h3>{{ cell.title }}</h3>
-              <p>{{ cell.body }}</p>
-              <span class="cell-more">View feature</span>
-            </StxLink>
+      </div>
+    </section>
+
+    {{-- Band 2: SDK tabs. Five radios, then the UI they drive;
+        resources/data/home-css.ts holds one :checked rule per id. --}}
+    <section id="features" class="bento-pane home-band" aria-labelledby="features-heading">
+      <div class="band-head lead-group">
+        <h2 id="features-heading">One SDK call from your first issue.</h2>
+        <p>Stacks, the browser, Laravel, Bun or a native app. Pick the one you run.</p>
+      </div>
+      @foreach (integrationTabs as tab)
+        @if (tab.id === 'stacks')
+        <input type="radio" name="integration-tab" id="it-{{ tab.id }}" class="tab-input" checked>
+        @endif
+        @if (tab.id !== 'stacks')
+        <input type="radio" name="integration-tab" id="it-{{ tab.id }}" class="tab-input">
+        @endif
+      @endforeach
+      <div class="tabs-ui">
+        <div class="tab-list">
+          @foreach (integrationTabs as tab)
+            <label for="it-{{ tab.id }}" class="tab-pill"><i class="{{ tab.icon }}" aria-hidden="true"></i>{{ tab.label }}</label>
           @endforeach
         </div>
-      </section>
+        @foreach (integrationTabs as tab)
+          <div class="tab-panel" data-tab="{{ tab.id }}">
+            <div class="tab-copy">
+              <h3>{{ tab.title }}</h3>
+              <p>{{ tab.lead }}</p>
+              <ul class="tab-points">
+                @foreach (tab.points as point)
+                  <li><i class="i-hugeicons-tick-02" aria-hidden="true"></i>{{ point }}</li>
+                @endforeach
+              </ul>
+              <StxLink class="text-link" to="{{ tab.href }}">Learn more<span class="home-sr"> about {{ tab.label }}</span><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></StxLink>
+            </div>
+            <div class="term-card term-surface">
+              <div class="term-card-head"><i class="{{ tab.icon }}" aria-hidden="true"></i>{{ tab.panelTitle }}</div>
+              <div class="term-body term-scroll" tabindex="0" aria-label="{{ tab.panelTitle }}">
+                @foreach (tab.lines as line)
+                  <span class="typed" style="{{ line.style }}">{!! line.html !!}</span>
+                @endforeach
+              </div>
+            </div>
+          </div>
+        @endforeach
+      </div>
+    </section>
 
-      <section class="reveal section shell" aria-labelledby="how-heading">
-        <div class="section-head">
-          <h2 id="how-heading" class="section-title">Live in three steps.</h2>
+    {{-- Band 3: the six-step workflow, as a radio accordion with a live stage. --}}
+    <section id="how" class="bento-pane" aria-labelledby="how-heading">
+      <div class="home-band">
+        <div class="lead-group">
+          <h2 id="how-heading">From throw to triaged.</h2>
+          <p>Six steps, from the install to an issue that stays fixed.</p>
         </div>
-        <div class="flow">
-          @foreach (steps as step)
-            <div class="flow-step">
-              <span class="flow-num">{{ step.num }}</span>
-              <div>
-                <h3>{{ step.verb }}</h3>
-                <p>{{ step.body }}</p>
+      </div>
+      @foreach (workflowSteps as step)
+        @if (step.id === 'install')
+        <input type="radio" name="workflow-step" id="wf-{{ step.id }}" class="tab-input" checked>
+        @endif
+        @if (step.id !== 'install')
+        <input type="radio" name="workflow-step" id="wf-{{ step.id }}" class="tab-input">
+        @endif
+      @endforeach
+      <div class="wf-grid">
+        <div class="wf-list">
+          @foreach (workflowSteps as step)
+            <div class="wf-item" data-step="{{ step.id }}">
+              <label for="wf-{{ step.id }}" class="wf-label"><span class="wf-num">{{ step.num }}</span><span class="wf-title">{{ step.title }}</span></label>
+              <div class="wf-detail">
+                <p>{{ step.text }}</p>
+                <code class="wf-command">{!! step.command !!}</code>
               </div>
             </div>
           @endforeach
         </div>
-      </section>
+        <div class="wf-stage">
+          @foreach (workflowSteps as step)
+            <div class="wf-out" data-step="{{ step.id }}">
+              <div class="term-card term-surface">
+                <div class="term-card-head">{{ step.paneTitle }}</div>
+                <div class="term-body">
+                  @foreach (step.output as line)
+                    <span class="{{ line.kind }} typed" style="{{ line.style }}">{!! line.html !!}</span>
+                  @endforeach
+                </div>
+              </div>
+            </div>
+          @endforeach
+        </div>
+      </div>
+    </section>
 
-      <section class="reveal section shell" aria-label="Open source and self-hosting">
-        <div class="open-band">
-          <p><strong>Open source, and yours to run.</strong> Host bughq on your own Postgres so sensitive stack data never leaves your infrastructure, or start on the hosted tier in a minute.</p>
-          <StxLink class="btn ghost" to="/features/self-host">Read about self-hosting</StxLink>
+    {{-- Band 4: pillars. --}}
+    <section class="bento-pane home-band" aria-labelledby="pillars-heading">
+      <div class="band-head lead-group">
+        <h2 id="pillars-heading">Signal, not a wall of noise.</h2>
+        <p>Everything between the throw and the fix, on your own PostgreSQL if you want it.</p>
+      </div>
+      <div class="pillar-grid">
+        @foreach (pillars as pillar)
+          <StxLink class="pillar" to="{{ pillar.href }}">
+            <i class="{{ pillar.icon }}" aria-hidden="true"></i>
+            <h3>{{ pillar.title }}</h3>
+            <p>{{ pillar.text }}</p>
+          </StxLink>
+        @endforeach
+      </div>
+    </section>
+
+    {{-- Band 5: FAQ (mirrors the FAQPage structured data) and the closing call to action. --}}
+    <div class="bento-pair">
+      <section id="faq" class="bento-pane home-band" aria-labelledby="faq-heading">
+        <div class="lead-group">
+          <h2 id="faq-heading">Questions, answered.</h2>
+        </div>
+        <div class="faq-stack">
+          @foreach (faqs as item)
+            <details name="faq">
+              <summary>{{ item.q }}<i class="i-hugeicons-add-01" aria-hidden="true"></i></summary>
+              <p>{{ item.a }}</p>
+            </details>
+          @endforeach
         </div>
       </section>
-
-      <section class="reveal section shell" aria-label="Get started">
-        <div class="cta-band">
-          <h2>Ship with a net under you.</h2>
-          <div class="cta-actions">
-            @if (signedIn)
-              <StxLink class="btn primary" to="/dashboard">Go to dashboard</StxLink>
-            @else
-              <StxLink class="btn primary" to="/register">Get started</StxLink>
-            @endif
-            <StxLink class="btn ghost" to="/use-cases">See use cases</StxLink>
-          </div>
+      <section class="bento-pane cta-card hero-backdrop" aria-labelledby="cta-heading">
+        <h2 id="cta-heading">Ship with a net under you.</h2>
+        <p>Start on the hosted tier in a minute, or run BugHQ on your own PostgreSQL, free.</p>
+        <div class="hero-ctas">
+          @if (signedIn)
+            <StxLink class="cta-pill cta-pill--primary" to="/dashboard">Go to dashboard<span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span></StxLink>
+          @else
+            <StxLink class="cta-pill cta-pill--primary" to="/register">Get started<span class="cta-pill-disc"><i class="i-hugeicons-arrow-right-02" aria-hidden="true"></i></span></StxLink>
+          @endif
+          <StxLink class="cta-pill cta-pill--on-wallpaper" to="/compare/sentry">Compare with Sentry</StxLink>
         </div>
       </section>
-
+    </div>
+  </div>
     </main>
-  
 @endsection
