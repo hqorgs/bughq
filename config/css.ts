@@ -2319,8 +2319,8 @@ export default {
     'i-hugeicons-tick-02',
     'i-hugeicons-ban',
     'i-hugeicons-undo-02',
-    'i-hugeicons-alarm-clock',
-    'i-hugeicons-clock-01',
+    'i-hugeicons-notification-01',
+    'i-hugeicons-notification-snooze-01',
     /*
      * The utilities that replaced inline style attributes on the session-gated
      * pages (stx-standards 11.5).
@@ -2409,6 +2409,10 @@ export default {
   font-weight: 400 800;
   font-display: swap;
   src: url('/fonts/jetbrains-mono-latin.woff2') format('woff2');
+  /* Code reads as typed: without this, -> and => in stack frames and
+     snippets draw as arrows. Set on the face, so a font shorthand on an
+     element cannot turn them back on. */
+  font-feature-settings: "calt" 0, "liga" 0;
 }
 ` },
     { getCSS: paletteCss },

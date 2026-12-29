@@ -738,9 +738,6 @@ ${tabSelectors()}
   .wf-title { font-size: 1rem; }
   .wf-detail { display: none; padding: 0 0.95rem 1rem 3.05rem; }
   .wf-detail p { margin: 0; color: var(--bento-muted); line-height: 1.55; font-size: 0.93rem; }
-  /* JetBrains Mono would draw PHP's => and -> as arrows; code reads as typed.
-     On the descendants too: a font shorthand on .term-body resets the parent's value. */
-  .term-surface *, .wf-command, .wf-command *, .hero-snippet * { font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
   .wf-command {
     display: block;
     margin-top: 0.75rem;

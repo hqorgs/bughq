@@ -1422,7 +1422,7 @@ fetch('/api/me', { credentials: 'same-origin' })
                 :disabled="triaging() === '{{ issue.id }}'"
                 @click="wake('{{ issue.id }}')"
               >
-                <i class="i-hugeicons-alarm-clock" aria-hidden="true"></i>
+                <i class="i-hugeicons-notification-01" aria-hidden="true"></i>
               </button>
             @endif
             @if (!snoozeLeft(issue.snoozed_until))
@@ -1430,11 +1430,11 @@ fetch('/api/me', { credentials: 'same-origin' })
                 type="button"
                 class="act act-snooze"
                 aria-label="Snooze"
-                data-tip="Snooze alerts"
+                data-tip="Hide and mute for a while"
                 :disabled="triaging() === '{{ issue.id }}'"
                 popovertarget="snooze-{{ issue.id }}"
               >
-                <i class="i-hugeicons-clock-01" aria-hidden="true"></i>
+                <i class="i-hugeicons-notification-snooze-01" aria-hidden="true"></i>
               </button>
               <div id="snooze-{{ issue.id }}" class="snooze-menu" popover="auto" role="group" aria-label="Snooze for">
                 <button

@@ -225,7 +225,8 @@ describe('the CSS-only controls', () => {
   })
 
   test('code reads as typed, without arrow ligatures', () => {
-    expect(CSS).toMatch(/\.term-surface \*, & \.wf-command, & \.wf-command \*, & \.hero-snippet \* \{ font-variant-ligatures: none;|\.term-surface \*, \.wf-command, \.wf-command \*, \.hero-snippet \* \{ font-variant-ligatures: none;/)
+    // On the font face itself, which covers the homepage and the issue list alike.
+    expect(CSS).toMatch(/font-family: 'JetBrains Mono';[^}]*font-feature-settings: "calt" 0, "liga" 0;/)
   })
 })
 
