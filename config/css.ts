@@ -17,6 +17,7 @@
  * @see https://github.com/cwcss/crosswind
  */
 import { SYNTAX_DARK, SYNTAX_LIGHT, syntaxTokenRules, syntaxVariables } from '@stacksjs/components'
+import { HOME_CSS } from '../resources/data/home-css'
 
 /**
  * stx's light syntax set with one change: comments. Its #6e7781 is 4.4:1 on
@@ -2417,6 +2418,9 @@ export default {
     // is the only one -- the marketing value wins on these pages. It also wins
     // on specificity, the prefix being more specific than a bare class.
     { getCSS: () => MARKETING },
+    // The homepage's cinema bento (resources/data/home-css.ts). After MARKETING so it
+    // wins where the two meet; scoped to the page that renders .home-bento.
+    { getCSS: () => HOME_CSS },
     // Last, so it is the final word on a <select>'s arrow (see SELECT_CARET_CSS).
     { getCSS: () => SELECT_CARET_CSS },
     { getCSS: () => ERROR_PAGE_CSS },
