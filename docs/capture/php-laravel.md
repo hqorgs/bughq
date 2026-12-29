@@ -12,7 +12,7 @@ BugHQ maintains a framework-neutral PHP client and a Laravel integration.
 Install the client with Composer:
 
 ```bash
-composer require bughq/bughq-php
+composer require bughq/bughq
 ```
 
 Initialize the client with your project key, collector host, environment, and release. Capture exceptions inside existing catch blocks when the application handles them locally.
