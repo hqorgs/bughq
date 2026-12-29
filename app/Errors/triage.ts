@@ -22,6 +22,24 @@ export function snoozedUntil(preset: unknown, now = Date.now()): string | null {
   return new Date(now + SNOOZE_PRESETS[preset as keyof typeof SNOOZE_PRESETS]).toISOString()
 }
 
+/**
+ * Whether an issue's own alerts are muted: it was ignored, or it is snoozed
+ * and the snooze has not run out. New-issue and regression alerts cannot reach
+ * a muted issue anyway (it exists and is not resolved), so this gates the
+ * per-event threshold rules, which used to page for both.
+ */
+export function alertsMuted(issue: { status?: unknown, snoozed_until?: unknown } | null | undefined, now = Date.now()): boolean {
+  if (!issue)
+    return false
+  if (issue.status === 'ignored')
+    return true
+  const until = issue.snoozed_until
+  if (until === null || until === undefined || until === '')
+    return false
+  const at = until instanceof Date ? until.getTime() : new Date(String(until)).getTime()
+  return Number.isFinite(at) && at > now
+}
+
 /** The most issue ids one bulk status change may name. */
 export const MAX_BULK_TRIAGE = 200
 

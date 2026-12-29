@@ -32,7 +32,7 @@ import { sessionFromEvent } from '../Releases/health'
 import { parseSessions, recordSessions } from '../Releases/sessions'
 import { symbolicate, symbolicateJs } from '../Symbols/store'
 import { extractSentryKey, normalizeSentryEvent, normalizeSentrySession, parseSentryEnvelope } from '../Errors/sentry-envelope'
-import { bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
+import { alertsMuted, bulkIssueIds, isIssueStatus, MAX_BULK_TRIAGE, snoozedUntil } from '../Errors/triage'
 import { recordIssueActivity, resolveAutoAssignee, shouldReopenForRelease } from '../Errors/workflow'
 import { appUrl, ingestUrl } from '../Support/urls'
 import {
@@ -293,7 +293,7 @@ async function storeIngestEvent(
 
   const title = issueTitle(errorType, message)
   const existingIssue = (await db.unsafe(
-    'SELECT id, status, resolved_in_release, assignee_email, merged_into_issue_id FROM issues WHERE project_id = $1 AND fingerprint = $2 LIMIT 1',
+    'SELECT id, status, resolved_in_release, assignee_email, merged_into_issue_id, snoozed_until FROM issues WHERE project_id = $1 AND fingerprint = $2 LIMIT 1',
     [String(projectId), fp],
   ))?.[0] ?? null
   const eventRelease = typeof body.release === 'string' && body.release.trim() ? body.release.trim() : null
@@ -392,10 +392,14 @@ async function storeIngestEvent(
       trigger: isNewIssue ? 'new_issue' : 'regression',
     }).catch(() => {})
   }
-  evaluateAndDispatchAlertRules(String(projectId), {
-    ...evalBase,
-    trigger: 'event_threshold',
-  }).catch(() => {})
+  // Ignoring or snoozing an issue promises quiet: threshold rules skip it until
+  // the snooze runs out or someone reopens it.
+  if (!alertsMuted(existingIssue)) {
+    evaluateAndDispatchAlertRules(String(projectId), {
+      ...evalBase,
+      trigger: 'event_threshold',
+    }).catch(() => {})
+  }
 
   await db.insertInto('error_events').values({
     id: randomId(),

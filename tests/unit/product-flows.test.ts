@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { buildMetadata, clip, col255, MAX_BREADCRUMBS, MAX_MESSAGE } from '../../app/Errors/payload'
-import { isIssueStatus, snoozedUntil, statusAfterOccurrence } from '../../app/Errors/triage'
+import { alertsMuted, isIssueStatus, snoozedUntil, statusAfterOccurrence } from '../../app/Errors/triage'
 
 describe('captured event payloads', () => {
   test('persist release and session context together', () => {
@@ -63,6 +63,24 @@ describe('issue triage lifecycle', () => {
     expect(snoozedUntil('1h', now)).toBe('2026-09-12T01:00:00.000Z')
     expect(snoozedUntil('1w', now)).toBe('2026-09-19T00:00:00.000Z')
     expect(snoozedUntil('forever', now)).toBeNull()
+  })
+
+  test('ignoring or snoozing an issue mutes its alerts until the snooze runs out', () => {
+    const now = Date.parse('2026-09-12T00:00:00.000Z')
+    expect(alertsMuted({ status: 'ignored', snoozed_until: null }, now)).toBe(true)
+    expect(alertsMuted({ status: 'unresolved', snoozed_until: '2026-09-12T01:00:00.000Z' }, now)).toBe(true)
+    // Postgres hands timestamps back as Date objects.
+    expect(alertsMuted({ status: 'unresolved', snoozed_until: new Date('2026-09-12T01:00:00.000Z') }, now)).toBe(true)
+    expect(alertsMuted({ status: 'unresolved', snoozed_until: '2026-09-11T23:59:59.000Z' }, now)).toBe(false)
+    expect(alertsMuted({ status: 'unresolved', snoozed_until: null }, now)).toBe(false)
+    expect(alertsMuted({ status: 'resolved', snoozed_until: 'not a date' }, now)).toBe(false)
+    expect(alertsMuted(null, now)).toBe(false)
+  })
+
+  test('the ingest checks the mute before it runs threshold rules', () => {
+    const route = readFileSync(resolve(import.meta.dir, '../../app/Errors/http.ts'), 'utf8')
+    expect(route).toContain('merged_into_issue_id, snoozed_until FROM issues WHERE project_id = $1 AND fingerprint = $2')
+    expect(route).toMatch(/if \(!alertsMuted\(existingIssue\)\) \{\s*evaluateAndDispatchAlertRules\(String\(projectId\), \{\s*\.\.\.evalBase,\s*trigger: 'event_threshold',/)
   })
 
   test('the database upsert mirrors the pure lifecycle rule', () => {
