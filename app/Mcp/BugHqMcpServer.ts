@@ -14,7 +14,7 @@ import { currentUser, projectReadAccess, projectTriageAccess } from '../Support/
 import { buildIssuePromptResponse } from '../Errors/http'
 import { randomId } from '../Errors/fingerprint'
 import { computeTagDistributions, isIssuePriority, recordIssueActivity } from '../Errors/workflow'
-import { isIssueStatus, snoozedUntil } from '../Errors/triage'
+import { isIssueStatus, SNOOZE_DURATIONS, snoozedUntil } from '../Errors/triage'
 import { matchesIssueSearchQuery } from '../../resources/functions/bughq-search'
 import { appUrl } from '../Support/urls'
 
@@ -174,13 +174,13 @@ export function createBugHqMcpServer(deps: BugHqMcpDeps = {}): MCPServerInstance
       {
         name: 'triage_issue',
         title: 'Triage Issue',
-        description: 'Update an issue status (resolved, unresolved, ignored), snooze duration (1h, 1d, 7d), priority, assignee_email, or resolved_in_release.',
+        description: `Update an issue status (resolved, unresolved, ignored), snooze duration (${SNOOZE_DURATIONS.join(', ')}, or clear), priority, assignee_email, or resolved_in_release.`,
         inputSchema: {
           type: 'object',
           properties: {
             issue_id: { type: 'string', description: 'BugHQ issue ID' },
             status: { type: 'string', enum: ['resolved', 'unresolved', 'ignored'] },
-            snooze: { type: 'string', enum: ['1h', '1d', '7d', 'clear'] },
+            snooze: { type: 'string', enum: [...SNOOZE_DURATIONS, 'clear'] },
             priority: { type: 'string', enum: ['low', 'medium', 'high', 'critical'] },
             assignee_email: { type: 'string' },
             resolved_in_release: { type: 'string' },

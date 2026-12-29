@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test'
 import { createBugHqMcpServer } from '../../app/Mcp/BugHqMcpServer'
+import { SNOOZE_DURATIONS } from '../../app/Errors/triage'
 
 function rpcRequest(body: unknown, headers: Record<string, string> = {}): Request {
   return new Request('https://bughq.org/mcp', {
@@ -15,6 +16,39 @@ function rpcRequest(body: unknown, headers: Record<string, string> = {}): Reques
 }
 
 describe('BugHQ MCP server (powered by @stacksjs/ai)', () => {
+  it('offers exactly the snooze lengths the server accepts, and each one snoozes', async () => {
+    // The tool used to offer 7d, which the server does not know, so a week's
+    // snooze from an agent always came back as an invalid duration.
+    const updates: unknown[][] = []
+    const server = createBugHqMcpServer({
+      authenticate: async req => ({ user: { id: 1, email: 'chris@bughq.org' }, request: req }),
+      query: async (sql, params) => {
+        if (sql.includes('FROM issues WHERE id'))
+          return [{ id: 'iss_snooze', project_id: 'bughq', status: 'unresolved' }]
+        if (sql.startsWith('UPDATE issues SET'))
+          updates.push(params ?? [])
+        return []
+      },
+    })
+    const list = await (await server.handle(rpcRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }))).json() as any
+    const triage = list.result.tools.find((t: any) => t.name === 'triage_issue')
+    expect(triage.inputSchema.properties.snooze.enum).toEqual(['1h', '4h', '1d', '1w', 'clear'])
+    expect(triage.inputSchema.properties.snooze.enum).toEqual([...SNOOZE_DURATIONS, 'clear'])
+
+    for (const snooze of SNOOZE_DURATIONS) {
+      const res = await (await server.handle(rpcRequest({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'triage_issue', arguments: { issue_id: 'iss_snooze', snooze } },
+      }))).json() as any
+      expect({ snooze, error: res.result?.isError ?? res.error ?? false }).toEqual({ snooze, error: false })
+    }
+    expect(updates).toHaveLength(SNOOZE_DURATIONS.length)
+    for (const params of updates)
+      expect(String(params[0])).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
   it('enforces Bearer authentication and serves initialize, tools/list, tools/call, and prompts/get', async () => {
     // Default authenticator rejects missing bearer
     const prodServer = createBugHqMcpServer()

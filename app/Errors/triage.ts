@@ -8,6 +8,9 @@ const SNOOZE_PRESETS = {
   '1w': 7 * 24 * 60 * 60 * 1000,
 } as const
 
+/** The snooze lengths the server accepts, shortest first. Clients offer these, not their own. */
+export const SNOOZE_DURATIONS = Object.keys(SNOOZE_PRESETS) as Array<keyof typeof SNOOZE_PRESETS>
+
 export function isIssueStatus(value: unknown): value is IssueStatus {
   return typeof value === 'string' && ISSUE_STATUSES.includes(value as IssueStatus)
 }
