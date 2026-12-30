@@ -229,7 +229,7 @@ ${HOME} {
     font-weight: 600;
     white-space: nowrap;
     text-decoration: none;
-    transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+    transition: color var(--t-interactive, 150ms ease-in-out), background-color var(--t-interactive, 150ms ease-in-out), border-color var(--t-interactive, 150ms ease-in-out), box-shadow var(--t-interactive, 150ms ease-in-out), translate var(--t-interactive, 150ms ease-in-out), scale var(--t-interactive, 150ms ease-in-out);
   }
   .cta-pill:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 3px; }
   .cta-pill--primary { background: var(--pill-bg); color: var(--pill-fg); padding-right: 0.42rem; }
@@ -241,6 +241,7 @@ ${HOME} {
     height: 1.85rem;
     border-radius: 999px;
     background: var(--pill-disc);
+    transition: translate var(--t-interactive, 150ms ease-in-out), background-color var(--t-interactive, 150ms ease-in-out);
   }
   .cta-pill--ghost { background: var(--bento-soft); color: var(--bento-ink); border: 1px solid var(--bento-line); }
   .cta-pill--ghost:hover { background: var(--bento-soft-hover); }
@@ -293,7 +294,7 @@ ${HOME} {
     font-size: 0.8rem;
     font-weight: 550;
     text-decoration: none;
-    transition: background-color 0.16s ease, color 0.16s ease;
+    transition: background-color var(--t-interactive), color var(--t-interactive);
   }
   .hero-announcement:hover { background: var(--bento-soft-hover); color: var(--bento-ink); }
   .hero-announcement:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 3px; }
@@ -799,7 +800,7 @@ ${workflowSelectors()}
     color: var(--bento-ink);
   }
   .faq-stack summary::-webkit-details-marker { display: none; }
-  .faq-stack summary i { flex: none; color: var(--bento-muted); transition: transform 0.2s ease; }
+  .faq-stack summary i { flex: none; color: var(--bento-muted); transition: transform var(--t-interactive); }
   .faq-stack details[open] summary i { transform: rotate(45deg); }
   .faq-stack summary:focus-visible { outline: 2px solid var(--home-accent); outline-offset: 2px; border-radius: 6px; }
   .faq-stack details p { margin: 0 0 1.1rem; color: var(--bento-muted); line-height: 1.6; max-width: 40rem; }
@@ -871,7 +872,43 @@ ${workflowSelectors()}
     .diff-line { animation: none; }
     .live-pulse { animation: none; }
     .hero-pause-btn { display: none; }
-    .faq-stack summary i { transition: none; }
+    .faq-stack summary i { transition: color var(--t-interactive, 150ms ease-in-out); }
   }
+
+  /* Rex interaction: how the homepage's controls answer a pointer. Last in the
+     scope so it wins over the rules above at equal specificity. Colours stay
+     where they are; this adds depth, press and motion. Movement only runs
+     when reduced motion is not asked for. */
+  .cta-pill--primary:hover { box-shadow: 0 10px 24px -12px rgba(0, 0, 0, 0.55); }
+  .cta-pill--ghost:hover { border-color: color-mix(in srgb, currentColor 30%, transparent); box-shadow: 0 8px 20px -14px rgba(0, 0, 0, 0.55); }
+  .cta-pill--on-wallpaper:hover { border-color: rgba(255, 255, 255, 0.5); }
+  .cta-pill:active { box-shadow: 0 2px 6px -4px rgba(0, 0, 0, 0.5); }
+  .hero-pause-btn { transition: background-color var(--t-interactive, 150ms ease-in-out), border-color var(--t-interactive, 150ms ease-in-out), translate var(--t-interactive, 150ms ease-in-out), scale var(--t-interactive, 150ms ease-in-out); }
+  .hero-pause-btn:hover { border-color: rgba(255, 255, 255, 0.46); }
+  .tab-pill { transition: color var(--t-interactive, 150ms ease-in-out), background-color var(--t-interactive, 150ms ease-in-out), border-color var(--t-interactive, 150ms ease-in-out), scale var(--t-interactive, 150ms ease-in-out); }
+  .tab-pill:hover { border-color: color-mix(in srgb, currentColor 24%, transparent); }
+  .text-link {
+    text-decoration-line: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+    text-decoration-color: transparent;
+    transition: color var(--t-interactive, 150ms ease-in-out), text-decoration-color var(--t-interactive, 150ms ease-in-out), opacity var(--t-interactive, 150ms ease-in-out);
+  }
+  .text-link:hover { text-decoration-color: currentColor; }
+  @media (prefers-reduced-motion: no-preference) {
+    .cta-pill:hover { translate: 0 -1px; }
+    .cta-pill:active { translate: 0 0; scale: 0.985; }
+    .cta-pill:hover .cta-pill-disc { translate: 2px 0; }
+    .hero-pause-btn:hover { translate: 0 -1px; }
+    .hero-pause-btn:active, .tab-pill:active { translate: 0 0; scale: 0.97; }
+  }
+  .wf-label, .wf-num { transition: color var(--t-interactive, 150ms ease-in-out); }
+  .wf-label:hover { color: var(--bento-ink); }
+  .wf-label:hover .wf-num { color: var(--home-accent); }
+  .faq-stack summary { transition: color var(--t-interactive, 150ms ease-in-out); }
+  .faq-stack summary:hover, .faq-stack summary:hover i { color: var(--home-accent); }
+  .faq-stack summary i { transition: transform var(--t-interactive, 150ms ease-in-out), color var(--t-interactive, 150ms ease-in-out); }
+  .faq-more a { text-decoration-line: underline; text-decoration-thickness: 1px; text-decoration-color: transparent; transition: text-decoration-color var(--t-interactive, 150ms ease-in-out); }
+  .faq-more a:hover { text-decoration-color: currentColor; }
 }
 `
