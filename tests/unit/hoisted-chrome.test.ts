@@ -95,7 +95,7 @@ describe('hoisted shared chrome', () => {
     expect(css).toContain('.theme-btn[data-t="dark"] .ic-moon { display: block; }')
 
     expect(css).toContain('color: inherit;')
-    expect(css).toContain('transition: opacity 0.15s ease;')
+    expect(css).toContain('transition: opacity 150ms ease-in-out;')
     expect(css).toContain('.wordmark-link:hover { opacity: 0.75; }')
 
     // The three properties account.stx and issue/[id].stx each declared.
@@ -122,9 +122,11 @@ describe('hoisted shared chrome', () => {
      */
     expect(css).toContain('.btn-ghost { border-width: 1px; border-style: solid; '
       + 'border-color: var(--border); color: var(--text); border-radius: 10px; '
-      + 'transition: color 0.15s ease,border-color 0.15s ease; }')
-    expect(css).toContain('.btn-ghost:hover { border-color: '
-      + 'color-mix(in srgb,var(--accent) 45%,var(--border)); }')
+      + 'transition: color 150ms ease-in-out,background-color 150ms ease-in-out,border-color 150ms ease-in-out,'
+      + 'box-shadow 150ms ease-in-out,translate 150ms ease-in-out,scale 150ms ease-in-out; }')
+    expect(css).toContain('.btn-ghost:not(:disabled):hover { border-color: '
+      + 'color-mix(in srgb,var(--accent) 45%,var(--border)); '
+      + 'background-color: color-mix(in srgb,var(--text) 5%,transparent);')
 
     /*
      * Why btn-ghost may ship without `!important`, asserted because it is a
@@ -144,7 +146,7 @@ describe('hoisted shared chrome', () => {
     expect(tokens).toContain('.text-fg-strong { color: var(--text); }')
     expect(tokens).toContain('.rounded-control { border-radius: 10px; }')
 
-    expect(css).toContain('.card-lift { transition: border-color 0.15s ease,transform 0.12s ease; }')
+    expect(css).toContain('.card-lift { transition: border-color 150ms ease-in-out,transform 150ms ease-in-out; }')
     expect(css).toContain('.card-lift:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); '
       + '--tc-translate-y: -1px; transform: translate(var(--tc-translate-x, 0), var(--tc-translate-y, 0))')
   })

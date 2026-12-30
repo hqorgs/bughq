@@ -72,11 +72,14 @@ describe('the two buttons', () => {
     const rules = [
       '.btn-solid { background-color: var(--accent); color: var(--accent-ink); border-radius: 10px !important;',
       'font-weight: 600;',
-      'transition: transform 0.12s ease,opacity 0.15s ease,background-color 0.15s ease;',
-      '.btn-solid:hover',
-      'background-color: color-mix(in srgb,var(--accent) 88%,#000);',
-      // translate-y composes through custom properties, so it stacks with scale.
-      '.btn-solid:active { --tc-translate-y: 1px; transform: translate(var(--tc-translate-x, 0), var(--tc-translate-y, 0))',
+      'transition: color 150ms ease-in-out,background-color 150ms ease-in-out,box-shadow 150ms ease-in-out,opacity 150ms ease-in-out,translate 150ms ease-in-out,scale 150ms ease-in-out;',
+      // Hover deepens and glows, never on a disabled button.
+      '.btn-solid:not(:disabled):hover { background-color: color-mix(in srgb,var(--accent) 88%,#000) !important;',
+      '--tc-shadow: 0 8px 22px -10px color-mix(in srgb,var(--accent) 70%,transparent) !important;',
+      // Lift and press ride the individual translate and scale properties, and
+      // only when reduced motion is not asked for.
+      '@media (prefers-reduced-motion: no-preference) { .btn-solid:not(:disabled):hover { translate: 0 -1px; }',
+      '.btn-solid:not(:disabled):active { translate: 0 0; scale: 0.985; }',
       '.btn-solid:disabled { opacity: 0.6 !important; cursor: default; }',
     ]
     for (const rule of rules)
@@ -94,7 +97,7 @@ describe('the two buttons', () => {
     expect(has(css, '.btn-accent { background-color: var(--accent); color: var(--accent-ink);')).toBe(true)
     expect(has(css, 'padding-top: 0.625rem !important;')).toBe(true)
     expect(has(css, 'font-size: 0.875rem !important;')).toBe(true)
-    expect(has(css, '.btn-accent:hover')).toBe(true)
+    expect(has(css, '.btn-accent:not(:disabled):hover')).toBe(true)
     expect(has(css, '.btn-accent:disabled { opacity: 0.6 !important; cursor: default; }')).toBe(true)
   })
 

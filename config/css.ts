@@ -371,7 +371,8 @@ a { color: inherit; text-decoration: none; }
   backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
 }
 .nav-inner { display: flex; align-items: center; justify-content: space-between; gap: 1.25rem; min-height: 68px; }
-.brand { display: inline-flex; align-items: center; gap: 0.6rem; }
+.brand { display: inline-flex; align-items: center; gap: 0.6rem; transition: opacity var(--t-interactive); }
+.brand:hover { opacity: 0.85; }
 .brand-mark {
   display: grid; place-items: center; width: 30px; height: 30px;
   border: 1px solid var(--accent-line); border-radius: var(--r-sm);
@@ -417,13 +418,25 @@ a { color: inherit; text-decoration: none; }
   min-height: 46px; padding: 0 1.15rem; border: 1px solid var(--border-strong); border-radius: var(--r-sm);
   color: var(--text); font-family: var(--sans); font-weight: 600; font-size: 0.92rem;
   white-space: nowrap; background: transparent; cursor: pointer;
-  transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+  transition: color var(--t-interactive), background-color var(--t-interactive), border-color var(--t-interactive), box-shadow var(--t-interactive), filter var(--t-interactive), translate var(--t-interactive), scale var(--t-interactive);
 }
 .btn.sm { min-height: 38px; padding: 0 0.85rem; font-size: 0.86rem; }
 .btn.primary { border-color: #7A2621; color: #ffffff; background-color: #7A2621; background-image: var(--gradient-red-horizon-cta); }
-.btn.primary:hover { filter: brightness(1.06); box-shadow: 0 8px 22px -10px rgba(215, 88, 94, 0.55); }
-.btn.ghost:hover { border-color: var(--accent-line); }
-.btn:active { transform: translateY(1px); }
+.btn.primary:hover:not(:disabled, [aria-disabled="true"]) { filter: brightness(1.06); box-shadow: 0 8px 22px -10px rgba(215, 88, 94, 0.55); }
+.btn.ghost:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--accent-line); background: color-mix(in srgb, var(--text) 5%, transparent); box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.45); }
+@media (prefers-reduced-motion: no-preference) {
+  .btn:hover:not(:disabled, [aria-disabled="true"]) { translate: 0 -1px; }
+  .btn:active:not(:disabled, [aria-disabled="true"]) { translate: 0 0; scale: 0.985; }
+}
+/* The footer is unscoped (it also sits under the app shell), so its link
+   rules tie with nothing here and lose to this block's \`a { color: inherit }\`,
+   which the layout-group prefix lifts. Restated in scope so they apply. */
+.footer-col a { color: var(--text-2); }
+.footer-col a:hover { color: var(--text); }
+.site-footer-brand { transition: opacity var(--t-interactive); }
+.site-footer-brand:hover { opacity: 0.85; }
+.site-footer-stacks { color: var(--text); transition: color var(--t-interactive); }
+.site-footer-stacks:hover { color: var(--accent); }
 
 /* section scaffolding */
 .section { padding: 3.5rem 0; }
@@ -676,9 +689,10 @@ function pageCss(): string {
      submit buttons. --sw-* come inline from app/Support/web-theme.ts. */
   .theme-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
   .theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.25rem, 1fr)); gap: 10px; }
-  .theme-card { display: flex; flex-direction: column; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color 0.15s ease, transform 0.12s ease; }
-  .theme-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
-  .theme-card:active { transform: translateY(1px); }
+  .theme-card { display: flex; flex-direction: column; gap: 8px; padding: 7px; border: 1px solid var(--border); border-radius: 12px; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t-interactive), transform var(--t-interactive); }
+  .theme-card { transition: border-color var(--t-interactive), background-color var(--t-interactive), box-shadow var(--t-interactive), scale var(--t-interactive); }
+  .theme-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--text) 4%, transparent); box-shadow: 0 6px 18px -12px rgba(0, 0, 0, 0.45); }
+  @media (prefers-reduced-motion: no-preference) { .theme-card:active { scale: 0.97; } }
   .theme-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .theme-card.is-on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .theme-card-preview { display: flex; flex-direction: column; gap: 6px; height: 62px; padding: 10px; border: 1px solid color-mix(in srgb, var(--sw-ink) 14%, transparent); border-radius: 8px; background: var(--sw-bg); }
@@ -1848,10 +1862,11 @@ export default {
     // account.stx's `:disabled` was 55% where this was 60%. One of them had to
     // go; 60% is the one six working call sites already use.
     'btn-solid': 'bg-accent text-accent-ink !rounded-[10px] '
-      + '!shadow-none hover:!shadow-none font-semibold '
-      + '[transition:transform_0.12s_ease,opacity_0.15s_ease,background-color_0.15s_ease] '
-      + 'hover:bg-[color-mix(in_srgb,var(--accent)_88%,#000)] '
-      + 'active:translate-y-px '
+      + '!shadow-none font-semibold '
+      + '[transition:color_150ms_ease-in-out,background-color_150ms_ease-in-out,box-shadow_150ms_ease-in-out,opacity_150ms_ease-in-out,translate_150ms_ease-in-out,scale_150ms_ease-in-out] '
+      + 'not-disabled:hover:!bg-[color-mix(in_srgb,var(--accent)_88%,#000)] '
+      + 'not-disabled:hover:!shadow-[0_8px_22px_-10px_color-mix(in_srgb,var(--accent)_70%,transparent)] '
+      + 'motion-safe:not-disabled:hover:[translate:0_-1px] motion-safe:not-disabled:active:[translate:0_0] motion-safe:not-disabled:active:[scale:0.985] '
       + 'disabled:!opacity-60 disabled:cursor-default',
 
     'btn-accent': 'btn-solid !py-2.5 !text-sm',
@@ -2032,8 +2047,11 @@ export default {
      * form emits nothing.
      */
     'btn-ghost': 'border border-solid border-line text-ink rounded-[10px] '
-      + '[transition:color_0.15s_ease,border-color_0.15s_ease] '
-      + 'hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))]',
+      + '[transition:color_150ms_ease-in-out,background-color_150ms_ease-in-out,border-color_150ms_ease-in-out,box-shadow_150ms_ease-in-out,translate_150ms_ease-in-out,scale_150ms_ease-in-out] '
+      + 'not-disabled:hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] '
+      + 'not-disabled:hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)] '
+      + 'not-disabled:hover:shadow-[0_6px_18px_-12px_rgba(0,0,0,0.45)] '
+      + 'motion-safe:not-disabled:hover:[translate:0_-1px] motion-safe:not-disabled:active:[translate:0_0] motion-safe:not-disabled:active:[scale:0.985]',
 
     /*
      * The two plan cards on /pricing, and the reason this pair exists at all.
@@ -2291,9 +2309,10 @@ export default {
 
     // Third-party sign-in button on /login and /register. Two copies, identical.
     'oauth-btn': 'border border-solid border-line rounded-[10px] text-ink bg-panel '
-      + '[transition:border-color_0.15s_ease,transform_0.12s_ease] '
+      + '[transition:background-color_150ms_ease-in-out,border-color_150ms_ease-in-out,box-shadow_150ms_ease-in-out,translate_150ms_ease-in-out,scale_150ms_ease-in-out] '
       + 'hover:border-[color-mix(in_srgb,var(--accent)_45%,var(--border))] '
-      + 'active:translate-y-px',
+      + 'hover:bg-[color-mix(in_srgb,var(--text)_4%,var(--panel))] hover:shadow-[0_6px_18px_-12px_rgba(0,0,0,0.45)] '
+      + 'motion-safe:not-disabled:hover:[translate:0_-1px] motion-safe:not-disabled:active:[translate:0_0] motion-safe:not-disabled:active:[scale:0.985]',
   },
   /*
    * Names the extractor cannot reach.
