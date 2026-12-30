@@ -146,7 +146,7 @@ describe('hoisted shared chrome', () => {
 
     expect(css).toContain('.card-lift { transition: border-color 0.15s ease,transform 0.12s ease; }')
     expect(css).toContain('.card-lift:hover { border-color: color-mix(in srgb,var(--accent) 45%,var(--border)); '
-      + 'transform: translateY(-1px); }')
+      + '--tc-translate-y: -1px; transform: translate(var(--tc-translate-x, 0), var(--tc-translate-y, 0))')
   })
 
   test('the selectors that still differ per page are NOT hoisted', () => {

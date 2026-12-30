@@ -75,7 +75,8 @@ describe('the two buttons', () => {
       'transition: transform 0.12s ease,opacity 0.15s ease,background-color 0.15s ease;',
       '.btn-solid:hover',
       'background-color: color-mix(in srgb,var(--accent) 88%,#000);',
-      '.btn-solid:active { transform: translateY(1px); }',
+      // translate-y composes through custom properties, so it stacks with scale.
+      '.btn-solid:active { --tc-translate-y: 1px; transform: translate(var(--tc-translate-x, 0), var(--tc-translate-y, 0))',
       '.btn-solid:disabled { opacity: 0.6 !important; cursor: default; }',
     ]
     for (const rule of rules)
@@ -107,7 +108,7 @@ describe('the two buttons', () => {
       + ' cursor: pointer;'
     expect(has(css, rule)).toBe(true)
     expect(has(css, '.btn-outline:hover { color: var(--text) !important;')).toBe(true)
-    expect(has(css, '.btn-outline:active { transform: translateY(1px); }')).toBe(true)
+    expect(has(css, '.btn-outline:active { --tc-translate-y: 1px; transform: translate(var(--tc-translate-x, 0), var(--tc-translate-y, 0))')).toBe(true)
   })
 
   test('the marks are on exactly the five properties <Button variant="ghost"> sets', () => {
