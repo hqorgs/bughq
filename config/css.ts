@@ -18,6 +18,7 @@
  */
 import { SYNTAX_DARK, SYNTAX_LIGHT, syntaxTokenRules, syntaxVariables } from '@stacksjs/components'
 import { HOME_CSS } from '../resources/data/home-css'
+import { INTERACTION_CSS, INTERACTION_SHORTCUTS } from '../resources/data/interaction-css'
 
 /**
  * stx's light syntax set with one change: comments. Its #6e7781 is 4.4:1 on
@@ -1777,6 +1778,8 @@ export default {
    * Until someone answers that, sharing these repaints the app.
    */
   shortcuts: {
+    // link-underline, link-quiet, link-fade: see resources/data/interaction-css.ts.
+    ...INTERACTION_SHORTCUTS,
     // font-sans resolves to the same stack as var(--sans), so this is identical
     // to the nine copies that omitted the family and inherited it from body.
     wordmark: 'font-sans font-bold tracking-[-0.03em]',
@@ -2416,6 +2419,9 @@ export default {
 }
 ` },
     { getCSS: paletteCss },
+    // Hover, press and focus easing for every link and control. Zero
+    // specificity, so anything below that names its own transition wins.
+    { getCSS: () => INTERACTION_CSS },
     { getCSS: pageCss },
     // Scoped to the marketing layout group; the two above are site-wide.
     // LAST, so where a name is declared in both this and pageCss -- `.reveal`
