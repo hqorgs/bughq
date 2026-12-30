@@ -1,50 +1,31 @@
 /**
- * The HQ email layout: resources/components/Email/EmailLayout.stx.
+ * The HQ email lockup.
  *
- * The email renderer resolves components from resources/components/Email
- * before the framework defaults, so this one file restyles every email the
- * app sends, the framework's password-changed, reset and welcome mails
- * included. It is the framework layout verbatim apart from the brand header
- * (the HQ lockup in place of the accent dot) and the bullet indent. These
- * tests pin both halves: the copy has not drifted from the installed
- * framework layout, and a real render carries the lockup.
+ * Every email renders through the framework's EmailLayout. Since stacks 0.76.33
+ * that layout draws the HQ lockup itself (the site-root email-mark.png in a
+ * white tile, the name and the "HQ" chip), indents bullets 30px and honours an
+ * interpolated accentBar, so the app no longer keeps its own copy. These tests
+ * pin that a real render still carries all of it, so a framework release that
+ * drops any of it fails here instead of in an inbox.
  */
 import { describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { template } from '@stacksjs/email'
 
 const ROOT = join(import.meta.dir, '../..')
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8')
-const OURS = read('resources/components/Email/EmailLayout.stx')
-const FRAMEWORK = read('node_modules/@stacksjs/defaults/resources/components/Email/EmailLayout.stx')
 
-// The lines the lockup replaces: the accent dot and the plain brand name.
-const REPLACED = [
-  '<span style="display:inline-block;width:9px;height:9px;border-radius:5px;background-color:{{ accent }};vertical-align:middle;margin-right:9px;"></span>',
-  '@if(brandUrl)',
-  '<a class="email-brand-name" href="{{ brandUrl }}" style="color:#18181b;text-decoration:none;font-size:15px;font-weight:600;letter-spacing:-0.01em;vertical-align:middle;font-family:{{ fontStack }};">{{ brand }}</a>',
-  '@else',
-  '<span class="email-brand-name" style="color:#18181b;font-size:15px;font-weight:600;letter-spacing:-0.01em;vertical-align:middle;font-family:{{ fontStack }};">{{ brand }}</span>',
-  '@endif',
-  // The framework compares `accentBar === true`, but stx passes `"true"`.
-  'const accentBar = props.accentBar === true',
-  'accentBar?: boolean',
-  'badgeTone?: \'neutral\' | \'info\' | \'success\' | \'warning\' | \'error\'',
-]
-
-describe('the copy of the framework layout', () => {
-  test('keeps every framework line except the brand header it replaces', () => {
-    // A framework bump that changes the layout fails here, so the copy is
-    // re-synced instead of silently shipping last year's layout.
-    const ours = new Set(OURS.split('\n').map(line => line.trim()))
-    const missing = FRAMEWORK.split('\n').map(line => line.trim())
-      .filter(line => line && !ours.has(line) && !REPLACED.includes(line))
-    expect(missing).toEqual([])
-  })
-})
+async function render(name: string, variables: Record<string, string>): Promise<string> {
+  const { html } = await template(name, { variables: { appName: 'BugHQ', appUrl: 'https://bughq.org', ...variables }, inline: true })
+  return html
+}
 
 describe('the HQ lockup', () => {
+  test('the app uses the framework layout, not a copy of it', () => {
+    expect(existsSync(join(ROOT, 'resources/components/Email/EmailLayout.stx'))).toBe(false)
+  })
+
   test('the mark is a 128px PNG, since mail clients do not render SVG', () => {
     const png = readFileSync(join(ROOT, 'public/email-mark.png'))
     expect([...png.subarray(1, 4)].map(b => String.fromCharCode(b)).join('')).toBe('PNG')
@@ -53,32 +34,23 @@ describe('the HQ lockup', () => {
   })
 
   test('a framework email renders the mark, the name and the HQ chip', async () => {
-    const { html } = await template('password-changed', {
-      variables: { appName: 'BugHQ', appUrl: 'https://bughq.org', changedAt: 'now' },
-      inline: true,
-    })
+    const html = await render('password-changed', { changedAt: 'now' })
     expect(html).toContain('src="https://bughq.org/email-mark.png"')
     expect(html).toMatch(/class="email-brand-name"[^>]*>Bug</)
     expect(html).toMatch(/class="email-brand-chip"[^>]*>HQ</)
     expect(html).not.toContain('width:9px;height:9px;border-radius:5px')
   })
 
-  test('the bullets sit 30px in, past the 20px the templates set inline', async () => {
-    const { html } = await template('password-changed', {
-      variables: { appName: 'BugHQ', appUrl: 'https://bughq.org', changedAt: 'now' },
-      inline: true,
-    })
+  test('the bullets render and sit 30px in, past the 20px the templates set inline', async () => {
+    const html = await render('password-changed', { changedAt: 'now' })
+    expect(html).not.toContain('could not be resolved')
     // The inliner puts the !important rule on the element; it beats the
     // template's own `padding:0 0 0 20px` wherever it lands.
     expect(html).toMatch(/<ul class="email-list" style="[^"]*padding-left:30px !important/)
-    expect(OURS).toContain('\'.email-list { padding-left: 30px !important; }\',')
   })
 
-  test('an interpolated accentBar draws the bar the framework drops', async () => {
-    const { html } = await template('notification', {
-      variables: { appName: 'BugHQ', appUrl: 'https://bughq.org', level: 'error', title: 'Disk almost full', message: 'x' },
-      inline: true,
-    })
+  test('an interpolated accentBar draws the bar', async () => {
+    const html = await render('notification', { level: 'error', title: 'Disk almost full', message: 'x' })
     expect(html).toMatch(/height:3px;[^"]*background-color:#/)
   })
 
@@ -86,7 +58,7 @@ describe('the HQ lockup', () => {
     for (const name of ['subscription-confirmation']) {
       const source = read(`resources/emails/${name}.stx`)
       expect({ name, layout: source.includes('<EmailLayout ') && !source.includes('<!DOCTYPE') }).toEqual({ name, layout: true })
-      const { html } = await template(name, { variables: { appName: 'BugHQ', appUrl: 'https://bughq.org' }, inline: true })
+      const html = await render(name, {})
       expect({ name, chip: /class="email-brand-chip"[^>]*>HQ</.test(html) }).toEqual({ name, chip: true })
       // An attribute that opens with an interpolation is not evaluated; the
       // digest's subject once arrived in inboxes as raw braces.
@@ -96,19 +68,19 @@ describe('the HQ lockup', () => {
 
   test('a bare-host app URL still gives an absolute logo and link', async () => {
     // Several apps fall back to `stacks.localhost`-style URLs with no scheme.
-    const { html } = await template('password-changed', { variables: { appName: 'BugHQ', appUrl: 'bughq.org' }, inline: true })
+    const html = await render('password-changed', { appUrl: 'bughq.org' })
     expect(html).toContain('src="https://bughq.org/email-mark.png"')
     expect(html).toContain('href="https://bughq.org" style="text-decoration:none')
   })
 
-  test('a header that links deeper still loads the mark from the site root', () => {
-    expect(OURS).toContain('const siteOrigin = /^https?:\\/\\/[^/?#]+/i.exec(siteUrl)?.[0] || siteUrl')
-    const origin = /^https?:\/\/[^/?#]+/i.exec('https://bughq.org/dashboard/keys?x=1')?.[0]
-    expect(origin).toBe('https://bughq.org')
+  test('a header that links deeper still loads the mark from the site root', async () => {
+    const html = await render('password-changed', { appUrl: 'https://bughq.org/dashboard/keys?x=1', changedAt: 'now' })
+    expect(html).toContain('src="https://bughq.org/email-mark.png"')
   })
 
-  test('the chip turns dark with the rest of the card', () => {
-    expect(OURS).toContain('\'  .email-brand-chip { background-color: #27272a !important;')
-    expect(OURS).toContain('\'[data-ogsc] .email-brand-chip { background-color: #27272a !important;')
+  test('the chip turns dark with the rest of the card', async () => {
+    const html = await render('password-changed', { changedAt: 'now' })
+    expect(html).toContain('.email-brand-chip { background-color: #27272a !important;')
+    expect(html).toContain('[data-ogsc] .email-brand-chip { background-color: #27272a !important;')
   })
 })
