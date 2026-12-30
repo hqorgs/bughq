@@ -18,7 +18,7 @@ const tabs = [
 
 // The system launches on the same backdrop as the native wordmark.
 const launchSplash = {
-  logo: 'public/brand-mark.svg',
+  logo: 'resources/desktop/launch-logo.png',
   accent: '#be353e',
   size: 82,
   shape: 'none',
