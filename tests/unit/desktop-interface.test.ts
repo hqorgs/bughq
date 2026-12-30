@@ -141,6 +141,8 @@ describe('Settings', () => {
     const main = await launch('Main')
     const settings = await launch('Settings', { 'stx:settings:bughq-settings': 'interface' })
     await settings.screen.waitFor(() => !!settings.node('layout-below'), 'the Interface pane')
+    // Panes other than the one Settings opens on mount one per tick after the window draws.
+    await settings.screen.waitFor(() => !!settings.node('light-theme'), 'the Themes pane')
     const relay = () => main.act(() => settings.host.sent.splice(0).forEach(message => main.host.message(message)))
     await settings.act(() => settings.screen.press(settings.node('layout-below')!))
     await relay()
