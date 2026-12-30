@@ -193,7 +193,7 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
 <div class="flex items-center justify-center px-5 py-12 min-h-[100dvh]">
   <div class="max-w-sm w-full">
     <div class="mb-8 text-center">
-      <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="BugHQ home">
+      <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="BugHQ home">
         <img src="/brand-mark.svg" width="48" height="48" alt="">
         <span class="text-2xl wordmark">BugHQ</span>
       </StxLink>
@@ -213,12 +213,12 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
       <div>
         <div class="flex items-center justify-between mb-1.5">
           <label for="login-password" class="block font-medium text-muted text-xs">Password</label>
-          <StxLink to="/forgot-password" class="font-medium text-accent text-xs">Forgot password?</StxLink>
+          <StxLink to="/forgot-password" class="font-medium text-accent text-xs link-underline">Forgot password?</StxLink>
         </div>
         <input name="password" id="login-password" type="password" required autocomplete="current-password" placeholder="••••••••" class="px-3.5 py-2.5 w-full text-sm field" :aria-invalid="error() ? 'true' : 'false'" :aria-describedby="error() ? 'login-error' : ''">
       </div>
 
-      <label for="login-remember" class="flex gap-2 items-center text-sm cursor-pointer select-none text-subtle">
+      <label for="login-remember" class="flex gap-2 items-center text-sm cursor-pointer select-none text-subtle hover:text-ink [transition:color_150ms_ease-in-out]">
         <input name="remember" id="login-remember" type="checkbox" class="w-4 h-4 accent-[var(--accent)] cursor-pointer">
         <span>Keep me signed in for 30 days</span>
       </label>
@@ -267,7 +267,7 @@ async function handleTwoFactor(e: SubmitEvent): Promise<void> {
 
     <p class="mt-6 text-center text-sm text-subtle">
       No account?
-      <StxLink to="{{ registerHref }}" class="font-medium text-accent">Create one</StxLink>
+      <StxLink to="{{ registerHref }}" class="font-medium text-accent link-underline">Create one</StxLink>
     </p>
   </div>
 </div>

@@ -453,7 +453,7 @@ fetch('/api/me', { credentials: 'same-origin' })
 
 <div class="min-h-[100dvh]">
   <header class="flex items-center justify-between mx-auto px-5 md:px-6 h-16 max-w-3xl">
-    <StxLink to="/" class="text-lg wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">BugHQ</StxLink>
+    <StxLink to="/" class="text-lg link-fade wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">BugHQ</StxLink>
     <div class="flex gap-2.5 items-center">
       {{-- Bound, not branched: this page has no server auth block, so the viewer
            only exists once /api/me answers. user() is null until then and a 401
@@ -544,7 +544,7 @@ fetch('/api/me', { credentials: 'same-origin' })
           <div class="text-subtle text-xs tracking-wide uppercase mono">Member since</div>
           <div class="mt-1 text-base text-muted">{{ fmtDate(user()?.created_at) }}</div>
         </div>
-        <StxLink to="/dashboard" class="px-4 py-2 font-semibold text-sm active:translate-y-px btn-ghost">Open dashboard</StxLink>
+        <StxLink to="/dashboard" class="px-4 py-2 font-semibold text-sm btn-ghost">Open dashboard</StxLink>
       </div>
     </section>
 
@@ -667,11 +667,11 @@ fetch('/api/me', { credentials: 'same-origin' })
             <input id="token-name" name="name" type="text" maxlength="60" required placeholder="release pipeline" :value="tokenName()" @input="tokenName.set($event.target.value)" class="px-3.5 py-2.5 w-full text-sm field">
           </div>
           <div class="flex flex-wrap gap-x-6 gap-y-2">
-            <label for="token-triage" class="flex gap-2 items-center text-muted text-sm cursor-pointer select-none">
+            <label for="token-triage" class="flex gap-2 items-center text-muted text-sm hover:text-ink cursor-pointer select-none [transition:color_150ms_ease-in-out]">
               <input id="token-triage" type="checkbox" :checked="tokenMayTriage()" @change="tokenMayTriage.set($event.target.checked)" class="h-4 w-4 accent-[var(--accent)] cursor-pointer">
               <span>Resolve, ignore and reopen issues</span>
             </label>
-            <label for="token-read" class="flex gap-2 items-center text-muted text-sm cursor-pointer select-none">
+            <label for="token-read" class="flex gap-2 items-center text-muted text-sm hover:text-ink cursor-pointer select-none [transition:color_150ms_ease-in-out]">
               <input id="token-read" type="checkbox" :checked="tokenMayRead()" @change="tokenMayRead.set($event.target.checked)" class="h-4 w-4 accent-[var(--accent)] cursor-pointer">
               <span>Read issues</span>
             </label>
@@ -700,7 +700,7 @@ fetch('/api/me', { credentials: 'same-origin' })
     </section>
 
     <p class="text-sm text-subtle">
-      Signed in with a private token. <StxLink to="/" class="text-accent">Back to site</StxLink>
+      Signed in with a private token. <StxLink to="/" class="text-accent link-underline">Back to site</StxLink>
     </p>
   </div>
 </div>

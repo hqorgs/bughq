@@ -196,7 +196,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 <div class="flex items-center justify-center px-5 py-12 min-h-[100dvh]">
   <div class="max-w-sm w-full">
     <div class="mb-8 text-center">
-      <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline" aria-label="BugHQ home">
+      <StxLink to="/" class="inline-flex flex-col gap-3 items-center no-underline link-fade" aria-label="BugHQ home">
         <img src="/brand-mark.svg" width="48" height="48" alt="">
         <span class="text-2xl wordmark">BugHQ</span>
       </StxLink>
@@ -258,7 +258,7 @@ async function handleSubmit(e: SubmitEvent): Promise<void> {
 
     <p class="mt-6 text-center text-sm text-subtle">
       Already have an account?
-      <StxLink to="{{ signInHref }}" class="font-medium text-accent">Sign in</StxLink>
+      <StxLink to="{{ signInHref }}" class="font-medium text-accent link-underline">Sign in</StxLink>
     </p>
   </div>
 </div>
