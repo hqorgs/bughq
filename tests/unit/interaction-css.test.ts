@@ -86,3 +86,41 @@ describe('the homepage controls', () => {
     expect(reduce).toContain('.faq-stack summary i { transition: color var(--t-interactive, 150ms ease-in-out); }')
   })
 })
+
+describe('the signed-in app controls', () => {
+  const view = (path: string) => readFileSync(new URL(`../../resources/${path}`, import.meta.url), 'utf8')
+
+  it('the app switcher and account pill fill on hover instead of only tinting their border', () => {
+    expect(sheet).toContain('.account-pill:hover { border-color: var(--accent); background: var(--panel-2); }')
+    expect(sheet).toContain('.proj-menu[open] > .proj-trigger { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: var(--panel-2); }')
+    expect(sheet).toContain('.proj-opt:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }')
+  })
+
+  it('the footer brand fades outside the marketing scope too', () => {
+    expect(sheet).toContain('.site-footer-brand:hover { opacity: 0.85; } .site-footer-stacks {')
+  })
+
+  it('the Slack and Discord picker eases on the token and says which one is picked', () => {
+    expect(sheet).toContain('.seg { border: 1px solid var(--border); border-radius: 10px; color: var(--text-2); background: var(--panel); transition: color var(--t-interactive)')
+    expect(sheet).toContain('.seg:not([data-sel="1"]):hover { color: var(--text); background: var(--panel-2); }')
+    expect(view('views/settings.stx')).toContain(':aria-pressed="chType() === \'slack\' ? \'true\' : \'false\'"')
+  })
+
+  it('the date presets and editor toggles mark the chosen one, and the others answer hover', () => {
+    expect(view('components/DateRangePicker.stx').match(/:aria-current="pickIsActive\(/g)?.length).toBe(9)
+    const issue = view('views/issue/[id].stx')
+    expect(issue.match(/'text-subtle hover:text-\[var\(--text\)\] hover:bg-\[var\(--panel-2\)\]'" :aria-pressed="preferredEditor\(\)/g)?.length).toBe(4)
+  })
+
+  it('the shared issue components get the dark class their dark: utilities are scoped to', () => {
+    expect(readFileSync(new URL('../../config/ui.ts', import.meta.url), 'utf8')).toContain('darkClass: \'dark\',')
+    expect(view('components/BugAiAssist.stx').match(/hover:bg-zinc-100 dark:hover:bg-zinc-800/g)?.length).toBe(4)
+  })
+
+  it('the bare wordmarks on New app and CLI connect fade, and the connect ghost button is styled', () => {
+    expect(view('views/projects/new.stx')).toContain('class="text-2xl link-fade wordmark"')
+    const connect = view('views/cli/connect.stx')
+    expect(connect).toContain('text-2xl link-fade wordmark')
+    expect(connect).not.toContain('btn ghost')
+  })
+})
