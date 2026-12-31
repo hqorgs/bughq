@@ -178,20 +178,20 @@ export default {
     //
     // storageKey is bughq's existing key, so nobody's saved preference is lost.
     // attribute is what marketing.css and every app page's CSS already select on
-    // (:root[data-theme="dark"]). darkClass is null because nothing in this app
-    // styles off a `dark` class — opting out explicitly rather than letting the
-    // 'dark' default add a class no stylesheet reads.
+    // (:root[data-theme="dark"]). darkClass is 'dark' because the shared issue
+    // components (BugAiAssist, BugStackTrace, BugIssueMeta, BugSettingsGroup)
+    // style their dark mode with `dark:` utilities, which Crosswind scopes to
+    // `.dark`. With the class off they stayed light in dark mode: the AI panel
+    // turned grey and its focus rings fell to 1.8:1. The boot script stamps the
+    // class and the attribute together, auto included, so they cannot disagree.
     //
-    // Both halves of that opt-out needed upstream fixes and now have them:
-    // stacksjs/stx#1813 made an explicit null from config survive (useColorMode's
-    // pick() used to read a boot-global null as "unspecified" and fall through to
-    // 'dark'), and #1812 stood down the second, older pre-paint theme guard that
-    // used to put class="dark" on <html> unconditionally from a storage key
-    // nothing here writes. Verified: no class is managed and no guard is emitted.
+    // The class was off until then, and stays one place to look if it ever has
+    // to go again: stacksjs/stx#1813 made an explicit null from config survive,
+    // and #1812 stood down the older guard that set class="dark" unconditionally.
     colorMode: {
       storageKey: 'bughq_theme',
       attribute: 'data-theme',
-      darkClass: null,
+      darkClass: 'dark',
       initialMode: 'auto',
     },
 
