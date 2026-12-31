@@ -958,10 +958,10 @@ function copyStack() {
                   </div>
                   <div class="flex flex-wrap gap-1.5 items-center">
                     <div class="inline-flex gap-0.5 items-center p-0.5 border border-line rounded-md">
-                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'cursor' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('cursor')">Cursor</button>
-                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'vscode' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('vscode')">VS Code</button>
-                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'zed' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('zed')">Zed</button>
-                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'antigravity' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle'" @click="setEditor('antigravity')">Antigravity</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'cursor' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle hover:text-[var(--text)] hover:bg-[var(--panel-2)]'" :aria-pressed="preferredEditor() === 'cursor' ? 'true' : 'false'" @click="setEditor('cursor')">Cursor</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'vscode' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle hover:text-[var(--text)] hover:bg-[var(--panel-2)]'" :aria-pressed="preferredEditor() === 'vscode' ? 'true' : 'false'" @click="setEditor('vscode')">VS Code</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'zed' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle hover:text-[var(--text)] hover:bg-[var(--panel-2)]'" :aria-pressed="preferredEditor() === 'zed' ? 'true' : 'false'" @click="setEditor('zed')">Zed</button>
+                      <button type="button" class="px-1.5 py-0.5 font-medium text-[10px] rounded" :class="preferredEditor() === 'antigravity' ? 'bg-[var(--accent)] text-[var(--accent-ink)]' : 'text-subtle hover:text-[var(--text)] hover:bg-[var(--panel-2)]'" :aria-pressed="preferredEditor() === 'antigravity' ? 'true' : 'false'" @click="setEditor('antigravity')">Antigravity</button>
                     </div>
                     <button type="button" class="btn-copy !px-[.5rem] !py-1" @click="showRepoRootInput.set(!showRepoRootInput())" title="Set local repo folder for relative or deployed stack paths">Repo path</button>
                     @if (rawStackHtml)

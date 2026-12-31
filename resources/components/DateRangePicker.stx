@@ -235,15 +235,15 @@ function pickEscape(e: KeyboardEvent): void {
   <div class="drp-backdrop" @click="pickClose" aria-hidden="true"></div>
   <div class="date-popover drp" role="dialog" aria-label="Reporting period">
     <div class="drp-presets" role="list">
-      <button type="button" role="listitem" :class="pickPresetClass('all')" @click="pickApply('all')">All time</button>
-      <button type="button" role="listitem" :class="pickPresetClass('24h')" @click="pickApply('24h')">Last 24 hours</button>
-      <button type="button" role="listitem" :class="pickPresetClass('7d')" @click="pickApply('7d')">Last 7 days</button>
-      <button type="button" role="listitem" :class="pickPresetClass('30d')" @click="pickApply('30d')">Last 30 days</button>
-      <button type="button" role="listitem" :class="pickPresetClass('90d')" @click="pickApply('90d')">Last 90 days</button>
-      <button type="button" role="listitem" :class="pickPresetClass('today')" @click="pickApply('today')">Today</button>
-      <button type="button" role="listitem" :class="pickPresetClass('yesterday')" @click="pickApply('yesterday')">Yesterday</button>
-      <button type="button" role="listitem" :class="pickPresetClass('this-month')" @click="pickApply('this-month')">This month</button>
-      <button type="button" role="listitem" :class="pickPresetClass('last-month')" @click="pickApply('last-month')">Last month</button>
+      <button type="button" role="listitem" :class="pickPresetClass('all')" :aria-current="pickIsActive('all') ? 'true' : 'false'" @click="pickApply('all')">All time</button>
+      <button type="button" role="listitem" :class="pickPresetClass('24h')" :aria-current="pickIsActive('24h') ? 'true' : 'false'" @click="pickApply('24h')">Last 24 hours</button>
+      <button type="button" role="listitem" :class="pickPresetClass('7d')" :aria-current="pickIsActive('7d') ? 'true' : 'false'" @click="pickApply('7d')">Last 7 days</button>
+      <button type="button" role="listitem" :class="pickPresetClass('30d')" :aria-current="pickIsActive('30d') ? 'true' : 'false'" @click="pickApply('30d')">Last 30 days</button>
+      <button type="button" role="listitem" :class="pickPresetClass('90d')" :aria-current="pickIsActive('90d') ? 'true' : 'false'" @click="pickApply('90d')">Last 90 days</button>
+      <button type="button" role="listitem" :class="pickPresetClass('today')" :aria-current="pickIsActive('today') ? 'true' : 'false'" @click="pickApply('today')">Today</button>
+      <button type="button" role="listitem" :class="pickPresetClass('yesterday')" :aria-current="pickIsActive('yesterday') ? 'true' : 'false'" @click="pickApply('yesterday')">Yesterday</button>
+      <button type="button" role="listitem" :class="pickPresetClass('this-month')" :aria-current="pickIsActive('this-month') ? 'true' : 'false'" @click="pickApply('this-month')">This month</button>
+      <button type="button" role="listitem" :class="pickPresetClass('last-month')" :aria-current="pickIsActive('last-month') ? 'true' : 'false'" @click="pickApply('last-month')">Last month</button>
     </div>
 
     <div class="drp-cals">

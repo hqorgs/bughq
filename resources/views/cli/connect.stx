@@ -117,7 +117,7 @@ async function approve(e: Event): Promise<void> {
 <div class="flex items-center justify-center px-5 py-12 min-h-[100dvh]">
   <div class="max-w-md w-full">
     <div class="mb-8 text-center">
-      <StxLink to="/" class="text-2xl wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">BugHQ</StxLink>
+      <StxLink to="/" class="text-2xl link-fade wordmark"><img src="/brand-mark.svg" width="32" height="32" alt="" class="inline-block mr-2 align-middle">BugHQ</StxLink>
     </div>
 
     @if (!user)
@@ -126,7 +126,7 @@ async function approve(e: Event): Promise<void> {
         <p class="mt-2 text-sm text-subtle">Your terminal is waiting for you to approve this connection. Sign in and you will come straight back here to enter the confirmation code it is showing.</p>
         <div class="flex flex-col gap-3 mt-6">
           <a href="{{ signInHref }}" class="block py-2.5 w-full font-semibold text-center text-sm btn-accent">Sign in</a>
-          <a href="{{ registerHref }}" class="block py-2.5 w-full text-center text-sm btn ghost">Create an account</a>
+          <a href="{{ registerHref }}" class="block py-2.5 w-full text-center text-sm btn-ghost">Create an account</a>
         </div>
       </div>
     @endif

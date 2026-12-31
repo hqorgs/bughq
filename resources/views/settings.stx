@@ -1569,8 +1569,8 @@ curl -sH "Authorization: Bearer $BUGHQ_READ_KEY" https://bughq.org/api/issues/&l
           <div class="mb-3.5 font-semibold text-sm">Add a channel</div>
           <form @submit="addChannel">
             <div class="grid gap-2 grid-cols-2 mb-3">
-              <button type="button" @click="chType.set('slack')" :data-sel="chType() === 'slack' ? '1' : '0'" class="px-3 py-2.5 font-medium text-sm seg seg-slack" data-sel="1">Slack</button>
-              <button type="button" @click="chType.set('discord')" :data-sel="chType() === 'discord' ? '1' : '0'" class="px-3 py-2.5 font-medium text-sm seg seg-discord" data-sel="0">Discord</button>
+              <button type="button" @click="chType.set('slack')" :data-sel="chType() === 'slack' ? '1' : '0'" :aria-pressed="chType() === 'slack' ? 'true' : 'false'" class="px-3 py-2.5 font-medium text-sm seg seg-slack" data-sel="1">Slack</button>
+              <button type="button" @click="chType.set('discord')" :data-sel="chType() === 'discord' ? '1' : '0'" :aria-pressed="chType() === 'discord' ? 'true' : 'false'" class="px-3 py-2.5 font-medium text-sm seg seg-discord" data-sel="0">Discord</button>
             </div>
             <input name="webhook_url" type="url" aria-label="Webhook URL" class="mb-2 px-3.5 py-2.5 w-full text-sm field field-quiet mono" :placeholder="urlPlaceholder()" placeholder="https://hooks.slack.com/services/…" autocomplete="off" spellcheck="false">
             <input name="label" type="text" aria-label="Channel label (optional)" class="mb-3 px-3.5 py-2.5 w-full text-sm field field-quiet" placeholder="Label (optional), e.g. #alerts" maxlength="255">
