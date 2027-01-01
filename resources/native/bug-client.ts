@@ -53,6 +53,7 @@ import {
   isLocalDesktopAgentAvailable,
   notifyOtherWindows,
   openNativeSettingsWindow,
+  preloadNativeSettingsWindow,
   postOverrideLocalProject,
   postSaveLocalProject,
   postSelectLocalProject,
@@ -1263,6 +1264,10 @@ export async function updateBugDiscoverySettings(input: {
 
 export function openBugSettings(pane?: string): boolean {
   return openNativeSettingsWindow('BugHQ', pane)
+}
+
+export function preloadBugSettings(): void {
+  preloadNativeSettingsWindow('BugHQ')
 }
 
 export function triggerHaptic(kind: 'selection' | 'success' | 'error' = 'selection'): void {

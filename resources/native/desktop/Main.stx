@@ -60,6 +60,7 @@ import {
   notifyPreferredEditorSync,
   onPreferredEditorChange,
   openBugSettings,
+  preloadBugSettings,
   openExternalUrl,
   openFileInEditor,
   parseStackTrace,
@@ -179,6 +180,8 @@ const sortBy = state<IssueSortMode>('recent')
 const searchQuery = state('')
 const ISSUE_PAGE_SIZE = 40
 const visibleIssueLimit = state(ISSUE_PAGE_SIZE)
+// Settings starts hidden once this window has drawn, so opening it only shows it.
+useTimeout(() => preloadBugSettings(), 1500)
 const digestCopied = state(false)
 const resetDigestCopied = useTimeout(() => digestCopied.set(false), 1800)
 resetDigestCopied.stop()

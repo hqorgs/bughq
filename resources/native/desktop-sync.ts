@@ -139,20 +139,45 @@ export async function setNativeAppearance(mode: 'system' | 'light' | 'dark'): Pr
   catch {}
 }
 
+function settingsWindowOptions(appName: string): Record<string, unknown> {
+  return {
+    name: 'settings',
+    route: 'Settings',
+    title: `${appName} Settings`,
+    titlebarStyle: 'transparent',
+    trafficLights: [18, 18],
+    width: 800,
+    height: 540,
+    minWidth: 740,
+    minHeight: 460,
+  }
+}
+
+/**
+ * Starts the Settings window hidden so opening it only has to show it. Craft
+ * (0.0.620 and later) keeps a preloaded window warm across close, so every
+ * later open is quick too. A pane chosen on open reaches the warm window as
+ * the `hq:settings-pane` message, since the screen is already mounted.
+ */
+export function preloadNativeSettingsWindow(appName: string): void {
+  try {
+    const desktop = craftHandle()?.desktop
+    if (typeof desktop?.preloadWindow === 'function')
+      void desktop.preloadWindow(settingsWindowOptions(appName))
+    // Until the stx bridge defines preloadWindow (stacksjs/stx#2388) the same
+    // request goes through openWindow; the pinned craft-native host reads it.
+    else if (typeof desktop?.openWindow === 'function')
+      void desktop.openWindow({ ...settingsWindowOptions(appName), preload: true })
+  }
+  catch {}
+}
+
 export function openNativeSettingsWindow(appName: string, pane?: string): boolean {
   try {
     const desktop = craftHandle()?.desktop
     if (typeof desktop?.openWindow === 'function') {
       void desktop.openWindow({
-        name: 'settings',
-        route: 'Settings',
-        title: `${appName} Settings`,
-        titlebarStyle: 'transparent',
-        trafficLights: [18, 18],
-        width: 800,
-        height: 540,
-        minWidth: 740,
-        minHeight: 460,
+        ...settingsWindowOptions(appName),
         ...(pane ? { params: { pane } } : {}),
       })
       if (pane)
