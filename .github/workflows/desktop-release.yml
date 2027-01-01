@@ -30,7 +30,7 @@ jobs:
 
       - name: Setup Pantry and Apple signing
         id: pantry
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@e9b3c9baf80a75c2650f0bb5dbf509158d874811 # v0.11.240
         with:
           install: 'false'
           token: ${{ secrets.PANTRY_TOKEN }}
@@ -90,8 +90,20 @@ jobs:
           echo "version=$ver" >> "$GITHUB_OUTPUT"
           echo "dmg=$dmg_out" >> "$GITHUB_OUTPUT"
 
+      # release.yml publishes every v* release. Stop here rather than publish a
+      # second GitHub Release for a version it already shipped.
+      - name: Check release.yml has not published this version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::v$VERSION is already released. Publish releases with release.yml."
+            exit 1
+          fi
+
       - name: Publish to Pantry binary registry and GitHub Release
-        uses: pantry-pm/pantry/packages/action@2ee9a989f6aba7e139afbd761047707d5e91b479
+        uses: pantry-pm/pantry/packages/action@e9b3c9baf80a75c2650f0bb5dbf509158d874811 # v0.11.240
         with:
           install: 'false'
           token: ${{ secrets.PANTRY_TOKEN }}
@@ -101,6 +113,7 @@ jobs:
           release-files: ${{ steps.build.outputs.dmg }}
           release-checksums: 'true'
           release-changelog: auto
+          release-attach-changelog: section
           release-token: ${{ secrets.GITHUB_TOKEN }}
           release-pantry: 'true'
           release-pantry-domain: bughq.org
